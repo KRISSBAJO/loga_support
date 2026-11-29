@@ -2,6 +2,7 @@ import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
 import {
   ChartColumn,
   BookOpen,
+  Siren,
   Bell,
   BriefcaseBusiness,
   CircleDashed,
@@ -68,9 +69,10 @@ interface Props {
   onOpenSettings: (section?: SettingsSection) => void;
   onOpenReports: () => void;
   onOpenKnowledge: () => void;
+  onOpenIncidents: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports, onOpenKnowledge }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports, onOpenKnowledge, onOpenIncidents }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
@@ -267,6 +269,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
 
           <NavHeading collapsed={collapsed}>Workspace</NavHeading>
           <div className="space-y-1">
+            <NavItem collapsed={collapsed} icon={Siren} label="Incidents" count={null} active={false} onClick={onOpenIncidents} />
             <NavItem collapsed={collapsed} icon={BookOpen} label="Knowledge" count={null} active={false} onClick={onOpenKnowledge} />
             <NavItem collapsed={collapsed} icon={ChartColumn} label="Reports" count={null} active={false} onClick={onOpenReports} />
             {me.role === "admin" && (

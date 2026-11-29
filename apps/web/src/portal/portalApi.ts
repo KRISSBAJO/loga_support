@@ -74,6 +74,8 @@ export interface RequestDetail {
   created_at: string;
   can_reply: boolean;
   reply_reopens: boolean;
+  /** Set when the team has linked this request to a wider problem it is handling. */
+  incident: { title: string; status: "investigating" | "identified" | "monitoring" | "resolved"; updated_at: string } | null;
   messages: {
     id: string;
     from: "you" | "team";

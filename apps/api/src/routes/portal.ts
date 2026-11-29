@@ -15,6 +15,7 @@ import {
 } from "../lib/portalAuth.ts";
 import { brandFor } from "../services/branding.ts";
 import { createRequest, getRequest, listRequests, pendingContext, postCustomerMessage } from "../services/portal.ts";
+import { incidentForRequest } from "../services/incidents.ts";
 import { PORTAL_LOGO_PATH } from "./branding.ts";
 
 // The customer portal API. Served on <workspace>.<portal base domain>; the
@@ -184,7 +185,11 @@ export function registerPortalApi(app: FastifyInstance, pool: Pool, config: Conf
   app.get("/v1/portal/requests/:reference", customerOnly, async (request) => {
     const customer = request.customer!;
     const { reference } = referenceParams.parse(request.params);
-    return withWorkspace(pool, customer.workspaceId, (tx) => getRequest(tx, customer, reference));
+    return withWorkspace(pool, customer.workspaceId, async (tx) => ({
+      // getRequest refuses a request that is not this person's, so what follows is theirs.
+      ...(await getRequest(tx, customer, reference)),
+      incident: await incidentForRequest(tx, reference),
+    }));
   });
 
   app.post("/v1/portal/requests/:reference/messages", customerOnly, async (request, reply) => {

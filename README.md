@@ -146,6 +146,18 @@ Release 4, part four. When an agent asks for an AI draft, the three published ar
 - A question no article answers is saved as a **Question without an article** and listed at the top of Knowledge, with the request it came from, **Write it** and **Dismiss**. One entry for each request.
 - As before, a draft is only text in the reply box. Nothing is sent until the agent presses Send, and the agent should check any claim the draft makes.
 
+## Incidents
+
+Release 4, part five. When one fault reaches many people, the team opens an incident (**Incidents** in the sidebar), links each request about it from the request's **Incident** panel, and writes an update once.
+
+- An update **to customers** is posted to every linked request that is still open, as an ordinary reply with its usual email, all in one transaction: everyone is told or nobody is. A **team only** update stays on the incident.
+- An update can change the incident's status: investigating, cause found, fix in place, resolved. Resolving can also resolve the linked requests that are still open, with the reason "Incident resolved: <title>".
+- A request is linked to one incident at a time, and each link and unlink is written to its history (`incident.linked`, `incident.unlinked`). A resolved incident takes no new requests.
+- In the help center and the employee portal, a linked request shows "Part of a known issue" with the incident's title and where it stands. The team's summary is never shown.
+- An incident belongs to one desk, and a link is seen only by someone who can see the request.
+
+API: `/v1/agent/incidents` (list, create), `/v1/agent/incidents/:id`, `POST .../updates`, and `PUT`/`DELETE .../tickets/:ticketId`.
+
 ## Checks
 
 ```sh

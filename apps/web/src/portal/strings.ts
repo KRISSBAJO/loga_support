@@ -43,6 +43,12 @@ const en = {
   "request.reply.reopens": "This request is resolved. Replying will reopen it.",
   "request.closed": "This request is closed. If you still need help, please start a new request.",
   "request.notFound": "We could not find that request.",
+  "incident.label": "Part of a known issue",
+  "incident.investigating": "We are investigating.",
+  "incident.identified": "We have found the cause and are fixing it.",
+  "incident.monitoring": "A fix is in place and we are watching it.",
+  "incident.resolved": "This issue is fixed.",
+  "incident.note": "Updates will appear below as we have them.",
 
   "articles.title": "Find an answer",
   "articles.search": "Search articles",

@@ -280,6 +280,38 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+export type IncidentStatus = "investigating" | "identified" | "monitoring" | "resolved";
+
+/** One fault that several requests are about. */
+export interface Incident {
+  id: string;
+  title: string;
+  /** What the team knows. Never shown outside the team. */
+  summary: string | null;
+  status: IncidentStatus;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  created_by: string | null;
+  /** Linked requests this person can see, and how many of them are still open. */
+  requests: number;
+  open_requests: number;
+}
+
+export interface IncidentDetail extends Incident {
+  updates: {
+    id: string;
+    audience: "customers" | "team";
+    body: string;
+    status: IncidentStatus;
+    sent_to: number;
+    resolved: number;
+    created_at: string;
+    author: string | null;
+  }[];
+  linked: { id: string; reference: string; subject: string; status: string; customer_name: string | null; linked_at: string }[];
+}
+
 /** A knowledge base article, as the team's list shows it. */
 export interface ArticleSummary {
   id: string;
@@ -478,6 +510,8 @@ export interface TicketDetail extends Omit<InboxTicket, "latest_message" | "late
   resolution_breached_at: string | null;
   /** The rules the due times were worked out by. */
   sla: { timezone: string; working_hours: boolean; response_target_minutes: number; resolution_target_minutes: number | null };
+  /** The incident this request is linked to, if any. */
+  incident: { id: string; title: string; status: IncidentStatus } | null;
   verified_context: {
     source: "server_api" | "identity_token";
     captured_at: string;
@@ -649,6 +683,14 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  incidents: () => request<{ incidents: Incident[] }>("/v1/agent/incidents"),
+  incident: (id: string) => request<IncidentDetail>(`/v1/agent/incidents/${id}`),
+  createIncident: (incident: { title: string; summary: string | null; ticket_ids?: string[] }) =>
+    request<IncidentDetail>("/v1/agent/incidents", { method: "POST", body: incident }),
+  postIncidentUpdate: (id: string, update: { body: string; audience: "customers" | "team"; status?: IncidentStatus; resolve_requests?: boolean }) =>
+    request<IncidentDetail>(`/v1/agent/incidents/${id}/updates`, { method: "POST", body: update }),
+  linkIncident: (id: string, ticketId: string) => request<void>(`/v1/agent/incidents/${id}/tickets/${ticketId}`, { method: "PUT" }),
+  unlinkIncident: (id: string, ticketId: string) => request<void>(`/v1/agent/incidents/${id}/tickets/${ticketId}`, { method: "DELETE" }),
   articleGaps: () => request<{ gaps: ArticleGap[] }>("/v1/agent/article-gaps"),
   dismissArticleGap: (id: string) => request<void>(`/v1/agent/article-gaps/${id}`, { method: "DELETE" }),
   article: (id: string) => request<Article>(`/v1/agent/articles/${id}`),

@@ -1,10 +1,11 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type AiAnswer, type ArticleSummary, type Counts, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
+import { api, ApiError, type AiAnswer, type ArticleSummary, type Counts, type Incident, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
 import { clockTime } from "../lib/time.ts";
 import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
+import { IncidentTag } from "../pages/Incidents.tsx";
 import { ConfirmButton } from "../pages/Settings.tsx";
 
 export const WAITING_ON_LABEL = {
@@ -651,6 +652,8 @@ export function Conversation(props: Props) {
         </Panel>
         )}
 
+        <IncidentPanel ticket={ticket} paused={props.paused} onTask={props.onTask} />
+
         <Panel title="Service targets">
           <dl>
             <Fact
@@ -838,5 +841,70 @@ function Fact({ label, value, mono = false }: { label: string; value: string; mo
       <dt className="shrink-0 text-xs text-muted">{label}</dt>
       <dd className={`min-w-0 break-words text-right font-medium ${mono ? "font-mono text-[13px]" : ""}`}>{value}</dd>
     </div>
+  );
+}
+
+/**
+ * Whether this request is about an incident. Linking it means the incident's
+ * updates are posted here too, so this customer is told along with the rest.
+ */
+function IncidentPanel(props: { ticket: TicketDetail; paused: boolean; onTask: (work: () => Promise<unknown>, done: string) => Promise<void> }) {
+  const { ticket } = props;
+  const [going, setGoing] = useState<Incident[] | null>(null);
+  const linked = ticket.incident;
+
+  // The incidents still going on this desk, to choose from.
+  useEffect(() => {
+    if (linked) return;
+    let current = true;
+    api.incidents().then(
+      (result) => current && setGoing(result.incidents.filter((incident) => incident.status !== "resolved")),
+      () => current && setGoing([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [linked, ticket.id]);
+
+  if (!linked && (!going || going.length === 0)) return null;
+
+  return (
+    <Panel title="Incident">
+      {linked ? (
+        <>
+          <p className="font-medium leading-snug">{linked.title}</p>
+          <p className="mt-2">
+            <IncidentTag status={linked.status} />
+          </p>
+          <p className="mt-3 text-xs leading-relaxed text-muted">Updates posted on the incident appear in this conversation.</p>
+          {!props.paused && (
+            <button type="button" onClick={() => void props.onTask(() => api.unlinkIncident(linked.id, ticket.id), "Unlinked from the incident")} className={`${quietButton} mt-2 -ml-2.5`}>
+              Unlink
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="text-xs leading-relaxed text-muted">Is this about a problem already being handled? Link it, and its updates are posted here.</p>
+          <select
+            aria-label="Link to an incident"
+            value=""
+            disabled={props.paused}
+            onChange={(event) => {
+              const id = event.target.value;
+              if (id) void props.onTask(() => api.linkIncident(id, ticket.id), "Linked to the incident");
+            }}
+            className="mt-2 h-9 w-full rounded-lg border border-line bg-surface px-2 text-xs font-medium"
+          >
+            <option value="">Link to an incident…</option>
+            {going!.map((incident) => (
+              <option key={incident.id} value={incident.id}>
+                {incident.title}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+    </Panel>
   );
 }

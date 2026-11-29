@@ -83,6 +83,16 @@ export function RequestView({ reference, onBack, onSessionExpired }: Props) {
             {employeePortal && <RequestProgress reference={reference} />}
           </header>
 
+          {request.incident && (
+            <div className={`mt-4 rounded-2xl px-5 py-4 ${request.incident.status === "resolved" ? "bg-verified-soft" : "bg-note"}`} role="status">
+              <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{t("incident.label")}</p>
+              <p className="mt-1 text-base font-semibold tracking-tight">{request.incident.title}</p>
+              <p className="mt-1 leading-relaxed">
+                {t(`incident.${request.incident.status}`)} {request.incident.status !== "resolved" && t("incident.note")}
+              </p>
+            </div>
+          )}
+
           <ol className="mt-8 space-y-5">
             {request.messages.map((message) => {
               const mine = message.from === "you";

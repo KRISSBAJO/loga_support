@@ -1,5 +1,6 @@
 import { billingSummary } from "../services/billing.ts";
 import { slaSummary } from "../services/sla.ts";
+import { incidentForTicket } from "../services/incidents.ts";
 import { employeeRequestDetail } from "../services/employeeDesk.ts";
 import { ticketFields } from "../services/fields.ts";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -224,6 +225,8 @@ export function registerAgentApi(
       fields: await ticketFields(tx, id),
       // The rules its due times were worked out by.
       sla: await slaSummary(tx),
+      // The incident this request is about, if the team has linked it to one.
+      incident: await incidentForTicket(tx, id),
       // For an employee's request: its service, answers, approval and tasks.
       employee: await employeeRequestDetail(tx, id),
     }));
