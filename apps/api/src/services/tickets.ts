@@ -189,8 +189,8 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
       ? input.customer.contactId
       : await resolveContact(tx, input.workspaceId, input.applicationId, input.customer);
 
-  const settings = await tx.query<{ ticket_prefix: string; response_target_minutes: number }>(
-    "SELECT ticket_prefix, response_target_minutes FROM workspaces",
+  const settings = await tx.query<{ ticket_prefix: string; response_target_minutes: number; resolution_target_minutes: number | null }>(
+    "SELECT ticket_prefix, response_target_minutes, resolution_target_minutes FROM workspaces",
   );
   const workspace = settings.rows[0];
   if (!workspace) throw new Error("Workspace row not visible inside its own transaction");
@@ -205,8 +205,8 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
     const inserted = await tx.query<{ id: string; reference: string; created_at: Date }>(
       `INSERT INTO tickets
          (workspace_id, reference, subject, application_id, environment_id, contact_id, next_response_due_at,
-          category, team_id)
-       VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7), $8, $9)
+          category, team_id, resolution_due_at)
+       VALUES ($1, $2, $3, $4, $5, $6, add_business_minutes(now(), $7), $8, $9, add_business_minutes(now(), $10))
        ON CONFLICT (workspace_id, reference) DO NOTHING
        RETURNING id, reference, created_at`,
       [
@@ -219,6 +219,7 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
         workspace.response_target_minutes,
         category,
         teamId,
+        workspace.resolution_target_minutes,
       ],
     );
     ticket = inserted.rows[0];
@@ -370,6 +371,8 @@ export async function getTicketForAgent(tx: Tx, ticketId: string) {
             t.assignee_id, sm.display_name AS assignee_name,
             t.team_id, tm.name AS team_name,
             t.next_response_due_at, t.first_response_at, t.resolved_at, t.resolution_reason,
+            t.resolution_due_at, (t.resolution_remaining_minutes IS NOT NULL) AS resolution_paused,
+            t.response_breached_at, t.resolution_breached_at,
             t.version, t.created_at, t.updated_at,
             t.contact_id, c.display_name AS customer_name, c.email AS customer_email,
             (c.erased_at IS NOT NULL) AS customer_erased,
@@ -511,6 +514,10 @@ export async function postStaffMessage(tx: Tx, input: StaffMessageInput): Promis
           SET waiting_on = CASE WHEN status = 'open' THEN 'customer' ELSE waiting_on END,
               first_response_at = COALESCE(first_response_at, now()),
               next_response_due_at = NULL,
+              resolution_remaining_minutes = CASE
+                WHEN status = 'open' AND resolution_due_at IS NOT NULL THEN business_minutes_between(now(), resolution_due_at)
+                ELSE resolution_remaining_minutes END,
+              resolution_due_at = CASE WHEN status = 'open' THEN NULL ELSE resolution_due_at END,
               version = version + 1,
               updated_at = now()
         WHERE id = $1`,
@@ -671,6 +678,7 @@ export async function resolveTicket(
             resolution_reason = $2,
             reopen_until = now() + make_interval(days => w.reopen_window_days),
             next_response_due_at = NULL,
+            resolution_remaining_minutes = NULL,
             version = t.version + 1,
             updated_at = now()
        FROM workspaces w

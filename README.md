@@ -102,6 +102,19 @@ The worker also runs as a container, as it would when deployed: `docker compose 
 
 `apps/api/test/clamav.test.ts` covers the protocol, the blocked-until-verdict rule and retries, and, when a ClamAV is running, a clean file and the EICAR test file against the real engine.
 
+## Service targets (SLAs)
+
+Release 4, part one. A workspace says when it works (Settings, Service targets: a time zone, hours for each weekday, holidays) and what it holds itself to: a reply target and, optionally, a resolution target. Targets count only working time, so a request sent on Friday night is due on Monday morning, not already late. With no hours set, every hour counts, which is how every workspace behaved before.
+
+- The reply clock starts when the customer writes and starts again each time they write.
+- The resolution clock runs from arrival to resolved. It stops while the team is waiting for the customer and carries on, with the working time that was left, when they answer. A reopened request gets a fresh target.
+- The worker checks every minute for a missed target, stamps the request with when it was due, and writes `sla.response_breached` or `sla.resolution_breached` into the request's history, once. Reports will be built from those events, so a number can be traced to the requests behind it.
+- Changing the settings applies to requests from then on. A due time already set is not moved.
+
+The arithmetic is two database functions, `add_business_minutes` and `business_minutes_between` (`packages/db/migrations/0017_business_hours_sla.sql`), used by every path that sets a due time. `apps/api/test/sla.test.ts` covers weekends, holidays, a lunch break, a clock change, pausing and resuming, and breach recording.
+
+Not built yet in Release 4: different targets by priority or queue, warnings before a target is missed, automation rules, the knowledge base, incidents, customer organizations, reporting and article-grounded AI.
+
 ## Checks
 
 ```sh

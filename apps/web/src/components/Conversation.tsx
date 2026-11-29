@@ -604,6 +604,50 @@ export function Conversation(props: Props) {
         </Panel>
         )}
 
+        <Panel title="Service targets">
+          <dl>
+            <Fact
+              label={ticket.first_response_at ? "Next reply" : "First reply"}
+              value={
+                ticket.next_response_due_at
+                  ? `${ticket.response_breached_at || Date.parse(ticket.next_response_due_at) < Date.now() ? "Was due" : "Due"} ${clockTime(ticket.next_response_due_at)}`
+                  : open
+                    ? "Nothing owed"
+                    : "None"
+              }
+            />
+            {ticket.sla.resolution_target_minutes !== null && (
+              <Fact
+                label="Resolution"
+                value={
+                  !open
+                    ? ticket.resolution_breached_at
+                      ? "Target missed"
+                      : "Met"
+                    : ticket.resolution_paused
+                      ? "Paused"
+                      : ticket.resolution_due_at
+                        ? `${ticket.resolution_breached_at || Date.parse(ticket.resolution_due_at) < Date.now() ? "Was due" : "Due"} ${clockTime(ticket.resolution_due_at)}`
+                        : "No target"
+                }
+              />
+            )}
+          </dl>
+          {(ticket.response_breached_at || ticket.resolution_breached_at) && (
+            <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs leading-relaxed text-danger">
+              {ticket.response_breached_at && ticket.resolution_breached_at
+                ? "The reply and resolution targets were missed."
+                : ticket.response_breached_at
+                  ? "The reply target was missed."
+                  : "The resolution target was missed."}
+            </p>
+          )}
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            {ticket.resolution_paused && open && `The resolution clock is stopped while you wait for the ${who.toLowerCase()}. `}
+            {ticket.sla.working_hours ? `Counted in working hours (${ticket.sla.timezone.replaceAll("_", " ")}).` : "Every hour counts: no working hours are set."}
+          </p>
+        </Panel>
+
         <Panel title="Ownership">
           <label className="block text-xs text-muted">
             Owner

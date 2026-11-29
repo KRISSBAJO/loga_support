@@ -1,4 +1,5 @@
 import { billingSummary } from "../services/billing.ts";
+import { slaSummary } from "../services/sla.ts";
 import { employeeRequestDetail } from "../services/employeeDesk.ts";
 import { ticketFields } from "../services/fields.ts";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -221,6 +222,8 @@ export function registerAgentApi(
     return withWorkspace(pool, staff.workspaceId, async (tx) => ({
       ...(await getTicketForAgent(tx, id)),
       fields: await ticketFields(tx, id),
+      // The rules its due times were worked out by.
+      sla: await slaSummary(tx),
       // For an employee's request: its service, answers, approval and tasks.
       employee: await employeeRequestDetail(tx, id),
     }));

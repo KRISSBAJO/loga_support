@@ -102,7 +102,42 @@ export const JOBS = {
   deliverWebhook: "deliver_webhook",
   buildWorkspaceExport: "build_workspace_export",
   notifyApprover: "notify_approver",
+  recordSlaBreaches: "record_sla_breaches",
 } as const;
+
+/**
+ * Marks open requests whose response or resolution target has passed, once
+ * each, and records it in the request's history. Reports are built from these
+ * events, so a number can always be traced back to the requests behind it.
+ */
+export async function recordSlaBreaches(pool: Pool): Promise<number> {
+  const workspaces = await pool.query<{ id: string }>("SELECT list_workspace_ids() AS id");
+  let recorded = 0;
+  for (const { id } of workspaces.rows) {
+    recorded += await withWorkspace(pool, id, async (tx) => {
+      const response = await tx.query(
+        `WITH late AS (
+           UPDATE tickets SET response_breached_at = next_response_due_at
+            WHERE status = 'open' AND next_response_due_at <= now() AND response_breached_at IS NULL
+            RETURNING id, workspace_id, next_response_due_at, (first_response_at IS NULL) AS first
+         )
+         INSERT INTO ticket_events (workspace_id, ticket_id, type, actor_type, data)
+         SELECT workspace_id, id, 'sla.response_breached', 'system', jsonb_build_object('due_at', next_response_due_at, 'first_response', first) FROM late`,
+      );
+      const resolution = await tx.query(
+        `WITH late AS (
+           UPDATE tickets SET resolution_breached_at = resolution_due_at
+            WHERE status = 'open' AND resolution_due_at <= now() AND resolution_breached_at IS NULL
+            RETURNING id, workspace_id, resolution_due_at
+         )
+         INSERT INTO ticket_events (workspace_id, ticket_id, type, actor_type, data)
+         SELECT workspace_id, id, 'sla.resolution_breached', 'system', jsonb_build_object('due_at', resolution_due_at) FROM late`,
+      );
+      return (response.rowCount ?? 0) + (resolution.rowCount ?? 0);
+    });
+  }
+  return recorded;
+}
 
 /** Tells an approver on the employee desk that a request is waiting for their decision. */
 export interface NotifyApproverPayload {

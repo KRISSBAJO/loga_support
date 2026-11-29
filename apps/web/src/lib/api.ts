@@ -277,6 +277,20 @@ export interface ServiceDraft {
   archived?: boolean;
 }
 
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** When the team works and what it holds itself to. */
+export interface SlaSettings {
+  timezone: string;
+  /** Each day's hours as [opens, closes] pairs. A day left out is a day off; no days at all means every hour counts. */
+  hours: Partial<Record<Weekday, [string, string][]>>;
+  response_target_minutes: number;
+  resolution_target_minutes: number | null;
+  holidays: { day: string; name: string }[];
+  /** What these settings mean for a request arriving this minute. */
+  example: { response_due_at: string; resolution_due_at: string | null };
+}
+
 export interface WorkspaceChoices {
   workspaces: { slug: string; name: string }[];
 }
@@ -365,6 +379,17 @@ export interface TicketDetail extends Omit<InboxTicket, "latest_message" | "late
   fields: TicketField[];
   /** For an employee's request: its service, answers, approval and steps. Null for a customer's. */
   employee: EmployeeRequest | null;
+  /** When the team first answered. Null until it has. */
+  first_response_at: string | null;
+  /** When the request should be resolved by. Null with no target, or while the clock is stopped. */
+  resolution_due_at: string | null;
+  /** The resolution clock is stopped because the team is waiting for the customer. */
+  resolution_paused: boolean;
+  /** Set when a target was missed. */
+  response_breached_at: string | null;
+  resolution_breached_at: string | null;
+  /** The rules the due times were worked out by. */
+  sla: { timezone: string; working_hours: boolean; response_target_minutes: number; resolution_target_minutes: number | null };
   verified_context: {
     source: "server_api" | "identity_token";
     captured_at: string;
@@ -534,6 +559,9 @@ export const api = {
   revokeInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}`, { method: "DELETE" }),
   updateMember: (id: string, change: { role?: StaffRole; active?: boolean; desks?: Desk[] }) =>
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
+
+  sla: () => request<SlaSettings>("/v1/admin/sla"),
+  saveSla: (settings: Omit<SlaSettings, "example">) => request<SlaSettings>("/v1/admin/sla", { method: "PUT", body: settings }),
 
   // Employee Support: what an administrator sets up, and the steps staff work through.
   employeeDesk: () => request<EmployeeDeskOverview>("/v1/admin/employee-desk"),

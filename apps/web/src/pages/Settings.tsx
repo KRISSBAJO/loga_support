@@ -1,4 +1,4 @@
-import { ArrowLeft, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, KeyRound, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
+import { ArrowLeft, Timer, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, KeyRound, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
@@ -12,6 +12,7 @@ import { EmployeesSettings, ServicesSettings } from "./settings/EmployeeDesk.tsx
 import { FieldsSettings } from "./settings/Fields.tsx";
 import { PeopleSettings } from "./settings/People.tsx";
 import { QueuesSettings } from "./settings/Queues.tsx";
+import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
 
@@ -48,6 +49,7 @@ const SECTIONS = [
   { id: "queues", label: "Queues", icon: Layers },
   { id: "services", label: "Services", icon: ClipboardList },
   { id: "employees", label: "Employees", icon: IdCard },
+  { id: "targets", label: "Service targets", icon: Timer },
   { id: "fields", label: "Fields", icon: SlidersHorizontal },
   { id: "branding", label: "Branding", icon: Palette },
   { id: "applications", label: "Applications", icon: Plug },
@@ -171,6 +173,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <PeopleSettings me={me} onError={fail} />
           ) : section === "queues" ? (
             <QueuesSettings me={me} onError={fail} />
+          ) : section === "targets" ? (
+            <ServiceTargetsSettings me={me} onError={fail} />
           ) : section === "services" ? (
             <ServicesSettings me={me} onError={fail} onChanged={onBillingChanged ?? (() => undefined)} />
           ) : section === "employees" ? (

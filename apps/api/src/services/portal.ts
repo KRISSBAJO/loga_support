@@ -165,7 +165,15 @@ export async function addCustomerReply(tx: Tx, input: CustomerReplyInput): Promi
             resolved_at = NULL,
             reopen_until = NULL,
             resolution_reason = NULL,
-            next_response_due_at = now() + make_interval(mins => w.response_target_minutes),
+            next_response_due_at = add_business_minutes(now(), w.response_target_minutes),
+            response_breached_at = NULL,
+            resolution_due_at = CASE
+              WHEN t.status <> 'open' THEN add_business_minutes(now(), w.resolution_target_minutes)
+              WHEN t.resolution_due_at IS NOT NULL THEN t.resolution_due_at
+              WHEN t.resolution_remaining_minutes IS NOT NULL THEN add_business_minutes(now(), greatest(t.resolution_remaining_minutes, 1))
+              ELSE NULL END,
+            resolution_remaining_minutes = NULL,
+            resolution_breached_at = CASE WHEN t.status <> 'open' THEN NULL ELSE t.resolution_breached_at END,
             version = t.version + 1,
             updated_at = now()
        FROM workspaces w

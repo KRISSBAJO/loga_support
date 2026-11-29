@@ -10,6 +10,7 @@ import { DomainError } from "./lib/errors.ts";
 import { StreamHub } from "./lib/stream.ts";
 import { registerAdminApi } from "./routes/admin.ts";
 import { registerEmployeeDeskApi } from "./routes/employeeDesk.ts";
+import { registerSlaApi } from "./routes/sla.ts";
 import { registerBillingApi } from "./routes/billing.ts";
 import { registerBrandingApi } from "./routes/branding.ts";
 import { registerFieldsApi } from "./routes/fields.ts";
@@ -96,6 +97,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerBrandingApi(app, pool, config, store);
   registerFieldsApi(app, pool, config);
   registerEmployeeDeskApi(app, pool, config);
+  registerSlaApi(app, pool, config);
   registerUsageApi(app, pool, config, store);
 
   return app;
