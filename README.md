@@ -227,6 +227,27 @@ Release 5, part four. Under Settings, **Single sign-on**, an administrator conne
 
 Tested against a stand-in provider (`apps/api/test/sso.test.ts`); not yet tried against a real one. Not built: SAML, and directory sync (SCIM) for removing people automatically.
 
+## Backups and recovery
+
+Release 5, part five. Two commands, and a target.
+
+```sh
+pnpm backup          # .backups/<time>/: the database, every attachment file, and a manifest of what both hold
+pnpm backup:verify   # the restore drill, on the newest backup
+```
+
+**What a backup holds.** A `pg_dump` of the whole database; every attachment file, fetched through the application's own store (local disk or object storage) and checked against the hash recorded at upload; and a manifest, read from the same snapshot as the dump: the row count of every table, each workspace's rows table by table with a checksum of its message text, how many tables are protected by forced row-level security, and the schema's latest migration. The manifest is read from the database's catalogue, so a table added by a later migration is covered the day it exists.
+
+**What it does not hold.** `SECRETS_KEY` and the rest of the environment. Without that key the stored signing secrets, webhook secrets and identity-provider secrets cannot be opened. Keep it somewhere of its own; the drill checks that the key in use opens the secrets in the backup.
+
+**The drill** restores the dump into a scratch database and checks, in order: every table and every workspace against the manifest; that isolation survived, by connecting as the application's own database role and confirming it sees one workspace at a time and nothing with none chosen; that the secrets open; every file byte for byte; and the time taken against `RECOVERY_TARGET_MINUTES` (30 unless set). It writes `drill-report.json` beside the backup, drops the scratch database and never touches the live one. Any difference, or a missed target, exits non-zero.
+
+**The targets.** Recovery time: restored and verified within 30 minutes. On the development database (62 tables, 13 MB) the drill takes about 26 seconds, nearly all of it `pg_restore`. Recovery point: a recovery loses whatever was written after the backup it uses, so it is as good as the schedule. Nothing schedules backups yet, and nothing copies them off the machine: both belong to wherever this is hosted. A nightly `pnpm backup` gives a 24-hour recovery point; a host's continuous archiving gives minutes.
+
+**Recovering for real.** Create an empty database and the application role (`docker/initdb`), `pg_restore --no-owner --dbname=<url> .backups/<time>/db.dump`, put the files in `attachments/` back in the store under the same keys, point `DATABASE_OWNER_URL` and `DATABASE_APP_URL` at it with the same `SECRETS_KEY`, and run `pnpm db:migrate` (it applies only what the backup predates). Recovering one workspace out of a backup, leaving the others as they are, is not built: a restore brings back all of them.
+
+`apps/api/test/backup.test.ts` damages a measured database (lost rows, a lost table, one company's requests counted under another, one altered message, one table left unprotected) and checks the drill would report each.
+
 ## Checks
 
 ```sh
@@ -234,8 +255,7 @@ pnpm typecheck
 pnpm test         # needs `pnpm db:up`; uses its own test database
 pnpm db:reset     # wipe the dev database, migrate and seed again
 pnpm ai:check     # one real call to each AI provider that has a key in .env
-pnpm backup       # dump the dev database into .backups/
-pnpm backup:verify  # restore drill: restore the latest backup into a scratch database and compare it
+pnpm backup && pnpm backup:verify   # back up, then the restore drill (see Backups and recovery)
 ```
 
 `pnpm test` uses its own database, `logaxp_support_test`, which it creates and migrates. It never touches development data, so it is safe to run while the dev servers and worker are running.
