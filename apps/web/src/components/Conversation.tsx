@@ -499,6 +499,28 @@ export function Conversation(props: Props) {
                       >
                         Undo
                       </button>
+                      {aiDraft.answer.sources.length > 0 && (
+                        <span className="mt-1.5 block">
+                          Based on{" "}
+                          {aiDraft.answer.sources.map((source, index) => (
+                            <span key={source.url}>
+                              {index > 0 && ", "}
+                              <a href={source.url} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2">
+                                {source.title}
+                              </a>
+                            </span>
+                          ))}
+                          . Check the draft against {aiDraft.answer.sources.length === 1 ? "it" : "them"}.
+                        </span>
+                      )}
+                      {aiDraft.answer.sources.length === 0 && aiDraft.answer.based_on.articles > 0 && (
+                        <span className="mt-1.5 block">No published article was used for this draft.</span>
+                      )}
+                      {aiDraft.answer.gap && (
+                        <span className="mt-1.5 block">
+                          No article answers “{aiDraft.answer.gap}”. It has been added to Knowledge as something to write.
+                        </span>
+                      )}
                     </p>
                   )}
                   <AttachmentList attachments={uploads.files} labels={FILE_LABELS} getLink={api.attachmentLink} onRemove={uploads.remove} />

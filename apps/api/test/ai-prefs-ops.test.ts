@@ -157,7 +157,7 @@ describe("AI drafts and summaries", () => {
     sent.length = 0;
     const response = await post(a.agent, `/v1/agent/tickets/${ticketId}/ai/draft`);
     assert.equal(response.statusCode, 200, response.body);
-    assert.deepEqual(response.json(), { text: "Here is a draft.", based_on: { messages: 2, verified_facts: 1, saved_replies: 1 } });
+    assert.deepEqual(response.json(), { text: "Here is a draft.", based_on: { messages: 2, verified_facts: 1, saved_replies: 1, articles: 0 }, sources: [], gap: null });
 
     assert.equal(sent.length, 1);
     const request = sent[0]!;
@@ -178,7 +178,7 @@ describe("AI drafts and summaries", () => {
     sent.length = 0;
     const response = await post(a.agent, `/v1/agent/tickets/${ticketId}/ai/summary`);
     assert.equal(response.statusCode, 200, response.body);
-    assert.deepEqual(response.json().based_on, { messages: 3, verified_facts: 1, saved_replies: 0 });
+    assert.deepEqual(response.json().based_on, { messages: 3, verified_facts: 1, saved_replies: 0, articles: 0 });
     const request = sent[0]!;
     assert.equal(request.effort, "low");
     assert.match(request.user, new RegExp(`audience="team only">\\n${note}`));

@@ -8,6 +8,8 @@ import { requireCustomer, requirePortal } from "../lib/portalAuth.ts";
 import {
   createArticle,
   deleteArticle,
+  dismissGap,
+  listGaps,
   getArticle,
   listArticles,
   publishedArticles,
@@ -67,6 +69,17 @@ export function registerKnowledgeApi(app: FastifyInstance, pool: Pool, config: C
     }
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, request.staff!.workspaceId, (tx) => deleteArticle(tx, actor(request), id));
+    return reply.code(204).send();
+  });
+
+  // Questions an AI draft found no article for.
+  app.get("/v1/agent/article-gaps", staffOnly, async (request) => ({
+    gaps: await withWorkspace(pool, request.staff!.workspaceId, (tx) => listGaps(tx)),
+  }));
+
+  app.delete("/v1/agent/article-gaps/:id", staffOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    await withWorkspace(pool, request.staff!.workspaceId, (tx) => dismissGap(tx, id));
     return reply.code(204).send();
   });
 

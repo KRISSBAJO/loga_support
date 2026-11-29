@@ -179,3 +179,45 @@ export async function rateArticle(tx: Tx, reader: { workspaceId: string; contact
     [reader.workspaceId, article.rows[0].id, reader.contactId, helpful],
   );
 }
+
+// ---- For AI drafts: what the team has already written about a question. ----
+
+const MAX_ARTICLE_CHARS = 4_000;
+
+/** The published articles on this desk closest to some text, with their text cut to a size a prompt can carry. */
+export async function articlesAbout(tx: Tx, text: string, limit = 3) {
+  const query = searchQuery(text);
+  if (!query) return [];
+  const { rows } = await tx.query<{ slug: string; title: string; body: string }>(
+    `SELECT a.slug, a.title, left(a.body, $3) AS body FROM articles a
+      WHERE a.status = 'published' AND a.search @@ to_tsquery('simple', $1)
+      ORDER BY ts_rank(a.search, to_tsquery('simple', $1)) DESC, a.title LIMIT $2`,
+    [query, limit, MAX_ARTICLE_CHARS],
+  );
+  return rows;
+}
+
+/** Notes that a request asked something no article answers. One entry for each request. */
+export async function recordGap(tx: Tx, workspaceId: string, ticketId: string, question: string): Promise<void> {
+  await tx.query(
+    `INSERT INTO knowledge_gaps (workspace_id, ticket_id, question) VALUES ($1, $2, $3)
+     ON CONFLICT (workspace_id, ticket_id) DO UPDATE SET question = EXCLUDED.question, created_at = now()`,
+    [workspaceId, ticketId, question],
+  );
+}
+
+/** Questions without an article, newest first, each with the request it came from. */
+export async function listGaps(tx: Tx) {
+  const { rows } = await tx.query<{ id: string; question: string; created_at: Date; ticket_id: string; reference: string }>(
+    `SELECT g.id, g.question, g.created_at, g.ticket_id, t.reference
+       FROM knowledge_gaps g JOIN tickets t ON t.id = g.ticket_id
+      ORDER BY g.created_at DESC LIMIT 50`,
+  );
+  return rows;
+}
+
+/** Someone has written the article, or decided it is not needed. */
+export async function dismissGap(tx: Tx, id: string): Promise<void> {
+  const removed = await tx.query("DELETE FROM knowledge_gaps WHERE id = $1", [id]);
+  if (removed.rowCount === 0) throw new DomainError(404, "gap_not_found", "That entry no longer exists.");
+}

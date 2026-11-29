@@ -302,17 +302,18 @@ export function registerAgentApi(
   // Both return text for the agent. Neither sends anything or changes the ticket.
 
   const aiLimit = { ...staffOnly, config: { rateLimit: { max: config.rateLimits.ai, timeWindow: "1 minute" } } };
+  const portals = { scheme: config.portalScheme, customerDomain: config.portalBaseDomain, employeeDomain: config.employeePortalBaseDomain };
 
   app.post("/v1/agent/tickets/:id/ai/summary", aiLimit, async (request) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
-    return runAi(pool, ai, { workspaceId: staff.workspaceId, membershipId: staff.membershipId, ticketId: id, kind: "summary" });
+    return runAi(pool, ai, { workspaceId: staff.workspaceId, membershipId: staff.membershipId, ticketId: id, kind: "summary", portals });
   });
 
   app.post("/v1/agent/tickets/:id/ai/draft", aiLimit, async (request) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
-    return runAi(pool, ai, { workspaceId: staff.workspaceId, membershipId: staff.membershipId, ticketId: id, kind: "draft" });
+    return runAi(pool, ai, { workspaceId: staff.workspaceId, membershipId: staff.membershipId, ticketId: id, kind: "draft", portals });
   });
 
   // --- Saved replies ----------------------------------------------------------

@@ -137,6 +137,15 @@ Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: writ
 
 API: `/v1/agent/articles` (list with `?q=`, create, `PATCH`, `DELETE`) and `/v1/portal/articles` (list or search, read by slug, `POST .../feedback`). Articles are not public: reading one takes a portal sign-in.
 
+## AI drafts grounded in articles
+
+Release 4, part four. When an agent asks for an AI draft, the three published articles of that desk closest to what the customer asked go into the prompt, each with its address in the portal. Drafts and other workspaces' or the other desk's articles never do.
+
+- The model is told to answer from an article when one covers the question, not to contradict one, and not to stretch one over a question it does not address.
+- It ends its answer with two lines, `SOURCES:` and `GAP:`. The server reads them and takes them out before the agent sees the draft, so they cannot be sent. Under the draft the agent sees **Based on** with links to the articles used.
+- A question no article answers is saved as a **Question without an article** and listed at the top of Knowledge, with the request it came from, **Write it** and **Dismiss**. One entry for each request.
+- As before, a draft is only text in the reply box. Nothing is sent until the agent presses Send, and the agent should check any claim the draft makes.
+
 ## Checks
 
 ```sh

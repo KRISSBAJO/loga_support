@@ -391,7 +391,20 @@ export interface Me {
 /** Text from the AI, with what it was built from so the agent can judge it. */
 export interface AiAnswer {
   text: string;
-  based_on: { messages: number; verified_facts: number; saved_replies: number };
+  based_on: { messages: number; verified_facts: number; saved_replies: number; articles: number };
+  /** The published articles a draft relied on. */
+  sources: { title: string; url: string }[];
+  /** A question the customer asked that no article answers. It is added to Knowledge for the team. */
+  gap: string | null;
+}
+
+/** A question an AI draft found no article for, and the request it came from. */
+export interface ArticleGap {
+  id: string;
+  question: string;
+  created_at: string;
+  ticket_id: string;
+  reference: string;
 }
 
 export interface StaffPreferences {
@@ -636,6 +649,8 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  articleGaps: () => request<{ gaps: ArticleGap[] }>("/v1/agent/article-gaps"),
+  dismissArticleGap: (id: string) => request<void>(`/v1/agent/article-gaps/${id}`, { method: "DELETE" }),
   article: (id: string) => request<Article>(`/v1/agent/articles/${id}`),
   createArticle: (article: { title: string; body: string; section: string | null }) => request<Article>("/v1/agent/articles", { method: "POST", body: article }),
   updateArticle: (id: string, changes: ArticleChanges) => request<Article>(`/v1/agent/articles/${id}`, { method: "PATCH", body: changes }),

@@ -1,7 +1,7 @@
 import { ArrowLeft, BookOpen, ExternalLink, Eye, Plus, Search, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, type Article, type ArticleSummary, type Me } from "../lib/api.ts";
+import { api, ApiError, type Article, type ArticleGap, type ArticleSummary, type Me } from "../lib/api.ts";
 import { ArticleText } from "../lib/articleText.tsx";
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
@@ -31,6 +31,19 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
   const [search, setSearch] = useState("");
   // null: the list. "new": a blank article. Otherwise the article being edited.
   const [open, setOpen] = useState<Article | "new" | null>(null);
+  // Questions an AI draft found no article for, and the title a new article starts with.
+  const [gaps, setGaps] = useState<ArticleGap[]>([]);
+  const [startTitle, setStartTitle] = useState("");
+
+  const loadGaps = useCallback(() => api.articleGaps().then((result) => setGaps(result.gaps), () => setGaps([])), []);
+  useEffect(() => {
+    void loadGaps();
+  }, [loadGaps]);
+
+  const dismissGap = (id: string) => {
+    setGaps((current) => current.filter((gap) => gap.id !== id));
+    api.dismissArticleGap(id).catch(() => void loadGaps());
+  };
 
   const fail = useCallback(
     (error: unknown) => {
@@ -72,9 +85,11 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
             <Editor
               me={me}
               article={open === "new" ? null : open}
+              startTitle={open === "new" ? startTitle : ""}
               where={where}
               onClose={() => {
                 setOpen(null);
+                setStartTitle("");
                 void load(search.trim());
               }}
               onSaved={setOpen}
@@ -102,6 +117,40 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
                   New article
                 </button>
               </div>
+
+              {gaps.length > 0 && !search && (
+                <section className="mb-6 rounded-3xl border border-note-line bg-note px-5 py-5">
+                  <p className="font-semibold text-note-ink">Questions without an article</p>
+                  <p className="mt-1 text-note-ink/80">
+                    While drafting replies, the AI found nothing published that answers these. Writing one means the next draft, and the next{" "}
+                    {readers.slice(0, -1)}, has an answer.
+                  </p>
+                  <ul className="mt-3 space-y-2">
+                    {gaps.map((gap) => (
+                      <li key={gap.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-surface px-4 py-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-medium">{gap.question}</span>
+                          <a href={`/?ticket=${gap.ticket_id}`} className="mt-0.5 block text-xs text-muted underline-offset-2 hover:underline">
+                            Asked in <span className="font-mono">{gap.reference}</span>, {timeAgo(gap.created_at)}
+                          </a>
+                        </span>
+                        <button
+                          onClick={() => {
+                            setStartTitle(gap.question);
+                            setOpen("new");
+                          }}
+                          className={pillButton}
+                        >
+                          Write it
+                        </button>
+                        <button onClick={() => dismissGap(gap.id)} className={quietButton}>
+                          Dismiss
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
 
               {articles === null && <p className="text-muted">Loading…</p>}
               {articles?.length === 0 &&
@@ -168,13 +217,15 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
 function Editor(props: {
   me: Me;
   article: Article | null;
+  /** For a new article: the question it is being written to answer. */
+  startTitle: string;
   where: string;
   onClose: () => void;
   onSaved: (article: Article) => void;
   onFail: (error: unknown) => void;
 }) {
   const { article } = props;
-  const [title, setTitle] = useState(article?.title ?? "");
+  const [title, setTitle] = useState(article?.title ?? props.startTitle);
   const [section, setSection] = useState(article?.section ?? "");
   const [body, setBody] = useState(article?.body ?? "");
   const [preview, setPreview] = useState(false);
