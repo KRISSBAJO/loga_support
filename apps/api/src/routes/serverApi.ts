@@ -113,7 +113,12 @@ export function registerServerApi(app: FastifyInstance, pool: Pool, config: Conf
           idempotencyKey.data,
           JSON.stringify(ticket),
         ]);
-        await tx.query("UPDATE app_credentials SET last_used_at = now() WHERE id = $1", [client.credentialId]);
+        // "Last used" is for a person reading the settings page, so the minute is enough. Writing it on
+        // every request made all of a key's requests queue behind this one row (found by the load test).
+        await tx.query(
+          "UPDATE app_credentials SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+          [client.credentialId],
+        );
         await recordIntegrationSuccess(tx, client, "ticket_created");
         return { ticket, replayed: false };
         });

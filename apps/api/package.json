@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "portal-link": "tsx src/dev/portalLink.ts",
     "email-reply": "tsx src/dev/emailReply.ts",
-    "ai-check": "tsx src/dev/aiCheck.ts"
+    "ai-check": "tsx src/dev/aiCheck.ts",
+    "load-test": "tsx src/dev/loadTest.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

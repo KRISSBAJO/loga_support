@@ -23,6 +23,7 @@
     "email:reply": "pnpm --silent --filter @logaxp/api email-reply",
     "backup": "pnpm --silent --filter @logaxp/db backup",
     "backup:verify": "pnpm --silent --filter @logaxp/db backup:verify",
-    "ai:check": "pnpm --silent --filter @logaxp/api ai-check"
+    "ai:check": "pnpm --silent --filter @logaxp/api ai-check",
+    "load:test": "pnpm --silent --filter @logaxp/api load-test"
   }
 }

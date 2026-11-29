@@ -57,7 +57,7 @@ describe("what the drill notices", () => {
 
   test("lost rows, a lost table, a lost or altered workspace", () => {
     const fewer = copy();
-    fewer.tables.messages -= 1;
+    fewer.tables.messages = fewer.tables.messages! - 1;
     assert.ok(compare(taken, fewer).some((problem) => /^messages: backed up \d+ rows, restored \d+$/.test(problem)));
 
     const noTable = copy();
@@ -96,7 +96,7 @@ describe("what the drill notices", () => {
     const partial: BackupManifest = { ...older, counts: { tickets: taken.tables!.tickets!, messages: taken.tables!.messages! } };
     assert.deepEqual(compare(partial, copy()), []);
     const fewer = copy();
-    fewer.tables.tickets -= 1;
+    fewer.tables.tickets = fewer.tables.tickets! - 1;
     assert.equal(compare(partial, fewer).length, 1);
   });
 });

@@ -50,24 +50,24 @@ const EVENT_LABEL: Record<string, string> = {
 };
 const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const ALL_SECTIONS = [
-  { id: "people", needs: "admin", label: "People", icon: UsersRound },
-  { id: "roles", needs: "admin", label: "Roles", icon: ShieldCheck },
-  { id: "sso", needs: "admin", label: "Single sign-on", icon: KeyRound },
-  { id: "queues", needs: "settings.manage", label: "Queues", icon: Layers },
-  { id: "services", needs: "settings.manage", label: "Services", icon: ClipboardList },
-  { id: "employees", needs: "settings.manage", label: "Employees", icon: IdCard },
-  { id: "targets", needs: "settings.manage", label: "Service targets", icon: Timer },
-  { id: "automation", needs: "settings.manage", label: "Automation", icon: Zap },
-  { id: "fields", needs: "settings.manage", label: "Fields", icon: SlidersHorizontal },
-  { id: "branding", needs: "settings.manage", label: "Branding", icon: Palette },
-  { id: "applications", needs: "developer.manage", label: "Applications", icon: Plug },
-  { id: "webhooks", needs: "developer.manage", label: "Webhooks", icon: Webhook },
-  { id: "ai", needs: "settings.manage", label: "AI assistance", icon: Sparkles },
-  { id: "usage", needs: "billing.manage", label: "Usage", icon: Gauge },
-  { id: "billing", needs: "billing.manage", label: "Billing", icon: CreditCard },
-  { id: "data", needs: "data.manage", label: "Your data", icon: Download },
-  { id: "retention", needs: "data.manage", label: "Retention", icon: CalendarClock },
-  { id: "audit", needs: "audit.view", label: "Audit log", icon: ScrollText },
+  { id: "people", group: "Team", needs: "admin", label: "People", icon: UsersRound },
+  { id: "roles", group: "Team", needs: "admin", label: "Roles", icon: ShieldCheck },
+  { id: "sso", group: "Team", needs: "admin", label: "Single sign-on", icon: KeyRound },
+  { id: "queues", group: "Desk", needs: "settings.manage", label: "Queues", icon: Layers },
+  { id: "services", group: "Desk", needs: "settings.manage", label: "Services", icon: ClipboardList },
+  { id: "employees", group: "Desk", needs: "settings.manage", label: "Employees", icon: IdCard },
+  { id: "targets", group: "Desk", needs: "settings.manage", label: "Service targets", icon: Timer },
+  { id: "automation", group: "Desk", needs: "settings.manage", label: "Automation", icon: Zap },
+  { id: "fields", group: "Desk", needs: "settings.manage", label: "Fields", icon: SlidersHorizontal },
+  { id: "branding", group: "Desk", needs: "settings.manage", label: "Branding", icon: Palette },
+  { id: "ai", group: "Desk", needs: "settings.manage", label: "AI assistance", icon: Sparkles },
+  { id: "applications", group: "Integrations", needs: "developer.manage", label: "Applications", icon: Plug },
+  { id: "webhooks", group: "Integrations", needs: "developer.manage", label: "Webhooks", icon: Webhook },
+  { id: "usage", group: "Plan", needs: "billing.manage", label: "Usage", icon: Gauge },
+  { id: "billing", group: "Plan", needs: "billing.manage", label: "Billing", icon: CreditCard },
+  { id: "data", group: "Data and security", needs: "data.manage", label: "Your data", icon: Download },
+  { id: "retention", group: "Data and security", needs: "data.manage", label: "Retention", icon: CalendarClock },
+  { id: "audit", group: "Data and security", needs: "audit.view", label: "Audit log", icon: ScrollText },
 ] as const;
 type Section = (typeof ALL_SECTIONS)[number]["id"];
 /** The sections this person's role opens. "admin" marks the two no role can grant. */
@@ -134,20 +134,27 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
     <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
       <nav aria-label="Settings sections" className={`${RAIL} hidden w-60 p-4 md:flex`}>
         <RailBrand title={me.workspace.name} subtitle="Settings" />
-        <NavHeading>Workspace</NavHeading>
-        <div className="space-y-1">
-          {SECTIONS.map((item) => (
-            <NavItem
-              key={item.id}
-              icon={item.icon}
-              label={item.label}
-              count={null}
-              active={section === item.id}
-              onClick={() => setSection(item.id)}
-            />
+        {/* The sections scroll inside the panel; the way back stays in sight below them. */}
+        <div className="quiet-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
+          {[...new Set(SECTIONS.map((item) => item.group))].map((group, index) => (
+            <div key={group} className={index === 0 ? "[&>div:first-child]:pt-4" : ""}>
+              <NavHeading>{group}</NavHeading>
+              <div className="space-y-1">
+                {SECTIONS.filter((item) => item.group === group).map((item) => (
+                  <NavItem
+                    key={item.id}
+                    icon={item.icon}
+                    label={item.label}
+                    count={null}
+                    active={section === item.id}
+                    onClick={() => setSection(item.id)}
+                  />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
-        <div className="mt-auto">
+        <div className="shrink-0 border-t border-line-strong/60 pt-3">
           <NavItem icon={ArrowLeft} label="Back to inbox" count={null} active={false} onClick={onBack} />
         </div>
       </nav>

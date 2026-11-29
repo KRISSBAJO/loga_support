@@ -248,6 +248,38 @@ pnpm backup:verify   # the restore drill, on the newest backup
 
 `apps/api/test/backup.test.ts` damages a measured database (lost rows, a lost table, one company's requests counted under another, one altered message, one table left unprotected) and checks the drill would report each.
 
+## Load and what a request costs
+
+Release 5, part six. `pnpm load:test` builds a scratch database, starts the real API in a process of its own, drives it over HTTP as a connected application and an agent would, and removes the database afterwards. It never touches the development or test data and sends no email. `-- --requests 20000 --concurrency 64` makes it bigger; `-- --keep` leaves the database so its query plans can be read. A run that is interrupted leaves its scratch database (`logaxp_load_…`) behind; the next run names it so it can be dropped.
+
+Measured on one laptop (16 logical CPUs, Postgres in Docker on the same machine), 3,000 requests, 32 at a time, one API process:
+
+| What | A second | Median | 95th | 99th | API CPU each |
+|---|---|---|---|---|---|
+| A connected application opens a request | 110 | 279 ms | 382 ms | 480 ms | 8.1 ms |
+| An agent's inbox list | 158 | 195 ms | 278 ms | 310 ms | 6.6 ms |
+| The sidebar's counts | 252 | 121 ms | 170 ms | 204 ms | 3.4 ms |
+| An agent opens a request | 162 | 192 ms | 257 ms | 276 ms | 5.8 ms |
+| An agent replies | 113 | 202 ms | 314 ms | 2.3 s | 5.8 ms |
+| Search | 89 | 176 ms | 217 ms | 235 ms | 6.5 ms |
+| The 30-day report | 34 | 117 ms | 136 ms | 137 ms | 4.7 ms |
+| The worker prepares one notification email | 340 | 14 ms | 20 ms | 32 ms | 2.2 ms |
+
+The latencies are with 32 requests waiting on one process, so they are queueing time as much as work: one at a time, the same requests take 25 to 45 ms.
+
+**What it found, and what was fixed** (migration `0028`):
+
+- For a signed-in agent, every read of messages, events, files or notifications checked visibility by reading all of the workspace's requests first. The row rule said `ticket_id IN (SELECT id FROM tickets)`; it now asks about the one request each row belongs to. Inbox list: 81 ms to 2 ms in the database, with 2,700 requests, and it no longer grows with the workspace.
+- Who may see a request was asked of a function once for every request read. On the customer desk the answer is the same for all of them, so it is now worked out once a query. Counting open requests: 33 ms to 3 ms.
+- Together: the inbox list went from 47 to 158 a second, replies from 29 to 113, search from 5 to 89. Who can see what is unchanged; the whole suite, isolation tests included, passes on the new rules.
+- A connected application's key had its "last used" time rewritten on every request. It is now refreshed at most once a minute. This made no measurable difference here; it removes one write to a shared row from every request.
+
+**What limits it now.** The API process: each request needs 3 to 8 ms of its CPU, so one process, which uses one core, tops out at roughly 120 to 250 requests a second depending on the mix. More capacity is more API processes behind a load balancer; nothing in a request is kept in the process. The database was not the limit in this test.
+
+**For a bill.** A request created costs about 8 ms of API CPU and 5 KB of database, before attachments. A million requests created a day is 12 a second on average, a few percent of one core, and 5 GB of database a day. These two numbers carry to any host; this laptop's requests-per-second do not. The cost of a particular host has not been measured, because none has been chosen.
+
+**Not covered.** Real email sending (the provider's speed and price), attachment uploads and scanning, the portals, live updates to open desks, many workspaces at once, and a database with millions of rows.
+
 ## Checks
 
 ```sh
@@ -256,6 +288,7 @@ pnpm test         # needs `pnpm db:up`; uses its own test database
 pnpm db:reset     # wipe the dev database, migrate and seed again
 pnpm ai:check     # one real call to each AI provider that has a key in .env
 pnpm backup && pnpm backup:verify   # back up, then the restore drill (see Backups and recovery)
+pnpm load:test    # throughput and cost of each kind of request, on a scratch database
 ```
 
 `pnpm test` uses its own database, `logaxp_support_test`, which it creates and migrates. It never touches development data, so it is safe to run while the dev servers and worker are running.
