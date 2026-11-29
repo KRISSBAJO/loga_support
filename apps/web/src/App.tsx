@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type BillingReturn, type Me } from "./lib/api.ts";
+import { Customers } from "./pages/Customers.tsx";
 import { Inbox } from "./pages/Inbox.tsx";
 import { Incidents } from "./pages/Incidents.tsx";
 import { Knowledge } from "./pages/Knowledge.tsx";
@@ -26,7 +27,7 @@ const billingReturn = takeBillingReturn();
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [screen, setScreen] = useState<"inbox" | "settings" | "reports" | "knowledge" | "incidents">(billingReturn ? "settings" : "inbox");
+  const [screen, setScreen] = useState<"inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers">(billingReturn ? "settings" : "inbox");
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
 
   const loadSession = useCallback(async () => {
@@ -60,6 +61,9 @@ export function App() {
     );
   }
 
+  if (screen === "customers" && me.desk === "customer") {
+    return <Customers me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+  }
   if (screen === "incidents") {
     return <Incidents me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
   }
@@ -76,6 +80,7 @@ export function App() {
       onOpenReports={() => setScreen("reports")}
       onOpenKnowledge={() => setScreen("knowledge")}
       onOpenIncidents={() => setScreen("incidents")}
+      onOpenCustomers={() => setScreen("customers")}
       onOpenSettings={(section) => {
         setSettingsSection(section);
         setScreen("settings");

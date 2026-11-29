@@ -155,6 +155,8 @@ export async function report(tx: Tx, desk: "customer" | "employee", input: Range
     desk === "employee"
       ? await split(tx, range, "s.id, s.name", "LEFT JOIN services s ON s.id = t.service_id")
       : await split(tx, range, "a.id, a.name", "JOIN applications a ON a.id = t.application_id");
+  const byOrganization =
+    desk === "employee" ? [] : (await split(tx, range, "o.id, o.name", "LEFT JOIN customer_organizations o ON o.id = t.organization_id")).filter((slice) => slice.id !== null);
   const byTopic = await split(tx, range, "NULL::uuid AS id, t.category AS name", "");
   const byQueue = await split(tx, range, "q.id, q.name", "LEFT JOIN teams q ON q.id = t.team_id");
 
@@ -215,6 +217,8 @@ export async function report(tx: Tx, desk: "customer" | "employee", input: Range
     open_now: open.rows[0]!,
     by_source: bySource,
     by_topic: byTopic,
+    // Requests from customers who belong to a company. Others are left out.
+    by_organization: byOrganization,
     by_queue: byQueue,
     resolution_reasons: reasons.rows,
     people: people.rows,

@@ -1,3 +1,4 @@
+import { organizationForRequest } from "./organizations.ts";
 import { queueWebhooksForEvent } from "./webhooks.ts";
 import { randomInt } from "node:crypto";
 import { enqueueJob, JOBS, type DeliverNotificationPayload, type NotifyStaffPayload, type Tx } from "@logaxp/db";
@@ -145,6 +146,8 @@ export interface CreateTicketInput {
   actor: Actor;
   /** Files the customer uploaded to send with the request. */
   attachments?: { ids: string[]; uploader: Uploader } | undefined;
+  /** The company the customer belongs to, as the connected application names it. */
+  organization?: { externalId: string; name: string } | undefined;
 }
 
 export interface CreatedTicket {
@@ -199,16 +202,16 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
   const teamId = await routeTicket(tx, input.applicationId, category);
 
   // References are random, so a collision is possible and simply retried.
-  let ticket: { id: string; reference: string; created_at: Date } | undefined;
+  let ticket: { id: string; reference: string; created_at: Date; desk: string } | undefined;
   for (let attempt = 0; attempt < 5 && !ticket; attempt++) {
     const reference = `${workspace.ticket_prefix}-${randomReferenceCode()}`;
-    const inserted = await tx.query<{ id: string; reference: string; created_at: Date }>(
+    const inserted = await tx.query<{ id: string; reference: string; created_at: Date; desk: string }>(
       `INSERT INTO tickets
          (workspace_id, reference, subject, application_id, environment_id, contact_id, next_response_due_at,
           category, team_id, resolution_due_at)
        VALUES ($1, $2, $3, $4, $5, $6, add_business_minutes(now(), $7), $8, $9, add_business_minutes(now(), $10))
        ON CONFLICT (workspace_id, reference) DO NOTHING
-       RETURNING id, reference, created_at`,
+       RETURNING id, reference, created_at, desk`,
       [
         input.workspaceId,
         reference,
@@ -225,6 +228,12 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
     ticket = inserted.rows[0];
   }
   if (!ticket) throw new Error("Could not allocate a ticket reference");
+
+  // A customer's request is filed under their company, when they have one.
+  if (ticket.desk === "customer") {
+    const organizationId = await organizationForRequest(tx, input.workspaceId, contactId, input.organization);
+    if (organizationId) await tx.query("UPDATE tickets SET organization_id = $2 WHERE id = $1", [ticket.id, organizationId]);
+  }
 
   await tx.query(
     "INSERT INTO ticket_participants (workspace_id, ticket_id, contact_id) VALUES ($1, $2, $3)",

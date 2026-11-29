@@ -2,6 +2,7 @@ import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
 import {
   ChartColumn,
   BookOpen,
+  Building2,
   Siren,
   Bell,
   BriefcaseBusiness,
@@ -70,9 +71,10 @@ interface Props {
   onOpenReports: () => void;
   onOpenKnowledge: () => void;
   onOpenIncidents: () => void;
+  onOpenCustomers: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports, onOpenKnowledge, onOpenIncidents }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
@@ -269,6 +271,9 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
 
           <NavHeading collapsed={collapsed}>Workspace</NavHeading>
           <div className="space-y-1">
+            {me.desk === "customer" && (
+              <NavItem collapsed={collapsed} icon={Building2} label="Customers" count={null} active={false} onClick={onOpenCustomers} />
+            )}
             <NavItem collapsed={collapsed} icon={Siren} label="Incidents" count={null} active={false} onClick={onOpenIncidents} />
             <NavItem collapsed={collapsed} icon={BookOpen} label="Knowledge" count={null} active={false} onClick={onOpenKnowledge} />
             <NavItem collapsed={collapsed} icon={ChartColumn} label="Reports" count={null} active={false} onClick={onOpenReports} />

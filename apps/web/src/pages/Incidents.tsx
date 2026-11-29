@@ -210,6 +210,7 @@ function IncidentPage(props: {
   const [body, setBody] = useState("");
   const [resolveRequests, setResolveRequests] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
 
   const resolving = status === "resolved" && incident.status !== "resolved";
   const reaches = incident.open_requests;
@@ -225,6 +226,7 @@ function IncidentPage(props: {
         ...(resolving && resolveRequests && reaches > 0 ? { resolve_requests: true } : {}),
       });
       setBody("");
+      setWriting(false);
       props.onChanged(updated);
       const latest = updated.updates[0];
       toast.success(
@@ -265,6 +267,13 @@ function IncidentPage(props: {
         {incident.summary && <p className="mt-4 whitespace-pre-line rounded-2xl bg-note px-4 py-3 leading-relaxed text-note-ink">{incident.summary}</p>}
       </header>
 
+      {!writing && (
+        <button onClick={() => setWriting(true)} className={primaryPill}>
+          <Plus size={16} aria-hidden="true" />
+          Post an update
+        </button>
+      )}
+      {writing && (
       <form onSubmit={post} className={`${CARD} px-6 py-6`}>
         <h2 className="text-lg font-medium tracking-tight">Post an update</h2>
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -323,6 +332,9 @@ function IncidentPage(props: {
           <button type="submit" disabled={busy || !body.trim()} className={primaryPill}>
             {audience === "customers" ? `Send to ${reaches} open ${reaches === 1 ? "request" : "requests"}` : "Save note"}
           </button>
+          <button type="button" onClick={() => setWriting(false)} className={pillButton}>
+            Cancel
+          </button>
           <p className="text-xs text-muted">
             {audience === "customers"
               ? reaches === 0
@@ -332,6 +344,7 @@ function IncidentPage(props: {
           </p>
         </div>
       </form>
+      )}
 
       <section className="mt-8">
         <h2 className="text-lg font-medium tracking-tight">Updates</h2>

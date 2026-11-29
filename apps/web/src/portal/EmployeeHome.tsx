@@ -6,6 +6,7 @@ import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { Switch } from "../lib/ui.tsx";
 import { ArticleShelf } from "./Articles.tsx";
+import { NeedsReply } from "./Home.tsx";
 import { fileLabels, portalApi, type ApprovalSummary, type CatalogService, type PortalMe, type RequestSummary } from "./portalApi.ts";
 import { StatusPill } from "./StatusPill.tsx";
 import { t } from "./strings.ts";
@@ -75,19 +76,7 @@ export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Pr
         {waiting.length > 0 && (
           <div className="mt-8 space-y-2">
             {waiting.map((request) => (
-              <button
-                key={request.reference}
-                onClick={() => onOpen(request.reference)}
-                className="flex w-full items-center gap-4 rounded-2xl bg-primary px-5 py-4 text-left text-on-primary transition-colors hover:bg-primary-hover"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className={`${eyebrow} block opacity-70`}>{t("home.needsReply")}</span>
-                  <span className="mt-1 block truncate text-base font-semibold tracking-tight">{request.subject}</span>
-                </span>
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-on-primary text-primary">
-                  <ArrowRight size={17} aria-hidden="true" />
-                </span>
-              </button>
+              <NeedsReply key={request.reference} request={request} onOpen={onOpen} />
             ))}
           </div>
         )}

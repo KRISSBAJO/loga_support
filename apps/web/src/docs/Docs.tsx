@@ -168,6 +168,14 @@ export function Docs() {
                 [<Code key="1">customer.external_user_id</Code>, "Yes", "Your own stable ID for the user. This, not the email, is who they are."],
                 [<Code key="2">customer.email</Code>, "No", "Where reply notifications go."],
                 [<Code key="3">customer.name</Code>, "No", "Shown to agents."],
+                [
+                  <Code key="3b">customer.organization</Code>,
+                  "No",
+                  <>
+                    The company this user belongs to, as <Code>{`{ "external_id": "cust_77", "name": "Initech" }`}</Code>. Their requests are
+                    filed under it in Customers.
+                  </>,
+                ],
                 [<Code key="4">subject</Code>, "Yes", "Up to 300 characters."],
                 [<Code key="5">body</Code>, "Yes", "The customer's own words. Plain text, up to 20,000 characters."],
                 [<Code key="6">category</Code>, "No", "A topic such as payment. Decides the queue. Lowercase letters, digits and underscores."],

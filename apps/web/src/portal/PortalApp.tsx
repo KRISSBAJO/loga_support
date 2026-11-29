@@ -9,6 +9,7 @@ import { closeWidget, embedded } from "./embed.ts";
 import { employeePortal } from "./desk.ts";
 import { EmployeeHome } from "./EmployeeHome.tsx";
 import { Home } from "./Home.tsx";
+import { NewRequest } from "./NewRequest.tsx";
 import { portalApi, type PortalMe } from "./portalApi.ts";
 import { RequestView } from "./RequestView.tsx";
 import { SignIn } from "./SignIn.tsx";
@@ -52,7 +53,13 @@ async function start(): Promise<{ state: State; path: string }> {
   }
 
   try {
-    return { state: { status: "signed_in", me: await portalApi.me() }, path };
+    const me = await portalApi.me();
+    // Sent here by the company's app with details for a request: open the form, where those details are shown.
+    if (identity && notice === null && me.pending_context && !employeePortal) {
+      path = "/new";
+      window.history.replaceState(null, "", path);
+    }
+    return { state: { status: "signed_in", me }, path };
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) {
       if (error instanceof ApiError && error.status === 404) return { state: { status: "not_found" }, path };
@@ -148,6 +155,14 @@ export function PortalApp() {
           <RequestView reference={reference} onBack={() => go("/")} onSessionExpired={sessionExpired} />
         ) : articleSlug ? (
           <ArticleView slug={articleSlug} onBack={() => go("/")} onSessionExpired={sessionExpired} />
+        ) : path === "/new" && !employeePortal ? (
+          <NewRequest
+            me={state.me}
+            onBack={() => go("/")}
+            onSent={(ref) => go(`/requests/${ref}`)}
+            onContextUsed={() => setState({ status: "signed_in", me: { ...state.me, pending_context: null } })}
+            onSessionExpired={sessionExpired}
+          />
         ) : employeePortal ? (
           <EmployeeHome
             me={state.me}
@@ -160,7 +175,7 @@ export function PortalApp() {
             me={state.me}
             onOpen={(ref) => go(`/requests/${ref}`)}
             onOpenArticle={(slug) => go(`/articles/${slug}`)}
-            onContextUsed={() => setState({ status: "signed_in", me: { ...state.me, pending_context: null } })}
+            onStart={() => go("/new")}
             onSessionExpired={sessionExpired}
           />
         )}

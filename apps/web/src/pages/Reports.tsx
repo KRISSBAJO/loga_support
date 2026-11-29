@@ -177,6 +177,9 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
               <div className="grid gap-6 lg:grid-cols-2">
                 <Breakdown title={me.desk === "employee" ? "By service" : "By application"} unnamed="Problem report" slices={report.by_source} total={totals.received} />
                 <Breakdown title="By topic" unnamed="No topic" slices={report.by_topic} total={totals.received} />
+                {report.by_organization.length > 0 && (
+                  <Breakdown title="By organization" unnamed="No organization" slices={report.by_organization} total={totals.received} />
+                )}
                 <Breakdown title="By queue" unnamed="No queue" slices={report.by_queue} total={totals.received} />
                 <Breakdown
                   title="How requests were resolved"

@@ -18,6 +18,8 @@ const en = {
   "home.greeting": "Hi {name}, how can we help?",
   "home.needsReply": "We need your reply",
   "home.start.title": "Start a request",
+  "new.back": "Back",
+  "new.hint": "Tell us what you need and we will reply here and by email.",
   "home.start.included": "This will be included with your request",
   "home.start.verified": "Sent securely by {app}, so you do not need to type it.",
   "home.start.subject": "What is it about?",

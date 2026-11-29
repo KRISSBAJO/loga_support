@@ -158,6 +158,19 @@ Release 4, part five. When one fault reaches many people, the team opens an inci
 
 API: `/v1/agent/incidents` (list, create), `/v1/agent/incidents/:id`, `POST .../updates`, and `PUT`/`DELETE .../tickets/:ticketId`.
 
+## Customer organizations
+
+Release 4, part six. **Customers** in the sidebar (customer desk only) lists the companies your customers belong to, each with its people, its requests and team-only notes.
+
+- A person is in at most one organization. A new request is filed under its sender's: first the company the connected application names (`customer.organization: { "external_id": "cust_77", "name": "Initech" }` on `POST /v1/tickets`), then the one they are already in, then the one that lists their email domain.
+- Listing a domain also places people who wrote in before it was listed, and their requests. Domains anyone can have an address at (gmail.com and the like) are refused, and a domain stands for one organization.
+- On a request, the **Organization** panel shows the company, how many other requests it has open and the team's notes, and lets an agent set or change it. Moving a person moves all their requests.
+- Reports gain **By organization**. Deleting an organization (administrators only) keeps its people and requests.
+
+API: `/v1/agent/organizations` (list with `?q=`, create, `PATCH`, `DELETE`) and `PUT /v1/agent/contacts/:id/organization`.
+
+The help center's home no longer holds an open form: **Start a request** is a button that opens the form on its own page (`/new`), with a way back. A customer sent from your application with request details lands on that page directly.
+
 ## Checks
 
 ```sh

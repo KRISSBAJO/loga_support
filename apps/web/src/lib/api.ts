@@ -280,6 +280,28 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+/** A company some of the workspace's customers belong to. */
+export interface Organization {
+  id: string;
+  name: string;
+  /** Email domains whose senders belong here. */
+  domains: string[];
+  /** For the team only. */
+  notes: string | null;
+  /** The company's id in the connected application, when the application named it. */
+  external_id: string | null;
+  created_at: string;
+  people: number;
+  requests: number;
+  open_requests: number;
+  last_request_at: string | null;
+}
+
+export interface OrganizationDetail extends Organization {
+  members: { id: string; name: string | null; email: string | null; requests: number }[];
+  recent: { id: string; reference: string; subject: string; status: string; created_at: string; customer_name: string | null }[];
+}
+
 export type IncidentStatus = "investigating" | "identified" | "monitoring" | "resolved";
 
 /** One fault that several requests are about. */
@@ -375,6 +397,8 @@ export interface Report {
   open_now: { open: number; unassigned: number; overdue: number; waiting_on_customer: number };
   by_source: ReportSlice[];
   by_topic: ReportSlice[];
+  /** Requests from customers who belong to a company. */
+  by_organization: ReportSlice[];
   by_queue: ReportSlice[];
   resolution_reasons: ReportSlice[];
   people: { id: string; name: string; replies: number; resolved: number }[];
@@ -510,6 +534,8 @@ export interface TicketDetail extends Omit<InboxTicket, "latest_message" | "late
   resolution_breached_at: string | null;
   /** The rules the due times were worked out by. */
   sla: { timezone: string; working_hours: boolean; response_target_minutes: number; resolution_target_minutes: number | null };
+  /** The customer's company, with how many of its other requests are open. */
+  organization: { id: string; name: string; notes: string | null; other_open: number } | null;
   /** The incident this request is linked to, if any. */
   incident: { id: string; title: string; status: IncidentStatus } | null;
   verified_context: {
@@ -683,6 +709,15 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  organizations: (search = "") => request<{ organizations: Organization[] }>(`/v1/agent/organizations${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  organization: (id: string) => request<OrganizationDetail>(`/v1/agent/organizations/${id}`),
+  createOrganization: (organization: { name: string; domains: string[]; notes: string | null }) =>
+    request<OrganizationDetail>("/v1/agent/organizations", { method: "POST", body: organization }),
+  updateOrganization: (id: string, changes: { name?: string; domains?: string[]; notes?: string | null }) =>
+    request<OrganizationDetail>(`/v1/agent/organizations/${id}`, { method: "PATCH", body: changes }),
+  deleteOrganization: (id: string) => request<void>(`/v1/agent/organizations/${id}`, { method: "DELETE" }),
+  setContactOrganization: (contactId: string, organizationId: string | null) =>
+    request<void>(`/v1/agent/contacts/${contactId}/organization`, { method: "PUT", body: { organization_id: organizationId } }),
   incidents: () => request<{ incidents: Incident[] }>("/v1/agent/incidents"),
   incident: (id: string) => request<IncidentDetail>(`/v1/agent/incidents/${id}`),
   createIncident: (incident: { title: string; summary: string | null; ticket_ids?: string[] }) =>

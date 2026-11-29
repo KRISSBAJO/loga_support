@@ -1,7 +1,7 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type AiAnswer, type ArticleSummary, type Counts, type Incident, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
+import { api, ApiError, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
 import { clockTime } from "../lib/time.ts";
 import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
@@ -652,6 +652,8 @@ export function Conversation(props: Props) {
         </Panel>
         )}
 
+        {!ticket.employee && !ticket.customer_erased && <OrganizationPanel ticket={ticket} paused={props.paused} onTask={props.onTask} />}
+
         <IncidentPanel ticket={ticket} paused={props.paused} onTask={props.onTask} />
 
         <Panel title="Service targets">
@@ -903,6 +905,77 @@ function IncidentPanel(props: { ticket: TicketDetail; paused: boolean; onTask: (
               </option>
             ))}
           </select>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** The company this customer belongs to: what else it has open, the team's notes on it, and a way to set or change it. */
+function OrganizationPanel(props: { ticket: TicketDetail; paused: boolean; onTask: (work: () => Promise<unknown>, done: string) => Promise<void> }) {
+  const { ticket } = props;
+  const [all, setAll] = useState<Organization[] | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const current = ticket.organization;
+
+  useEffect(() => {
+    setChoosing(false);
+    let live = true;
+    api.organizations().then(
+      (result) => live && setAll(result.organizations),
+      () => live && setAll([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [ticket.id, current?.id]);
+
+  // Nothing to show or choose until the workspace has an organization.
+  if (!current && (!all || all.length === 0)) return null;
+
+  const picker = (
+    <select
+      aria-label="Organization"
+      value={current?.id ?? ""}
+      disabled={props.paused}
+      onChange={(event) => {
+        const id = event.target.value || null;
+        void props.onTask(() => api.setContactOrganization(ticket.contact_id, id), id ? "Organization set" : "Removed from the organization");
+      }}
+      className="mt-2 h-9 w-full rounded-lg border border-line bg-surface px-2 text-xs font-medium"
+    >
+      <option value="">No organization</option>
+      {(all ?? []).map((organization) => (
+        <option key={organization.id} value={organization.id}>
+          {organization.name}
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <Panel title="Organization">
+      {current ? (
+        <>
+          <p className="font-medium leading-snug">{current.name}</p>
+          <p className="mt-1 text-xs text-muted">
+            {current.other_open === 0 ? "No other open requests." : `${current.other_open} other open ${current.other_open === 1 ? "request" : "requests"}.`}
+          </p>
+          {current.notes && <p className="mt-3 whitespace-pre-line rounded-xl bg-note px-3 py-2 text-xs leading-relaxed text-note-ink">{current.notes}</p>}
+          {choosing ? (
+            picker
+          ) : (
+            !props.paused && (
+              <button type="button" onClick={() => setChoosing(true)} className={`${quietButton} mt-2 -ml-2.5`}>
+                Change
+              </button>
+            )
+          )}
+        </>
+      ) : (
+        <>
+          <p className="text-xs leading-relaxed text-muted">This customer is in no organization. Choosing one moves all their requests there.</p>
+          {picker}
         </>
       )}
     </Panel>

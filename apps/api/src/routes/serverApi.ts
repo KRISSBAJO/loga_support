@@ -17,6 +17,8 @@ const createTicketBody = z.object({
     external_user_id: z.string().min(1).max(255),
     email: z.email().max(320).optional(),
     name: z.string().min(1).max(200).optional(),
+    // The company this user belongs to, by your own id for it. Their requests are filed under it.
+    organization: z.object({ external_id: z.string().trim().min(1).max(255), name: z.string().trim().min(1).max(200) }).optional(),
   }),
   subject: z.string().trim().min(1).max(300),
   body: z.string().trim().min(1).max(20_000),
@@ -94,6 +96,9 @@ export function registerServerApi(app: FastifyInstance, pool: Pool, config: Conf
             email: body.customer.email,
             name: body.customer.name,
           },
+          organization: body.customer.organization
+            ? { externalId: body.customer.organization.external_id, name: body.customer.organization.name }
+            : undefined,
           subject: body.subject,
           body: body.body,
           category: body.category,
