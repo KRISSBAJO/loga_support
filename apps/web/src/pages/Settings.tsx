@@ -1,7 +1,7 @@
 import { ArrowLeft, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, KeyRound, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
+import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, pillButton, primaryPill, Switch } from "../lib/ui.tsx";
@@ -15,6 +15,7 @@ import { QueuesSettings } from "./settings/Queues.tsx";
 import { AuditLogSettings } from "./settings/AuditLog.tsx";
 import { AutomationSettings } from "./settings/Automation.tsx";
 import { RetentionSettings } from "./settings/Retention.tsx";
+import { RolesSettings } from "./settings/Roles.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
@@ -47,25 +48,28 @@ const EVENT_LABEL: Record<string, string> = {
   identity_token_exchanged: "Customer signed in with an identity token",
 };
 const CARD = "rounded-3xl border border-line bg-surface shadow-card";
-const SECTIONS = [
-  { id: "people", label: "People", icon: UsersRound },
-  { id: "queues", label: "Queues", icon: Layers },
-  { id: "services", label: "Services", icon: ClipboardList },
-  { id: "employees", label: "Employees", icon: IdCard },
-  { id: "targets", label: "Service targets", icon: Timer },
-  { id: "automation", label: "Automation", icon: Zap },
-  { id: "fields", label: "Fields", icon: SlidersHorizontal },
-  { id: "branding", label: "Branding", icon: Palette },
-  { id: "applications", label: "Applications", icon: Plug },
-  { id: "webhooks", label: "Webhooks", icon: Webhook },
-  { id: "ai", label: "AI assistance", icon: Sparkles },
-  { id: "usage", label: "Usage", icon: Gauge },
-  { id: "billing", label: "Billing", icon: CreditCard },
-  { id: "data", label: "Your data", icon: Download },
-  { id: "retention", label: "Retention", icon: CalendarClock },
-  { id: "audit", label: "Audit log", icon: ScrollText },
+const ALL_SECTIONS = [
+  { id: "people", needs: "admin", label: "People", icon: UsersRound },
+  { id: "roles", needs: "admin", label: "Roles", icon: ShieldCheck },
+  { id: "queues", needs: "settings.manage", label: "Queues", icon: Layers },
+  { id: "services", needs: "settings.manage", label: "Services", icon: ClipboardList },
+  { id: "employees", needs: "settings.manage", label: "Employees", icon: IdCard },
+  { id: "targets", needs: "settings.manage", label: "Service targets", icon: Timer },
+  { id: "automation", needs: "settings.manage", label: "Automation", icon: Zap },
+  { id: "fields", needs: "settings.manage", label: "Fields", icon: SlidersHorizontal },
+  { id: "branding", needs: "settings.manage", label: "Branding", icon: Palette },
+  { id: "applications", needs: "developer.manage", label: "Applications", icon: Plug },
+  { id: "webhooks", needs: "developer.manage", label: "Webhooks", icon: Webhook },
+  { id: "ai", needs: "settings.manage", label: "AI assistance", icon: Sparkles },
+  { id: "usage", needs: "billing.manage", label: "Usage", icon: Gauge },
+  { id: "billing", needs: "billing.manage", label: "Billing", icon: CreditCard },
+  { id: "data", needs: "data.manage", label: "Your data", icon: Download },
+  { id: "retention", needs: "data.manage", label: "Retention", icon: CalendarClock },
+  { id: "audit", needs: "audit.view", label: "Audit log", icon: ScrollText },
 ] as const;
-type Section = (typeof SECTIONS)[number]["id"];
+type Section = (typeof ALL_SECTIONS)[number]["id"];
+/** The sections this person's role opens. "admin" marks the two no role can grant. */
+const sectionsFor = (me: Me) => ALL_SECTIONS.filter((section) => (section.needs === "admin" ? me.role === "admin" : can(me, section.needs)));
 export type SettingsSection = Section;
 
 interface Props {
@@ -81,7 +85,11 @@ interface Props {
 }
 
 export function Settings({ me, initialSection, billingReturn, onBillingChanged, onBack, onSessionExpired }: Props) {
-  const [section, setSection] = useState<Section>(initialSection ?? "people");
+  const SECTIONS = sectionsFor(me);
+  const [wanted, setSection] = useState<Section>(initialSection ?? "people");
+  // A section their role does not open falls back to the first one it does.
+  const section: Section = SECTIONS.some((item) => item.id === wanted) ? wanted : (SECTIONS[0]?.id ?? "people");
+  const seesApplications = can(me, "developer.manage");
   const [applications, setApplications] = useState<AdminApplication[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,13 +106,14 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
   );
 
   const load = useCallback(async () => {
+    if (!seesApplications) return;
     try {
       setApplications((await api.adminApplications()).applications);
       setError(null);
     } catch (caught) {
       fail(caught);
     }
-  }, [fail]);
+  }, [fail, seesApplications]);
 
   useEffect(() => {
     void load();
@@ -177,6 +186,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
 
           {section === "people" ? (
             <PeopleSettings me={me} onError={fail} />
+          ) : section === "roles" ? (
+            <RolesSettings onError={fail} />
           ) : section === "queues" ? (
             <QueuesSettings me={me} onError={fail} />
           ) : section === "retention" ? (

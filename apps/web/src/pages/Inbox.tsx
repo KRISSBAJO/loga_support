@@ -28,6 +28,8 @@ import { Conversation, WAITING_ON_LABEL } from "../components/Conversation.tsx";
 import { NavHeading, NavItem, PANEL, railIcon } from "../components/Rail.tsx";
 import {
   api,
+  can,
+  canOpenSettings,
   ApiError,
   type ArticleSummary,
   type Counts,
@@ -245,11 +247,11 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
             ))}
           </div>
 
-          {counts && (counts.teams.length > 0 || me.role === "admin") && (
+          {counts && (counts.teams.length > 0 || can(me, "settings.manage")) && (
             <>
               <NavHeading
                 collapsed={collapsed}
-                {...(me.role === "admin" ? { action: { label: counts.teams.length > 0 ? "Manage" : "Add", onClick: () => onOpenSettings("queues") } } : {})}
+                {...(can(me, "settings.manage") ? { action: { label: counts.teams.length > 0 ? "Manage" : "Add", onClick: () => onOpenSettings("queues") } } : {})}
               >
                 Team queues
               </NavHeading>
@@ -276,8 +278,8 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
             )}
             <NavItem collapsed={collapsed} icon={Siren} label="Incidents" count={null} active={false} onClick={onOpenIncidents} />
             <NavItem collapsed={collapsed} icon={BookOpen} label="Knowledge" count={null} active={false} onClick={onOpenKnowledge} />
-            <NavItem collapsed={collapsed} icon={ChartColumn} label="Reports" count={null} active={false} onClick={onOpenReports} />
-            {me.role === "admin" && (
+            {can(me, "reports.view") && <NavItem collapsed={collapsed} icon={ChartColumn} label="Reports" count={null} active={false} onClick={onOpenReports} />}
+            {canOpenSettings(me) && (
               <NavItem collapsed={collapsed} icon={SettingsIcon} label="Settings" count={null} active={false} onClick={() => onOpenSettings()} />
             )}
           </div>
@@ -294,7 +296,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium leading-tight">{me.display_name}</p>
-              <p className="mt-0.5 truncate text-xs text-muted">{me.role === "admin" ? "Administrator" : "Agent"}</p>
+              <p className="mt-0.5 truncate text-xs text-muted">{me.role_name}</p>
             </div>
           )}
           <IconButton label="Notification preferences" onClick={() => setShowPreferences(true)} className={railIcon}>
@@ -353,7 +355,8 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
           <Conversation
             key={detail.id}
             me={me}
-            paused={me.billing.paused}
+            paused={me.billing.paused || !can(me, "requests.work")}
+            readOnlyRole={!can(me, "requests.work")}
             ticket={detail}
             members={members}
             teams={counts?.teams ?? []}

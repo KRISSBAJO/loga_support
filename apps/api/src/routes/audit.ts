@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { auditFacets, exportAudit, listAudit } from "../services/audit.ts";
 
@@ -20,14 +21,8 @@ const filterQuery = z.object({
 });
 const listQuery = filterQuery.extend({ before: z.string().regex(/^\d{1,18}$/).optional() });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerAuditApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("audit.view")] };
 
   app.get("/v1/admin/audit", adminOnly, async (request) => {
     const { before, ...filter } = listQuery.parse(request.query);

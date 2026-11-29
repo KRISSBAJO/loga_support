@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Fetch, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff, STAFF_COOKIE } from "../lib/auth.ts";
+import { requireAdministrator, requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { syncSeats } from "../services/billing.ts";
 import {
@@ -29,9 +30,11 @@ const memberBody = z
   .object({
     role: role.optional(),
     active: z.boolean().optional(),
+    // A custom role for an agent; null puts them back on the built-in Agent role.
+    custom_role_id: z.uuid().nullable().optional(),
     desks: z.array(z.enum(["customer", "employee"])).min(1, "Someone on the team works at least one desk.").max(2).optional(),
   })
-  .refine((body) => body.role !== undefined || body.active !== undefined || body.desks !== undefined, "Nothing to change.");
+  .refine((body) => body.role !== undefined || body.active !== undefined || body.desks !== undefined || body.custom_role_id !== undefined, "Nothing to change.");
 const queueName = z.string().trim().min(1).max(60);
 const queueFields = {
   description: z.string().trim().max(200).nullable().optional(),
@@ -47,18 +50,13 @@ const acceptBody = tokenBody.extend({
   password: z.string().min(10, "Use at least 10 characters.").max(200).optional(),
 });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config, billingFetch: Fetch): void {
   /** Keeps the seats paid for in step with the team. A failure here must not undo the change to the team. */
   const seatsChanged = (request: FastifyRequest, workspaceId: string) =>
     syncSeats(pool, config.billing, billingFetch, workspaceId).catch((error: unknown) => request.log.error(error, "seat sync failed"));
 
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdministrator] };
+  const settingsOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,
     membershipId: request.staff!.membershipId,
@@ -99,7 +97,7 @@ export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config
 
   // --- Queues ----------------------------------------------------------------
 
-  app.get("/v1/admin/queues", adminOnly, (request) => inWorkspace(request, (tx) => queuesOverview(tx)));
+  app.get("/v1/admin/queues", settingsOnly, (request) => inWorkspace(request, (tx) => queuesOverview(tx)));
 
   const queueInput = (body: z.infer<typeof updateQueueBody>) => ({
     name: body.name,
@@ -109,20 +107,20 @@ export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config
     fallback: body.fallback,
   });
 
-  app.post("/v1/admin/queues", adminOnly, async (request, reply) => {
+  app.post("/v1/admin/queues", settingsOnly, async (request, reply) => {
     const body = createQueueBody.parse(request.body);
     const created = await inWorkspace(request, (tx) => createQueue(tx, actorOf(request), { ...queueInput(body), name: body.name }));
     return reply.code(201).send(created);
   });
 
-  app.patch("/v1/admin/queues/:id", adminOnly, async (request, reply) => {
+  app.patch("/v1/admin/queues/:id", settingsOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     const body = updateQueueBody.parse(request.body);
     await inWorkspace(request, (tx) => updateQueue(tx, actorOf(request), id, queueInput(body)));
     return reply.code(204).send();
   });
 
-  app.delete("/v1/admin/queues/:id", adminOnly, async (request) => {
+  app.delete("/v1/admin/queues/:id", settingsOnly, async (request) => {
     const { id } = idParams.parse(request.params);
     return inWorkspace(request, (tx) => deleteQueue(tx, actorOf(request), id));
   });

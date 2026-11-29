@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { createField, FIELD_TYPES, listFields, updateField, validateFieldValues, writeFieldValues } from "../services/fields.ts";
 import { recordEvent } from "../services/tickets.ts";
@@ -27,15 +28,9 @@ const updateBody = z
 export const fieldValuesSchema = z.record(z.string().max(63), z.union([z.string(), z.number(), z.boolean(), z.null()]));
 const valuesBody = z.object({ values: fieldValuesSchema });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerFieldsApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const staffOnly = { preHandler: requireStaff(pool, config) };
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,
     membershipId: request.staff!.membershipId,

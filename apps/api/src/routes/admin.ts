@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type ObjectStore, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import {
   addContextField,
@@ -30,14 +31,10 @@ const contextFieldBody = z.object({
   value_type: z.enum(["string", "number", "boolean", "timestamp"]),
 });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Config, store: ObjectStore): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("developer.manage")] };
+  const settingsOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
+  const dataOnly = { preHandler: [requireStaff(pool, config), requirePermission("data.manage")] };
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,
     membershipId: request.staff!.membershipId,
@@ -92,7 +89,7 @@ export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Confi
   });
 
   /** Whether AI assistance is on for this workspace, and what it has used in the last 30 days. */
-  app.get("/v1/admin/ai", adminOnly, async (request) => {
+  app.get("/v1/admin/ai", settingsOnly, async (request) => {
     const actor = actorOf(request);
     return withWorkspace(pool, actor.workspaceId, async (tx) => {
       const setting = await tx.query<{ ai_enabled: boolean }>("SELECT ai_enabled FROM workspaces");
@@ -101,7 +98,7 @@ export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Confi
   });
 
   /** Turning AI off stops this workspace's tickets being sent to any model provider. */
-  app.put("/v1/admin/ai", adminOnly, async (request, reply) => {
+  app.put("/v1/admin/ai", settingsOnly, async (request, reply) => {
     const actor = actorOf(request);
     const { enabled } = aiSettingBody.parse(request.body);
     await withWorkspace(pool, actor.workspaceId, async (tx) => {
@@ -120,7 +117,7 @@ export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Confi
    * see how a request looks before its application is connected. The sample
    * customer has no email address, so nothing is ever sent to anyone.
    */
-  app.post("/v1/admin/test-ticket", adminOnly, async (request, reply) => {
+  app.post("/v1/admin/test-ticket", settingsOnly, async (request, reply) => {
     const actor = actorOf(request);
     const ticket = await withWorkspace(pool, actor.workspaceId, async (tx) => {
       const sandbox = await tx.query<{ id: string; application_id: string }>(
@@ -144,7 +141,7 @@ export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Confi
   });
 
   /** Permanently erases a customer's personal data. */
-  app.post("/v1/admin/contacts/:id/erase", adminOnly, async (request) => {
+  app.post("/v1/admin/contacts/:id/erase", dataOnly, async (request) => {
     const actor = actorOf(request);
     const { id } = idParams.parse(request.params);
     const erased = await withWorkspace(pool, actor.workspaceId, (tx) => eraseContact(tx, actor, id), { unscoped: true });

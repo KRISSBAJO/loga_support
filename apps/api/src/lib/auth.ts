@@ -1,3 +1,4 @@
+import { permissionsFor, type Permission } from "./permissions.ts";
 import { requestScope, type Desk, type RequestScope } from "@logaxp/db";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import {
@@ -25,6 +26,10 @@ export interface StaffContext {
   membershipId: string;
   staffUserId: string;
   role: "admin" | "agent";
+  /** "Administrator", "Agent", or the name of their custom role. */
+  roleName: string;
+  /** What they may do. Read afresh on every request, so a changed role applies at once. */
+  permissions: Permission[];
   displayName: string;
   /** The desks this person has been given. */
   desks: Desk[];
@@ -180,8 +185,10 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
 
   // Re-read the membership on every request so deactivation takes effect at once.
   const membership = await withWorkspace(pool, row.workspace_id, (tx) =>
-    tx.query<{ role: "admin" | "agent"; display_name: string; desks: Desk[] }>(
-      "SELECT role, display_name, desks FROM staff_memberships WHERE id = $1 AND deactivated_at IS NULL",
+    tx.query<{ role: "admin" | "agent"; display_name: string; desks: Desk[]; custom: string[] | null; custom_name: string | null }>(
+      `SELECT m.role, m.display_name, m.desks, r.permissions AS custom, r.name AS custom_name
+         FROM staff_memberships m LEFT JOIN roles r ON r.id = m.custom_role_id
+        WHERE m.id = $1 AND m.deactivated_at IS NULL`,
       [row.membership_id],
     ),
   );
@@ -193,6 +200,8 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
     membershipId: row.membership_id,
     staffUserId: row.staff_user_id,
     role: member.role,
+    roleName: member.role === "admin" ? "Administrator" : (member.custom_name ?? "Agent"),
+    permissions: permissionsFor(member.role, member.role === "admin" ? null : member.custom),
     displayName: member.display_name,
     desks: member.desks,
     desk: "customer",

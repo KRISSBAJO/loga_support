@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, type BillingReturn, type Me } from "./lib/api.ts";
+import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
 import { Customers } from "./pages/Customers.tsx";
 import { Inbox } from "./pages/Inbox.tsx";
 import { Incidents } from "./pages/Incidents.tsx";
@@ -48,7 +48,7 @@ export function App() {
   }
   if (me === null) return <SignIn onSignedIn={loadSession} />;
 
-  if (screen === "settings" && me.role === "admin") {
+  if (screen === "settings" && canOpenSettings(me)) {
     return (
       <Settings
         me={me}

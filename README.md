@@ -202,6 +202,19 @@ Release 5, part two. Under Settings, **Retention**, an administrator says how lo
 - Before saving, the page says how many requests the period would remove. A saved period waits 24 hours before it removes anything, so a mistake can be put right. Saving the same period again does not restart the wait.
 - The worker checks every hour (`apply_retention`), in batches. Each change of the setting (`retention.updated`) and each removal (`retention.applied`, with counts and no names) is written to the audit log, which is itself kept.
 
+## Roles and permissions
+
+Release 5, part three. What a person may do is a list of named permissions (`apps/api/src/lib/permissions.ts`), and every route that changes something names the one it needs.
+
+- **Administrator** holds all of them. **Agent** holds the everyday ones: work on requests, write articles, manage incidents, manage organizations, see reports. Both behave exactly as before.
+- Under Settings, **Roles**, an administrator adds custom roles and gives them to agents under **People**. A custom role holds exactly what is ticked, so it can be less than an agent (read-only) or more (an agent who also manages desk settings, integrations, billing, data, or reads the audit log).
+- Everyone can read the requests, articles, incidents and organizations of the desks they work, whatever their role. Which desks a person works is separate from their role.
+- Managing people and roles is for administrators only and is not a permission, so nobody can give themselves more than they were given.
+- Permissions are read on every request: a changed role applies at once. Each change to a role, and each time a person is given one, is written to the audit log.
+- The desk hides or disables what a role does not allow; the server refuses it either way, with `403 permission_required`.
+
+Not yet: choosing a custom role when inviting someone (give it after they join).
+
 ## Checks
 
 ```sh

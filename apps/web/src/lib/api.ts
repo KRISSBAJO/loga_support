@@ -21,6 +21,8 @@ export interface TeamMember {
   display_name: string;
   email: string;
   role: StaffRole;
+  /** An agent's custom role, if they have one. */
+  custom_role_id: string | null;
   /** The desks this person works: Customer Support, Employee Support, or both. */
   desks: Desk[];
   created_at: string;
@@ -280,6 +282,39 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+/** Whether this person's role lets them do something. The server checks too; this decides what to show. */
+// A server older than this page sends no list: then nothing is shown as allowed, and the server still decides.
+export const can = (me: Pick<Me, "permissions">, permission: string): boolean => (me.permissions ?? []).includes(permission);
+
+/** Permissions that open a page under Settings. People and roles are for administrators and are not among them. */
+const SETTINGS_PERMISSIONS = ["settings.manage", "developer.manage", "billing.manage", "data.manage", "audit.view"];
+export const canOpenSettings = (me: Pick<Me, "permissions" | "role">): boolean =>
+  me.role === "admin" || SETTINGS_PERMISSIONS.some((permission) => can(me, permission));
+
+/** One thing a role can allow. */
+export interface RoleCatalogEntry {
+  id: string;
+  group: string;
+  label: string;
+  detail: string;
+}
+
+export interface RoleSummary {
+  /** "admin" and "agent" for the two built-in roles. */
+  id: string;
+  name: string;
+  description: string | null;
+  permissions: string[];
+  /** Active people who hold it. */
+  members: number;
+}
+
+export interface RolesOverview {
+  built_in: RoleSummary[];
+  roles: RoleSummary[];
+  catalog: RoleCatalogEntry[];
+}
+
 /** How long the workspace keeps the content of closed requests. */
 export interface RetentionSettings {
   /** Null: everything is kept. */
@@ -527,6 +562,10 @@ export interface Me {
   membership_id: string;
   display_name: string;
   role: "admin" | "agent";
+  /** "Administrator", "Agent", or the name of their custom role. */
+  role_name: string;
+  /** What their role lets them do. See `can`. */
+  permissions: string[];
   /** The desks this person has been given, and the one they are working in now. */
   desks: Desk[];
   desk: Desk;
@@ -802,7 +841,12 @@ export const api = {
     request<{ id: string }>("/v1/admin/invitations", { method: "POST", body: { email, role } }),
   resendInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}/resend`, { method: "POST", body: {} }),
   revokeInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}`, { method: "DELETE" }),
-  updateMember: (id: string, change: { role?: StaffRole; active?: boolean; desks?: Desk[] }) =>
+  roles: () => request<RolesOverview>("/v1/admin/roles"),
+  createRole: (role: { name: string; description: string | null; permissions: string[] }) => request<{ id: string }>("/v1/admin/roles", { method: "POST", body: role }),
+  updateRole: (id: string, role: { name: string; description: string | null; permissions: string[] }) =>
+    request<void>(`/v1/admin/roles/${id}`, { method: "PUT", body: role }),
+  deleteRole: (id: string) => request<void>(`/v1/admin/roles/${id}`, { method: "DELETE" }),
+  updateMember: (id: string, change: { role?: StaffRole; active?: boolean; desks?: Desk[]; custom_role_id?: string | null }) =>
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),

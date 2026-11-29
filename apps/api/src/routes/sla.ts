@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { saveSlaSettings, slaSettings, WEEKDAYS } from "../services/sla.ts";
 
@@ -21,14 +22,8 @@ const settingsBody = z.object({
     .max(100),
 });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerSlaApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
 
   app.get("/v1/admin/sla", adminOnly, (request) => withWorkspace(pool, request.staff!.workspaceId, (tx) => slaSettings(tx)));
 

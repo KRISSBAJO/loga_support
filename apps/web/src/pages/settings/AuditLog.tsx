@@ -20,6 +20,10 @@ const SAID: Record<string, string> = {
   "staff.signed_in": "Signed in",
   "workspace.provisioned": "Workspace created",
   "member.role_changed": "Changed a person's role",
+  "member.custom_role_changed": "Gave a person a role",
+  "role.created": "Added a role",
+  "role.updated": "Changed a role's permissions",
+  "role.deleted": "Deleted a role",
   "member.desks_changed": "Changed a person's desks",
   "member.removed": "Removed a person",
   "member.restored": "Restored a person",
@@ -42,6 +46,7 @@ const SAID: Record<string, string> = {
 const KIND: Record<string, string> = {
   staff: "Sign-ins",
   member: "People",
+  role: "Roles",
   invitation: "Invitations",
   credential: "Credentials",
   contact: "Customer data",

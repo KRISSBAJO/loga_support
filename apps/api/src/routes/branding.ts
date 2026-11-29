@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type ObjectStore, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { requirePortal } from "../lib/portalAuth.ts";
 import { brandFor, MAX_LOGO_BYTES, readLogo, removeLogo, setLogo, updateBranding } from "../services/branding.ts";
@@ -20,17 +21,11 @@ const brandingBody = z.object({
   greeting: z.string().trim().max(80).nullable().optional(),
 });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export const ADMIN_LOGO_PATH = "/v1/admin/branding/logo";
 export const PORTAL_LOGO_PATH = "/v1/portal/logo";
 
 export function registerBrandingApi(app: FastifyInstance, pool: Pool, config: Config, store: ObjectStore): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,
     membershipId: request.staff!.membershipId,

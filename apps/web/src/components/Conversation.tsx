@@ -1,7 +1,7 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
+import { api, ApiError, can, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
 import { clockTime } from "../lib/time.ts";
 import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
@@ -66,6 +66,8 @@ interface Props {
   me: Me;
   /** The workspace has no plan: the conversation can be read but not worked on. */
   paused: boolean;
+  /** Paused because this person's role only reads, not because of the plan. */
+  readOnlyRole?: boolean;
   ticket: TicketDetail;
   members: Member[];
   teams: Counts["teams"];
@@ -361,11 +363,18 @@ export function Conversation(props: Props) {
           <div className="shrink-0 px-6 pb-5">
             <p className="mx-auto flex max-w-3xl items-start gap-2.5 rounded-2xl border border-line bg-canvas px-5 py-4 leading-relaxed text-muted">
               <Lock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              {props.readOnlyRole ? (
+                <span>
+                  <span className="font-medium text-ink">Your role is read-only.</span> You can read everything here. Replying and changing a
+                  request are for people whose role allows it; a workspace administrator can change yours.
+                </span>
+              ) : (
               <span>
                 <span className="font-medium text-ink">Replying is paused.</span> This workspace has no plan. Everything here can
                 still be read, and the customer's messages keep arriving. Replies start again as soon as{" "}
                 {me.role === "admin" ? "you choose a plan under Settings, Billing" : "an administrator chooses a plan"}.
               </span>
+              )}
             </p>
           </div>
         )}
@@ -607,7 +616,7 @@ export function Conversation(props: Props) {
                   {ticket.employee.requester.manager && <Fact label="Manager" value={ticket.employee.requester.manager} />}
                 </dl>
               )}
-              {me.role === "admin" && !ticket.employee && (
+              {can(me, "data.manage") && !ticket.employee && (
                 <p className="mt-3 border-t border-line pt-3">
                   <ConfirmButton
                     label="Erase customer data"
@@ -652,9 +661,9 @@ export function Conversation(props: Props) {
         </Panel>
         )}
 
-        {!ticket.employee && !ticket.customer_erased && <OrganizationPanel ticket={ticket} paused={props.paused} onTask={props.onTask} />}
+        {!ticket.employee && !ticket.customer_erased && <OrganizationPanel ticket={ticket} paused={props.paused || !can(me, "customers.manage")} onTask={props.onTask} />}
 
-        <IncidentPanel ticket={ticket} paused={props.paused} onTask={props.onTask} />
+        <IncidentPanel ticket={ticket} paused={props.paused || !can(me, "incidents.manage")} onTask={props.onTask} />
 
         <Panel title="Service targets">
           <dl>

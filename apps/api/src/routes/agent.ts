@@ -18,6 +18,7 @@ import {
   STAFF_COOKIE,
   type SignInResult,
 } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError, notFound } from "../lib/errors.ts";
 import type { StreamEvent, StreamHub } from "../lib/stream.ts";
 import { runAi } from "../services/ai.ts";
@@ -86,6 +87,8 @@ export function registerAgentApi(
   ai: AiClient,
 ): void {
   const staffOnly = { preHandler: requireStaff(pool, config) };
+  // Changing a request, as opposed to reading it.
+  const workOnly = { preHandler: [requireStaff(pool, config), requirePermission("requests.work")] };
 
   // --- Session ---------------------------------------------------------------
 
@@ -141,6 +144,9 @@ export function registerAgentApi(
       membership_id: staff.membershipId,
       display_name: staff.displayName,
       role: staff.role,
+      // What this person may do, and the name of the role that says so.
+      role_name: staff.roleName,
+      permissions: staff.permissions,
       // The desks this person has been given, and the one this answer is for.
       desks: staff.desks,
       desk: staff.desk,
@@ -235,7 +241,7 @@ export function registerAgentApi(
     }));
   });
 
-  app.post("/v1/agent/tickets/:id/messages", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/tickets/:id/messages", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
     const body = messageBody.parse(request.body);
@@ -252,7 +258,7 @@ export function registerAgentApi(
     return reply.code(201).send(message);
   });
 
-  app.post("/v1/agent/tickets/:id/messages/:messageId/redact", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/tickets/:id/messages/:messageId/redact", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const { id, messageId } = messageParams.parse(request.params);
     const storageKeys = await withWorkspace(pool, staff.workspaceId, (tx) =>
@@ -263,7 +269,7 @@ export function registerAgentApi(
   });
 
   /** "Assign to me". */
-  app.post("/v1/agent/tickets/:id/claim", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/tickets/:id/claim", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, staff.workspaceId, (tx) =>
@@ -278,7 +284,7 @@ export function registerAgentApi(
   });
 
   /** Hand a ticket to a teammate, move it to another team queue, or both. */
-  app.post("/v1/agent/tickets/:id/assign", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/tickets/:id/assign", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
     const body = assignBody.parse(request.body);
@@ -294,7 +300,7 @@ export function registerAgentApi(
     return reply.code(204).send();
   });
 
-  app.post("/v1/agent/tickets/:id/resolve", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/tickets/:id/resolve", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
     const body = resolveBody.parse(request.body);
@@ -307,7 +313,7 @@ export function registerAgentApi(
   // --- AI assistance ----------------------------------------------------------
   // Both return text for the agent. Neither sends anything or changes the ticket.
 
-  const aiLimit = { ...staffOnly, config: { rateLimit: { max: config.rateLimits.ai, timeWindow: "1 minute" } } };
+  const aiLimit = { ...workOnly, config: { rateLimit: { max: config.rateLimits.ai, timeWindow: "1 minute" } } };
   const portals = { scheme: config.portalScheme, customerDomain: config.portalBaseDomain, employeeDomain: config.employeePortalBaseDomain };
 
   app.post("/v1/agent/tickets/:id/ai/summary", aiLimit, async (request) => {
@@ -329,7 +335,7 @@ export function registerAgentApi(
     return { saved_replies: await withWorkspace(pool, staff.workspaceId, (tx) => listSavedReplies(tx)) };
   });
 
-  app.post("/v1/agent/saved-replies", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/saved-replies", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const body = savedReplyBody.parse(request.body);
     const created = await withWorkspace(pool, staff.workspaceId, (tx) =>
@@ -338,7 +344,7 @@ export function registerAgentApi(
     return reply.code(201).send(created);
   });
 
-  app.delete("/v1/agent/saved-replies/:id", staffOnly, async (request, reply) => {
+  app.delete("/v1/agent/saved-replies/:id", workOnly, async (request, reply) => {
     const staff = request.staff!;
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, staff.workspaceId, (tx) => deleteSavedReply(tx, id));

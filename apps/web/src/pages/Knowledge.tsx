@@ -1,7 +1,7 @@
 import { ArrowLeft, BookOpen, ExternalLink, Eye, Plus, Search, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, type Article, type ArticleGap, type ArticleSummary, type Me } from "../lib/api.ts";
+import { api, ApiError, can, type Article, type ArticleGap, type ArticleSummary, type Me } from "../lib/api.ts";
 import { ArticleText } from "../lib/articleText.tsx";
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
@@ -65,6 +65,7 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
   }, [search, load]);
 
   const readers = me.desk === "employee" ? "employees" : "customers";
+  const canWrite = can(me, "knowledge.write");
   const where = me.desk === "employee" ? "employee portal" : "help center";
 
   return (
@@ -112,13 +113,13 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
                   <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
                   <input className={`${fieldClass} pl-10`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search articles" />
                 </label>
-                <button onClick={() => setOpen("new")} className={primaryPill}>
+                <button onClick={() => setOpen("new")} disabled={!canWrite} title={canWrite ? undefined : "Your role does not allow this"} className={primaryPill}>
                   <Plus size={16} aria-hidden="true" />
                   New article
                 </button>
               </div>
 
-              {gaps.length > 0 && !search && (
+              {gaps.length > 0 && !search && canWrite && (
                 <section className="mb-6 rounded-3xl border border-note-line bg-note px-5 py-5">
                   <p className="font-semibold text-note-ink">Questions without an article</p>
                   <p className="mt-1 text-note-ink/80">
@@ -162,7 +163,7 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
                     <p className="mx-auto mt-2 max-w-md leading-relaxed text-muted">
                       Start with the question your team answers most often. It stays a draft, seen only by your team, until you publish it.
                     </p>
-                    <button onClick={() => setOpen("new")} className={`${primaryPill} mt-5`}>
+                    <button onClick={() => setOpen("new")} disabled={!canWrite} className={`${primaryPill} mt-5`}>
                       Write the first article
                     </button>
                   </div>
@@ -353,24 +354,24 @@ function Editor(props: {
       <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-line pt-6">
         {published ? (
           <>
-            <button type="submit" disabled={busy || !changed || !title.trim()} className={primaryPill}>
+            <button type="submit" disabled={!can(props.me, "knowledge.write") || busy || !changed || !title.trim()} className={primaryPill}>
               Save changes
             </button>
-            <button type="button" disabled={busy} onClick={() => void save("draft")} className={pillButton}>
+            <button type="button" disabled={!can(props.me, "knowledge.write") || busy} onClick={() => void save("draft")} className={pillButton}>
               Unpublish
             </button>
           </>
         ) : (
           <>
-            <button type="button" disabled={busy || !title.trim() || !body.trim()} onClick={() => void save("published")} className={primaryPill}>
+            <button type="button" disabled={!can(props.me, "knowledge.write") || busy || !title.trim() || !body.trim()} onClick={() => void save("published")} className={primaryPill}>
               Publish
             </button>
-            <button type="submit" disabled={busy || !changed || !title.trim()} className={pillButton}>
+            <button type="submit" disabled={!can(props.me, "knowledge.write") || busy || !changed || !title.trim()} className={pillButton}>
               Save draft
             </button>
           </>
         )}
-        {article && props.me.role === "admin" && (
+        {article && can(props.me, "data.manage") && (
           <span className="ml-auto flex items-center gap-2">
             {confirmDelete ? (
               <>

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { createRule, deleteRule, listRules, ruleRuns, updateRule } from "../services/automation.ts";
 
@@ -36,14 +37,8 @@ const ruleBody = z.object({
 });
 const idParams = z.object({ id: z.uuid() });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerAutomationApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
   const actor = (request: FastifyRequest) => ({ workspaceId: request.staff!.workspaceId, membershipId: request.staff!.membershipId });
 
   app.get("/v1/admin/automations", adminOnly, (request) => withWorkspace(pool, request.staff!.workspaceId, (tx) => listRules(tx, request.staff!.desk)));

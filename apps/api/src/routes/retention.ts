@@ -3,6 +3,7 @@ import { z } from "zod";
 import { RETENTION_GRACE_HOURS, retentionPreview, withWorkspace, type Pool, type Tx } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 
 // How long a workspace keeps what people wrote. Administrators only. The
@@ -11,12 +12,6 @@ import { DomainError } from "../lib/errors.ts";
 const months = z.number().int().min(1).max(120);
 const settingsBody = z.object({ months: months.nullable() });
 const previewQuery = z.object({ months: z.coerce.number().int().min(1).max(120) });
-
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
 
 async function settings(tx: Tx) {
   const { rows } = await tx.query<{ months: number | null; updated_at: Date | null; takes_effect_at: Date | null; removed: number }>(
@@ -35,7 +30,7 @@ async function settings(tx: Tx) {
 }
 
 export function registerRetentionApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("data.manage")] };
   // The policy is the whole workspace's, whichever desk the administrator is working in.
   const whole = { unscoped: true };
 

@@ -1,7 +1,7 @@
 import { ArrowLeft, Plus, Siren, Unlink } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, type Incident, type IncidentDetail, type IncidentStatus, type Me } from "../lib/api.ts";
+import { api, ApiError, can, type Incident, type IncidentDetail, type IncidentStatus, type Me } from "../lib/api.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -38,6 +38,7 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
   const [busy, setBusy] = useState(false);
 
   const people = me.desk === "employee" ? "employees" : "customers";
+  const canManage = can(me, "incidents.manage");
 
   const fail = useCallback(
     (error: unknown) => {
@@ -96,6 +97,7 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
             <IncidentPage
               incident={open}
               people={people}
+              canManage={canManage}
               onChanged={setOpen}
               onClose={() => {
                 setOpen(null);
@@ -149,7 +151,7 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
                   </div>
                 </form>
               ) : (
-                <button onClick={() => setCreating(true)} className={`${primaryPill} mb-6`}>
+                <button onClick={() => setCreating(true)} disabled={!canManage} title={canManage ? undefined : "Your role does not allow this"} className={`${primaryPill} mb-6`}>
                   <Plus size={16} aria-hidden="true" />
                   Open an incident
                 </button>
@@ -200,6 +202,7 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
 function IncidentPage(props: {
   incident: IncidentDetail;
   people: string;
+  canManage: boolean;
   onChanged: (incident: IncidentDetail) => void;
   onClose: () => void;
   onFail: (error: unknown) => void;
@@ -268,7 +271,7 @@ function IncidentPage(props: {
       </header>
 
       {!writing && (
-        <button onClick={() => setWriting(true)} className={primaryPill}>
+        <button onClick={() => setWriting(true)} disabled={!props.canManage} title={props.canManage ? undefined : "Your role does not allow this"} className={primaryPill}>
           <Plus size={16} aria-hidden="true" />
           Post an update
         </button>
@@ -385,7 +388,7 @@ function IncidentPage(props: {
                   <span className="hidden shrink-0 text-xs text-muted sm:block">{request.customer_name ?? ""}</span>
                 </a>
                 <span className="shrink-0 text-xs capitalize text-muted">{request.status}</span>
-                <button onClick={() => void unlink(request.id)} className={quietButton} title="Unlink from this incident">
+                <button onClick={() => void unlink(request.id)} disabled={!props.canManage} className={quietButton} title="Unlink from this incident">
                   <Unlink size={13} aria-hidden="true" />
                   Unlink
                 </button>

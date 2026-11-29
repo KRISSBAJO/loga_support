@@ -3,6 +3,7 @@ import { z } from "zod";
 import { verifyPaystackSignature, verifyStripeSignature, withWorkspace, type Fetch, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import {
   billingOverview,
@@ -20,14 +21,8 @@ const checkoutBody = z.object({ country: z.string().trim().toUpperCase().regex(/
 const confirmBody = z.object({ provider: z.enum(["stripe", "paystack"]), reference: z.string().min(4).max(200) });
 const cancelBody = z.object({ cancel: z.boolean() });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerBillingApi(app: FastifyInstance, pool: Pool, config: Config, fetchImpl: Fetch): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("billing.manage")] };
   const billing = config.billing;
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,

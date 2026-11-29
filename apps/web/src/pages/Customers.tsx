@@ -1,7 +1,7 @@
 import { ArrowLeft, Building2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, type Me, type Organization, type OrganizationDetail } from "../lib/api.ts";
+import { api, ApiError, can, type Me, type Organization, type OrganizationDetail } from "../lib/api.ts";
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -80,7 +80,7 @@ export function Customers({ me, onBack, onSessionExpired }: Props) {
                   <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
                   <input className={`${fieldClass} pl-10`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name or domain" />
                 </label>
-                <button onClick={() => setCreating(true)} className={primaryPill}>
+                <button onClick={() => setCreating(true)} disabled={!can(me, "customers.manage")} title={can(me, "customers.manage") ? undefined : "Your role does not allow this"} className={primaryPill}>
                   <Plus size={16} aria-hidden="true" />
                   New organization
                 </button>
@@ -221,7 +221,7 @@ function OrganizationPage(props: {
             <p className="text-xs text-muted">Notes (team only)</p>
             <p className="mt-1 whitespace-pre-line leading-relaxed">{organization.notes ?? "None"}</p>
           </div>
-          <button type="button" onClick={() => setEditing(true)} className={pillButton}>
+          <button type="button" onClick={() => setEditing(true)} disabled={!can(props.me, "customers.manage")} className={pillButton}>
             <Pencil size={14} aria-hidden="true" />
             Edit
           </button>
@@ -260,7 +260,7 @@ function OrganizationPage(props: {
           <button type="button" onClick={() => (organization ? setEditing(false) : props.onClose())} className={pillButton}>
             Cancel
           </button>
-          {organization && props.me.role === "admin" && (
+          {organization && can(props.me, "data.manage") && (
             <span className="ml-auto flex items-center gap-2">
               {confirmDelete ? (
                 <>
@@ -324,7 +324,7 @@ function OrganizationPage(props: {
                     <span className="shrink-0 text-xs tabular-nums text-muted">
                       {person.requests} {person.requests === 1 ? "request" : "requests"}
                     </span>
-                    <button onClick={() => void takeOut(person.id)} className={quietButton}>
+                    <button onClick={() => void takeOut(person.id)} disabled={!can(props.me, "customers.manage")} className={quietButton}>
                       Remove
                     </button>
                   </li>

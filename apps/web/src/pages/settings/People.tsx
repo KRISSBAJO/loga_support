@@ -4,7 +4,7 @@ import { Mail, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog.tsx";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
-import { api, ApiError, type Me, type PendingInvitation, type PeopleOverview, type StaffRole, type TeamMember } from "../../lib/api.ts";
+import { api, ApiError, type Me, type PendingInvitation, type PeopleOverview, type StaffRole, type TeamMember, type RoleSummary } from "../../lib/api.ts";
 import { timeAgo } from "../../lib/time.ts";
 import { Avatar, fieldClass, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
 import { ConfirmButton } from "../Settings.tsx";
@@ -20,6 +20,10 @@ const ROLE_LABEL: Record<StaffRole, string> = { agent: "Agent", admin: "Administ
 export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unknown) => void }) {
   const [people, setPeople] = useState<PeopleOverview | null>(null);
   const [inviting, setInviting] = useState(false);
+  const [roles, setRoles] = useState<RoleSummary[]>([]);
+  useEffect(() => {
+    api.roles().then((overview) => setRoles(overview.roles), () => setRoles([]));
+  }, []);
   const setNotice = (message: string | null) => {
     if (message) toast.say(message);
   };
@@ -79,7 +83,12 @@ export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unkn
                   member={member}
                   showDesks={me.employee_portal_url !== null}
                   onDesks={(desks) => act(() => api.updateMember(member.id, { desks }), `${member.display_name}'s desks were updated.`)}
-                  onRole={(role) => act(() => api.updateMember(member.id, { role }))}
+                  roles={roles}
+                  onRole={(choice) =>
+                    act(() =>
+                      api.updateMember(member.id, choice === "admin" ? { role: "admin" } : { role: "agent", custom_role_id: choice === "agent" ? null : choice }),
+                    )
+                  }
                   onRemove={() => act(() => api.updateMember(member.id, { active: false }), `${member.display_name} has been removed and signed out.`)}
                 />
               ))}
@@ -140,7 +149,10 @@ function MemberRow(props: {
   /** True once the workspace has an employee desk: before that there is only one desk to be on. */
   showDesks: boolean;
   onDesks: (desks: Desk[]) => void;
-  onRole: (role: StaffRole) => void;
+  /** The workspace's custom roles, to choose from beside the two built-in ones. */
+  roles: RoleSummary[];
+  /** "admin", "agent", or a custom role's id. */
+  onRole: (choice: string) => void;
   onRemove: () => Promise<void>;
 }) {
   const { member } = props;
@@ -186,18 +198,23 @@ function MemberRow(props: {
         </div>
       )}
       {member.is_you ? (
-        <span className="text-xs text-muted">{ROLE_LABEL[member.role]}</span>
+        <span className="text-xs text-muted">{props.roles.find((role) => role.id === member.custom_role_id)?.name ?? ROLE_LABEL[member.role]}</span>
       ) : (
         <>
           <select
             aria-label={`Role for ${member.display_name}`}
-            value={member.role}
-            onChange={(event) => props.onRole(event.target.value as StaffRole)}
+            value={member.role === "admin" ? "admin" : (member.custom_role_id ?? "agent")}
+            onChange={(event) => props.onRole(event.target.value)}
             className="h-9 rounded-xl border border-line bg-surface px-2.5 text-sm font-medium"
           >
             {ROLES.map((option) => (
               <option key={option.role} value={option.role}>
                 {option.label}
+              </option>
+            ))}
+            {props.roles.map((role) => (
+              <option key={role.id} value={role.id}>
+                {role.name}
               </option>
             ))}
           </select>

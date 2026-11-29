@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { requireCustomer, requirePortal } from "../lib/portalAuth.ts";
 import {
@@ -36,6 +37,7 @@ const feedbackBody = z.object({ helpful: z.boolean() });
 
 export function registerKnowledgeApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const staffOnly = { preHandler: requireStaff(pool, config) };
+  const writeOnly = { preHandler: [requireStaff(pool, config), requirePermission("knowledge.write")] };
   const actor = (request: { staff?: { workspaceId: string; membershipId: string } }) => ({
     workspaceId: request.staff!.workspaceId,
     membershipId: request.staff!.membershipId,
@@ -51,21 +53,21 @@ export function registerKnowledgeApi(app: FastifyInstance, pool: Pool, config: C
     return withWorkspace(pool, request.staff!.workspaceId, (tx) => getArticle(tx, id));
   });
 
-  app.post("/v1/agent/articles", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/articles", writeOnly, async (request, reply) => {
     const input = createBody.parse(request.body);
     const article = await withWorkspace(pool, request.staff!.workspaceId, (tx) => createArticle(tx, actor(request), input));
     return reply.code(201).send(article);
   });
 
-  app.patch("/v1/agent/articles/:id", staffOnly, async (request) => {
+  app.patch("/v1/agent/articles/:id", writeOnly, async (request) => {
     const { id } = idParams.parse(request.params);
     const changes = updateBody.parse(request.body);
     return withWorkspace(pool, request.staff!.workspaceId, (tx) => updateArticle(tx, actor(request), id, changes));
   });
 
   app.delete("/v1/agent/articles/:id", staffOnly, async (request, reply) => {
-    if (request.staff!.role !== "admin") {
-      throw new DomainError(403, "admin_required", "Only a workspace administrator can delete an article. You can unpublish it instead.");
+    if (!request.staff!.permissions.includes("data.manage")) {
+      throw new DomainError(403, "permission_required", "Your role does not allow deleting an article. You can unpublish it instead.");
     }
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, request.staff!.workspaceId, (tx) => deleteArticle(tx, actor(request), id));
@@ -77,7 +79,7 @@ export function registerKnowledgeApi(app: FastifyInstance, pool: Pool, config: C
     gaps: await withWorkspace(pool, request.staff!.workspaceId, (tx) => listGaps(tx)),
   }));
 
-  app.delete("/v1/agent/article-gaps/:id", staffOnly, async (request, reply) => {
+  app.delete("/v1/agent/article-gaps/:id", writeOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, request.staff!.workspaceId, (tx) => dismissGap(tx, id));
     return reply.code(204).send();

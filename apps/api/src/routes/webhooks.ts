@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import {
   createEndpoint,
@@ -22,14 +23,8 @@ const events = z.array(z.string().max(60)).max(20);
 const createBody = z.object({ url, description, events });
 const updateBody = z.object({ url: url.optional(), description, events: events.optional(), enabled: z.boolean().optional() });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 export function registerWebhookApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("developer.manage")] };
   const policy = { allowPrivate: config.webhooksAllowPrivateTargets };
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,

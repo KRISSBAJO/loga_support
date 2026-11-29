@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError, notFound } from "../lib/errors.ts";
 import { requireCustomer, requirePortal, type CustomerContext } from "../lib/portalAuth.ts";
 import {
@@ -84,12 +85,6 @@ const decisionBody = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
-async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
-  if (request.staff?.role !== "admin") {
-    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
-  }
-}
-
 /** These routes exist only on the employee portal. On the customer help center they are not there at all. */
 async function requireEmployee(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
   if (!request.customer?.employeeId) throw notFound("Page");
@@ -97,7 +92,8 @@ async function requireEmployee(request: FastifyRequest, _reply: FastifyReply): P
 
 export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const staff = requireStaff(pool, config);
-  const adminOnly = { preHandler: [staff, requireAdmin] };
+  const workOnly = { preHandler: [staff, requirePermission("requests.work")] };
+  const adminOnly = { preHandler: [staff, requirePermission("settings.manage")] };
   const staffOnly = { preHandler: staff };
   const portal = requirePortal(pool, config);
   const employeeOnly = { preHandler: [portal, requireCustomer(pool), requireEmployee] };
@@ -177,7 +173,7 @@ export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config
   // Confined to the desk and the person, like every other agent route: a task
   // of a request they cannot see is simply not found.
 
-  app.post("/v1/agent/tickets/:id/tasks", staffOnly, async (request, reply) => {
+  app.post("/v1/agent/tickets/:id/tasks", workOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     const body = newTaskBody.parse(request.body);
     const created = await withWorkspace(pool, request.staff!.workspaceId, (tx) =>
@@ -186,7 +182,7 @@ export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config
     return reply.code(201).send(created);
   });
 
-  app.patch("/v1/agent/tasks/:id", staffOnly, async (request, reply) => {
+  app.patch("/v1/agent/tasks/:id", workOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     const body = taskBody.parse(request.body);
     await withWorkspace(pool, request.staff!.workspaceId, (tx) =>
@@ -195,7 +191,7 @@ export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config
     return reply.code(204).send();
   });
 
-  app.delete("/v1/agent/tasks/:id", staffOnly, async (request, reply) => {
+  app.delete("/v1/agent/tasks/:id", workOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, request.staff!.workspaceId, (tx) => removeTask(tx, actorOf(request), id));
     return reply.code(204).send();

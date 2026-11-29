@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireApiKey, requireStaff } from "../lib/auth.ts";
+import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { METRIC_EVENTS, recordTransactions, report, reportRequests, type Metric } from "../services/reports.ts";
 
@@ -23,7 +24,7 @@ const requestsQuery = rangeQuery.extend({ metric: z.enum(Object.keys(METRIC_EVEN
 const transactionsBody = z.object({ day: date, count: z.number().int().min(0).max(1_000_000_000_000) });
 
 export function registerReportsApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const staffOnly = { preHandler: requireStaff(pool, config) };
+  const staffOnly = { preHandler: [requireStaff(pool, config), requirePermission("reports.view")] };
 
   app.get("/v1/agent/reports", staffOnly, async (request) => {
     const query = rangeQuery.parse(request.query);

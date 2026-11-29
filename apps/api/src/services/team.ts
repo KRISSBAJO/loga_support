@@ -38,12 +38,13 @@ export async function peopleOverview(tx: Tx, actor: Actor) {
     display_name: string;
     email: string;
     role: "admin" | "agent";
+    custom_role_id: string | null;
     desks: string[];
     created_at: Date;
     deactivated_at: Date | null;
     open_tickets: number;
   }>(
-    `SELECT m.id, m.display_name, e.email, m.role, m.desks, m.created_at, m.deactivated_at,
+    `SELECT m.id, m.display_name, e.email, m.role, m.custom_role_id, m.desks, m.created_at, m.deactivated_at,
             (SELECT count(*)::int FROM tickets t WHERE t.assignee_id = m.id AND t.status = 'open') AS open_tickets
        FROM staff_memberships m
        JOIN workspace_staff_emails() e ON e.membership_id = m.id
@@ -134,7 +135,12 @@ export async function updateMember(
   tx: Tx,
   actor: Actor,
   memberId: string,
-  change: { role?: "admin" | "agent" | undefined; active?: boolean | undefined; desks?: ("customer" | "employee")[] | undefined },
+  change: {
+    role?: "admin" | "agent" | undefined;
+    active?: boolean | undefined;
+    desks?: ("customer" | "employee")[] | undefined;
+    custom_role_id?: string | null | undefined;
+  },
 ): Promise<void> {
   if (memberId === actor.membershipId) {
     throw new DomainError(422, "own_access", "You cannot change your own access. Ask another administrator.");
@@ -147,8 +153,23 @@ export async function updateMember(
   if (!member) throw notFound("Teammate");
 
   if (change.role && change.role !== member.role) {
-    await tx.query("UPDATE staff_memberships SET role = $2 WHERE id = $1", [memberId, change.role]);
+    // An administrator has every permission, so a custom role would mean nothing: it is dropped.
+    await tx.query("UPDATE staff_memberships SET role = $2, custom_role_id = CASE WHEN $2 = 'admin' THEN NULL ELSE custom_role_id END WHERE id = $1", [
+      memberId,
+      change.role,
+    ]);
     await audit(tx, actor, "member.role_changed", { type: "staff_membership", id: memberId }, { from: member.role, to: change.role });
+  }
+  if (change.custom_role_id !== undefined) {
+    if ((change.role ?? member.role) === "admin" && change.custom_role_id !== null) {
+      throw new DomainError(422, "admin_has_all", "An administrator already has every permission. Make them an agent to give them a custom role.");
+    }
+    const role = change.custom_role_id
+      ? (await tx.query<{ name: string }>("SELECT name FROM roles WHERE id = $1", [change.custom_role_id])).rows[0]
+      : { name: "Agent" };
+    if (!role) throw new DomainError(404, "role_not_found", "That role does not exist.");
+    await tx.query("UPDATE staff_memberships SET custom_role_id = $2 WHERE id = $1 AND role = 'agent'", [memberId, change.custom_role_id]);
+    await audit(tx, actor, "member.custom_role_changed", { type: "staff_membership", id: memberId }, { role: role.name });
   }
   if (change.desks) {
     const desks = [...new Set(change.desks)].sort();
