@@ -280,6 +280,19 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+/** How long the workspace keeps the content of closed requests. */
+export interface RetentionSettings {
+  /** Null: everything is kept. */
+  months: number | null;
+  updated_at: string | null;
+  /** A changed period waits until then before it removes anything. */
+  takes_effect_at: string | null;
+  /** Requests whose content has been removed so far. */
+  removed: number;
+  /** What the period in force would remove at the next check. */
+  due: { requests: number; oldest: string | null } | null;
+}
+
 /** One line of the workspace's audit log. */
 export interface AuditEntry {
   id: string;
@@ -793,6 +806,9 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  retention: () => request<RetentionSettings>("/v1/admin/retention"),
+  retentionPreview: (months: number) => request<{ requests: number; oldest: string | null }>(`/v1/admin/retention/preview?months=${months}`),
+  saveRetention: (months: number | null) => request<RetentionSettings>("/v1/admin/retention", { method: "PUT", body: { months } }),
   auditLog: (filter: AuditFilter, before?: string) =>
     request<{ entries: AuditEntry[]; next: string | null; facets: AuditFacets }>(`/v1/admin/audit${auditQuery(filter, before)}`),
   /** Where the browser downloads the log as CSV. */

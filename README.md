@@ -193,6 +193,15 @@ Release 5, part one. Under Settings, **Audit log**, an administrator reads who c
 - Nobody can edit it. The application's database role may add entries and nothing else; the tests try to update, delete and truncate it and are refused.
 - In the CSV, a value that a spreadsheet would run as a formula is written as text.
 
+## Retention
+
+Release 5, part two. Under Settings, **Retention**, an administrator says how long closed requests are kept: always (the default), or from six months to seven years. It is one setting for the whole workspace.
+
+- Once a request has been closed, and untouched, for longer than the period, its content is removed for good: every message, every file (from storage too), the verified details, the original of any email, and the subject line. The request's row and history stay, so counts and reports remain correct, exactly as when one customer is erased. Open requests are never touched, however old.
+- A customer whose every request has been removed is forgotten too: name, email address and sign-ins. Employees are not.
+- Before saving, the page says how many requests the period would remove. A saved period waits 24 hours before it removes anything, so a mistake can be put right. Saving the same period again does not restart the wait.
+- The worker checks every hour (`apply_retention`), in batches. Each change of the setting (`retention.updated`) and each removal (`retention.applied`, with counts and no names) is written to the audit log, which is itself kept.
+
 ## Checks
 
 ```sh

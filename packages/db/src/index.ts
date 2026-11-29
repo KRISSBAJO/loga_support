@@ -104,6 +104,7 @@ export const JOBS = {
   notifyApprover: "notify_approver",
   recordSlaBreaches: "record_sla_breaches",
   runTimedAutomations: "run_timed_automations",
+  applyRetention: "apply_retention",
 } as const;
 
 /**
@@ -298,6 +299,7 @@ export function notificationMessageId(notificationId: string, workspaceSlug: str
 export * from "./objectStore.ts";
 export * from "./webhooks.ts";
 export * from "./automation.ts";
+export * from "./retention.ts";
 export * from "./billing.ts";
 
 /** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */

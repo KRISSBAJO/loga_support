@@ -1,4 +1,4 @@
-import { recordSlaBreaches, runTimedAutomations } from "@logaxp/db";
+import { applyRetention, recordSlaBreaches, runTimedAutomations } from "@logaxp/db";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
 import { run } from "graphile-worker";
@@ -95,7 +95,7 @@ const runner = await run({
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -137,6 +137,12 @@ const runner = await run({
         throw new Error("Malformed notify_staff payload");
       }
       await notifyStaff(appPool, transport, webOrigin, job as NotifyStaffPayload);
+    },
+    [JOBS.applyRetention]: async (_payload, helpers) => {
+      const removed = await applyRetention(appPool, store);
+      if (removed.requests > 0) {
+        helpers.logger.info(`retention removed the content of ${removed.requests} request(s), ${removed.files} file(s), ${removed.customers} customer(s)`);
+      }
     },
     [JOBS.runTimedAutomations]: async (_payload, helpers) => {
       const acted = await runTimedAutomations(appPool);
