@@ -1,6 +1,7 @@
 import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
 import {
   ChartColumn,
+  BookOpen,
   Bell,
   BriefcaseBusiness,
   CircleDashed,
@@ -26,6 +27,7 @@ import { NavHeading, NavItem, PANEL, railIcon } from "../components/Rail.tsx";
 import {
   api,
   ApiError,
+  type ArticleSummary,
   type Counts,
   type InboxTicket,
   type Me,
@@ -65,15 +67,18 @@ interface Props {
   onSessionExpired: () => void;
   onOpenSettings: (section?: SettingsSection) => void;
   onOpenReports: () => void;
+  onOpenKnowledge: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports, onOpenKnowledge }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [savedReplies, setSavedReplies] = useState<SavedReply[]>([]);
+  // Published articles, so a reply can point the customer at one.
+  const [articles, setArticles] = useState<ArticleSummary[]>([]);
   // A notification email links straight to its ticket with ?ticket=<id>.
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("ticket"));
   const [showPreferences, setShowPreferences] = useState(false);
@@ -134,6 +139,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
   useEffect(() => {
     api.members().then((result) => setMembers(result.members), handleError);
     api.savedReplies().then((result) => setSavedReplies(result.saved_replies), handleError);
+    api.articles().then((result) => setArticles(result.articles.filter((article) => article.status === "published")), handleError);
   }, [handleError]);
 
   // One stream for the life of the desk, always calling the latest refresh.
@@ -261,6 +267,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
 
           <NavHeading collapsed={collapsed}>Workspace</NavHeading>
           <div className="space-y-1">
+            <NavItem collapsed={collapsed} icon={BookOpen} label="Knowledge" count={null} active={false} onClick={onOpenKnowledge} />
             <NavItem collapsed={collapsed} icon={ChartColumn} label="Reports" count={null} active={false} onClick={onOpenReports} />
             {me.role === "admin" && (
               <NavItem collapsed={collapsed} icon={SettingsIcon} label="Settings" count={null} active={false} onClick={() => onOpenSettings()} />
@@ -343,6 +350,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
             members={members}
             teams={counts?.teams ?? []}
             savedReplies={savedReplies}
+            articles={articles}
             others={(presence[detail.id] ?? []).filter((viewer) => viewer.membership_id !== me.membership_id)}
             onBack={() => {
               setSelectedId(null);

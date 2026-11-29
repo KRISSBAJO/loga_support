@@ -4,6 +4,7 @@ import { ApiError } from "../lib/api.ts";
 import { timeAgo } from "../lib/time.ts";
 import { AttachButton, AttachmentList, useUploads } from "../lib/attachments.tsx";
 import { Switch } from "../lib/ui.tsx";
+import { ArticleShelf, ArticleSuggestions } from "./Articles.tsx";
 import { fileLabels, portalApi, type PortalMe, type RequestSummary } from "./portalApi.ts";
 import { StatusPill } from "./StatusPill.tsx";
 import { t } from "./strings.ts";
@@ -15,11 +16,12 @@ const eyebrow = "font-mono text-[11px] uppercase tracking-[0.14em]";
 interface Props {
   me: PortalMe;
   onOpen: (reference: string) => void;
+  onOpenArticle: (slug: string) => void;
   onContextUsed: () => void;
   onSessionExpired: () => void;
 }
 
-export function Home({ me, onOpen, onContextUsed, onSessionExpired }: Props) {
+export function Home({ me, onOpen, onOpenArticle, onContextUsed, onSessionExpired }: Props) {
   const [requests, setRequests] = useState<RequestSummary[] | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -100,6 +102,8 @@ export function Home({ me, onOpen, onContextUsed, onSessionExpired }: Props) {
         )}
       </section>
 
+      <ArticleShelf onOpen={onOpenArticle} />
+
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <section className="min-w-0 rounded-3xl border border-line bg-surface p-6 shadow-card sm:p-8">
           <h2 className="text-2xl font-medium tracking-tight">{t("home.start.title")}</h2>
@@ -134,6 +138,7 @@ export function Home({ me, onOpen, onContextUsed, onSessionExpired }: Props) {
                 required
               />
             </label>
+            <ArticleSuggestions text={subject} />
             <label className="mt-5 block font-medium">
               {t("home.start.body")}
               <textarea

@@ -41,6 +41,24 @@ export interface ApprovalSummary {
   answers: { label: string; value: string | boolean }[];
 }
 
+/** A published article, as a list shows it. */
+export interface PortalArticleSummary {
+  slug: string;
+  title: string;
+  section: string | null;
+  excerpt: string;
+}
+
+export interface PortalArticle {
+  slug: string;
+  title: string;
+  section: string | null;
+  body: string;
+  updated_at: string;
+  /** Whether this reader said it helped. Null until they answer. */
+  your_feedback: boolean | null;
+}
+
 export interface RequestSummary {
   reference: string;
   subject: string;
@@ -124,6 +142,11 @@ export const portalApi = {
       body: { body, attachment_ids: attachmentIds },
     }),
   upload: (file: File) => uploadFile("/v1/portal/attachments", file, sessionHeaders()),
+
+  // The knowledge base.
+  articles: (search = "") => request<{ articles: PortalArticleSummary[] }>(`/v1/portal/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  article: (slug: string) => request<PortalArticle>(`/v1/portal/articles/${slug}`),
+  rateArticle: (slug: string, helpful: boolean) => request<void>(`/v1/portal/articles/${slug}/feedback`, { method: "POST", body: { helpful } }),
 
   // The employee portal.
   services: () => request<{ services: CatalogService[] }>("/v1/portal/services"),

@@ -1,0 +1,181 @@
+import type { Tx } from "@logaxp/db";
+import { DomainError } from "../lib/errors.ts";
+
+// The knowledge base: articles the team writes for the people it supports.
+// Every query here runs inside the caller's desk, so the customer help center
+// and the employee portal each see only their own.
+
+interface Actor {
+  workspaceId: string;
+  membershipId: string;
+}
+
+export interface ArticleInput {
+  title: string;
+  body: string;
+  section?: string | null | undefined;
+}
+
+const notFound = () => new DomainError(404, "article_not_found", "That article does not exist.");
+
+async function audit(tx: Tx, actor: Actor, action: string, articleId: string, data: object): Promise<void> {
+  await tx.query(
+    `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, data)
+     VALUES ($1, 'staff', $2, $3, 'article', $4, $5)`,
+    [actor.workspaceId, actor.membershipId, action, articleId, JSON.stringify(data)],
+  );
+}
+
+/** "How do I get a refund?" becomes "how-do-i-get-a-refund". */
+function slugify(title: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 70)
+    .replace(/-+$/, "");
+  return slug || "article";
+}
+
+// Words too common to say what a question is about. The search index keeps
+// every word, so these are dropped from what is looked for instead.
+const COMMON = new Set(
+  "the and for but not you your our are was were has have had how what when where why who can cannot could would should did does with from this that there their them they its into about been being will just get got out off any all too very via per".split(" "),
+);
+
+/**
+ * Turns what someone typed into a search: any of their meaningful words, each
+ * matched from its start, best match first. Null when nothing useful was typed.
+ */
+function searchQuery(text: string): string | null {
+  const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])].filter((word) => !COMMON.has(word)).slice(0, 12);
+  return words.length > 0 ? words.map((word) => `${word}:*`).join(" | ") : null;
+}
+
+const SUMMARY = `a.id, a.slug, a.title, a.section, a.status, a.published_at, a.created_at, a.updated_at, a.view_count,
+  (SELECT count(*)::int FROM article_feedback f WHERE f.article_id = a.id AND f.helpful) AS helpful,
+  (SELECT count(*)::int FROM article_feedback f WHERE f.article_id = a.id AND NOT f.helpful) AS unhelpful,
+  (SELECT m.display_name FROM staff_memberships m WHERE m.id = a.updated_by) AS updated_by`;
+
+/** Everything the team has written on this desk, drafts included. */
+export async function listArticles(tx: Tx, search?: string) {
+  const query = search ? searchQuery(search) : null;
+  if (search && !query) return [];
+  const { rows } = await tx.query(
+    query
+      ? `SELECT ${SUMMARY} FROM articles a WHERE a.search @@ to_tsquery('simple', $1)
+          ORDER BY ts_rank(a.search, to_tsquery('simple', $1)) DESC, a.updated_at DESC LIMIT 200`
+      : `SELECT ${SUMMARY} FROM articles a ORDER BY a.section NULLS LAST, a.title LIMIT 500`,
+    query ? [query] : [],
+  );
+  return rows;
+}
+
+export async function getArticle(tx: Tx, id: string) {
+  const { rows } = await tx.query(`SELECT ${SUMMARY}, a.body FROM articles a WHERE a.id = $1`, [id]);
+  if (!rows[0]) throw notFound();
+  return rows[0];
+}
+
+/** A new article starts as a draft: nobody outside the team can see it. */
+export async function createArticle(tx: Tx, actor: Actor, input: ArticleInput) {
+  const base = slugify(input.title);
+  // The address must be free on this desk. A second "Refunds" becomes "refunds-2".
+  const taken = await tx.query<{ slug: string }>("SELECT slug FROM articles WHERE slug = $1 OR slug LIKE $2", [base, `${base}-%`]);
+  const used = new Set(taken.rows.map((row) => row.slug));
+  let slug = base;
+  for (let n = 2; used.has(slug); n += 1) slug = `${base}-${n}`;
+
+  const { rows } = await tx.query<{ id: string }>(
+    `INSERT INTO articles (workspace_id, slug, title, section, body, created_by, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`,
+    [actor.workspaceId, slug, input.title, input.section || null, input.body, actor.membershipId],
+  );
+  await audit(tx, actor, "article.created", rows[0]!.id, { title: input.title });
+  return getArticle(tx, rows[0]!.id);
+}
+
+export async function updateArticle(
+  tx: Tx,
+  actor: Actor,
+  id: string,
+  changes: Partial<ArticleInput> & { status?: "draft" | "published" | undefined },
+) {
+  const current = await tx.query<{ status: string; body: string; title: string }>("SELECT status, title, body FROM articles WHERE id = $1 FOR UPDATE", [id]);
+  const before = current.rows[0];
+  if (!before) throw notFound();
+  const publishing = changes.status === "published" && before.status !== "published";
+  if (publishing && (changes.body ?? before.body).trim() === "") {
+    throw new DomainError(422, "article_empty", "Write the article before publishing it.");
+  }
+
+  await tx.query(
+    `UPDATE articles SET
+            title = COALESCE($2, title),
+            body = COALESCE($3, body),
+            section = CASE WHEN $4 THEN $5 ELSE section END,
+            status = COALESCE($6, status),
+            published_at = CASE WHEN $6 = 'published' AND status <> 'published' THEN now()
+                                WHEN $6 = 'draft' THEN NULL ELSE published_at END,
+            updated_by = $7, updated_at = now()
+      WHERE id = $1`,
+    [id, changes.title ?? null, changes.body ?? null, changes.section !== undefined, changes.section || null, changes.status ?? null, actor.membershipId],
+  );
+  if (changes.status && changes.status !== before.status) {
+    await audit(tx, actor, changes.status === "published" ? "article.published" : "article.unpublished", id, { title: changes.title ?? before.title });
+  }
+  return getArticle(tx, id);
+}
+
+export async function deleteArticle(tx: Tx, actor: Actor, id: string): Promise<void> {
+  const removed = await tx.query<{ title: string }>("DELETE FROM articles WHERE id = $1 RETURNING title", [id]);
+  if (!removed.rows[0]) throw notFound();
+  await audit(tx, actor, "article.deleted", id, { title: removed.rows[0].title });
+}
+
+// ---- What a portal reads: published articles only. ----
+
+const excerpt = `left(regexp_replace(regexp_replace(a.body, '[#*\`>_\\[\\]]', '', 'g'), '\\s+', ' ', 'g'), 180)`;
+
+/** Published articles on this portal's desk; with a search, the closest matches first. */
+export async function publishedArticles(tx: Tx, search?: string, limit = 100) {
+  const query = search ? searchQuery(search) : null;
+  if (search && !query) return [];
+  const { rows } = await tx.query<{ slug: string; title: string; section: string | null; excerpt: string }>(
+    query
+      ? `SELECT a.slug, a.title, a.section, ${excerpt} AS excerpt FROM articles a
+          WHERE a.status = 'published' AND a.search @@ to_tsquery('simple', $1)
+          ORDER BY ts_rank(a.search, to_tsquery('simple', $1)) DESC, a.title LIMIT $2`
+      : `SELECT a.slug, a.title, a.section, ${excerpt} AS excerpt FROM articles a
+          WHERE a.status = 'published' ORDER BY a.section NULLS LAST, a.title LIMIT $1`,
+    query ? [query, limit] : [limit],
+  );
+  return rows;
+}
+
+/** One published article, as a signed-in reader sees it. Reading it is counted. */
+export async function readArticle(tx: Tx, contactId: string, slug: string) {
+  const { rows } = await tx.query<{ id: string; slug: string; title: string; section: string | null; body: string; updated_at: Date }>(
+    `UPDATE articles SET view_count = view_count + 1 WHERE slug = $1 AND status = 'published'
+     RETURNING id, slug, title, section, body, updated_at`,
+    [slug],
+  );
+  const article = rows[0];
+  if (!article) throw notFound();
+  const mine = await tx.query<{ helpful: boolean }>("SELECT helpful FROM article_feedback WHERE article_id = $1 AND contact_id = $2", [article.id, contactId]);
+  const { id: _id, ...shown } = article;
+  return { ...shown, your_feedback: mine.rows[0]?.helpful ?? null };
+}
+
+/** "Did this help?" One answer for each reader; answering again changes it. */
+export async function rateArticle(tx: Tx, reader: { workspaceId: string; contactId: string }, slug: string, helpful: boolean): Promise<void> {
+  const article = await tx.query<{ id: string }>("SELECT id FROM articles WHERE slug = $1 AND status = 'published'", [slug]);
+  if (!article.rows[0]) throw notFound();
+  await tx.query(
+    `INSERT INTO article_feedback (workspace_id, article_id, contact_id, helpful) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (workspace_id, article_id, contact_id) DO UPDATE SET helpful = EXCLUDED.helpful, created_at = now()`,
+    [reader.workspaceId, article.rows[0].id, reader.contactId, helpful],
+  );
+}

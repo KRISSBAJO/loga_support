@@ -280,6 +280,34 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+/** A knowledge base article, as the team's list shows it. */
+export interface ArticleSummary {
+  id: string;
+  /** Its address in the portal. Set when it is created and never changed. */
+  slug: string;
+  title: string;
+  section: string | null;
+  status: "draft" | "published";
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  updated_by: string | null;
+  view_count: number;
+  helpful: number;
+  unhelpful: number;
+}
+
+export interface Article extends ArticleSummary {
+  body: string;
+}
+
+export interface ArticleChanges {
+  title?: string;
+  body?: string;
+  section?: string | null;
+  status?: "draft" | "published";
+}
+
 /** The counts in a report that can be opened to the requests behind them. */
 export type ReportMetric = "received" | "resolved" | "reopened" | "response_missed" | "resolution_missed";
 
@@ -607,6 +635,11 @@ export const api = {
   updateMember: (id: string, change: { role?: StaffRole; active?: boolean; desks?: Desk[] }) =>
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
+  articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  article: (id: string) => request<Article>(`/v1/agent/articles/${id}`),
+  createArticle: (article: { title: string; body: string; section: string | null }) => request<Article>("/v1/agent/articles", { method: "POST", body: article }),
+  updateArticle: (id: string, changes: ArticleChanges) => request<Article>(`/v1/agent/articles/${id}`, { method: "PATCH", body: changes }),
+  deleteArticle: (id: string) => request<void>(`/v1/agent/articles/${id}`, { method: "DELETE" }),
   report: (days: number) => request<Report>(`/v1/agent/reports?days=${days}`),
   reportRequests: (metric: ReportMetric, days: number) => request<ReportRequests>(`/v1/agent/reports/requests?metric=${metric}&days=${days}`),
   sla: () => request<SlaSettings>("/v1/admin/sla"),

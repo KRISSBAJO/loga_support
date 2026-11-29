@@ -4,6 +4,7 @@ import { ApiError, type Brand } from "../lib/api.ts";
 import { applyBrand } from "../lib/brandColor.ts";
 import { BRAND_NAME } from "../lib/brand.tsx";
 import { Avatar, IconButton, initialsOf } from "../lib/ui.tsx";
+import { ArticleView } from "./Articles.tsx";
 import { closeWidget, embedded } from "./embed.ts";
 import { employeePortal } from "./desk.ts";
 import { EmployeeHome } from "./EmployeeHome.tsx";
@@ -102,6 +103,7 @@ export function PortalApp() {
   const workspaceName = state.status === "signed_in" ? state.me.workspace.name : state.workspaceName;
   const brand = state.status === "signed_in" ? state.me.workspace.brand : state.brand;
   const reference = /^\/requests\/([A-Z0-9-]+)$/.exec(path)?.[1];
+  const articleSlug = /^\/articles\/([a-z0-9-]+)$/.exec(path)?.[1];
 
   return (
     <div className="flex min-h-full flex-col bg-surface">
@@ -144,12 +146,20 @@ export function PortalApp() {
           <SignIn workspaceName={state.workspaceName} notice={state.notice} />
         ) : reference ? (
           <RequestView reference={reference} onBack={() => go("/")} onSessionExpired={sessionExpired} />
+        ) : articleSlug ? (
+          <ArticleView slug={articleSlug} onBack={() => go("/")} onSessionExpired={sessionExpired} />
         ) : employeePortal ? (
-          <EmployeeHome me={state.me} onOpen={(ref) => go(`/requests/${ref}`)} onSessionExpired={sessionExpired} />
+          <EmployeeHome
+            me={state.me}
+            onOpen={(ref) => go(`/requests/${ref}`)}
+            onOpenArticle={(slug) => go(`/articles/${slug}`)}
+            onSessionExpired={sessionExpired}
+          />
         ) : (
           <Home
             me={state.me}
             onOpen={(ref) => go(`/requests/${ref}`)}
+            onOpenArticle={(slug) => go(`/articles/${slug}`)}
             onContextUsed={() => setState({ status: "signed_in", me: { ...state.me, pending_context: null } })}
             onSessionExpired={sessionExpired}
           />

@@ -12,6 +12,7 @@ import { registerAdminApi } from "./routes/admin.ts";
 import { registerEmployeeDeskApi } from "./routes/employeeDesk.ts";
 import { registerSlaApi } from "./routes/sla.ts";
 import { registerReportsApi } from "./routes/reports.ts";
+import { registerKnowledgeApi } from "./routes/knowledge.ts";
 import { registerBillingApi } from "./routes/billing.ts";
 import { registerBrandingApi } from "./routes/branding.ts";
 import { registerFieldsApi } from "./routes/fields.ts";
@@ -100,6 +101,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerEmployeeDeskApi(app, pool, config);
   registerSlaApi(app, pool, config);
   registerReportsApi(app, pool, config);
+  registerKnowledgeApi(app, pool, config);
   registerUsageApi(app, pool, config, store);
 
   return app;

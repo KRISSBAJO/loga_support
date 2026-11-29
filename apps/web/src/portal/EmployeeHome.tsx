@@ -5,6 +5,7 @@ import { AttachButton, AttachmentList, useUploads } from "../lib/attachments.tsx
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { Switch } from "../lib/ui.tsx";
+import { ArticleShelf } from "./Articles.tsx";
 import { fileLabels, portalApi, type ApprovalSummary, type CatalogService, type PortalMe, type RequestSummary } from "./portalApi.ts";
 import { StatusPill } from "./StatusPill.tsx";
 import { t } from "./strings.ts";
@@ -19,10 +20,11 @@ const eyebrow = "font-mono text-[11px] uppercase tracking-[0.14em]";
 interface Props {
   me: PortalMe;
   onOpen: (reference: string) => void;
+  onOpenArticle: (slug: string) => void;
   onSessionExpired: () => void;
 }
 
-export function EmployeeHome({ me, onOpen, onSessionExpired }: Props) {
+export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Props) {
   const [services, setServices] = useState<CatalogService[] | null>(null);
   const [requests, setRequests] = useState<RequestSummary[] | null>(null);
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
@@ -90,6 +92,8 @@ export function EmployeeHome({ me, onOpen, onSessionExpired }: Props) {
           </div>
         )}
       </section>
+
+      <ArticleShelf onOpen={onOpenArticle} />
 
       {approvals.length > 0 && (
         <section className="mt-6 rounded-3xl border border-line bg-surface p-6 shadow-card sm:p-8">

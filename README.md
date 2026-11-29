@@ -126,6 +126,17 @@ Release 4, part two. Everyone on a desk has **Reports** in the sidebar, for the 
 
 API: `GET /v1/agent/reports?days=30` (or `from` and `to` dates, at most a year) and `GET /v1/agent/reports/requests?metric=received`. Missed targets are recorded from the day service targets shipped; earlier requests have none in their history.
 
+## Knowledge base
+
+Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.
+
+- An article is a draft, seen only by the team, until it is published. Anyone on the desk can write, publish and unpublish; only an administrator can delete. Its address is set when it is created and survives a rename.
+- Articles are plain text with a little structure (`## heading`, `- point`, `1. step`, `**bold**`, links). They are shown as elements, never as HTML.
+- In the help center and the employee portal, a signed-in reader gets **Find an answer** (browse and search), and in the help center matching articles are suggested while they type what a request is about. An article ends with "Did this help?"; reads and answers show beside each article for the team.
+- In a reply, **Link an article** adds a published article's title and address.
+
+API: `/v1/agent/articles` (list with `?q=`, create, `PATCH`, `DELETE`) and `/v1/portal/articles` (list or search, read by slug, `POST .../feedback`). Articles are not public: reading one takes a portal sign-in.
+
 ## Checks
 
 ```sh
