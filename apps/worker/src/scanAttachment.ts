@@ -15,10 +15,10 @@ export interface Scanner {
 export const QUARANTINE_TEST_MARKER = "LOGAXP-QUARANTINE-TEST-FILE";
 
 /**
- * A stand-in, NOT a malware scanner. It flags only the test marker above,
- * which is enough to exercise the quarantine path end to end. Replace it with
- * a real engine (ClamAV or a scanning service) before accepting files from
- * people you do not know; the interface above is all that has to be met.
+ * A stand-in, NOT a malware scanner. It flags only the test marker above. The
+ * worker uses ClamAV (clamav.ts); this remains for the automated tests, which
+ * must run without an antivirus daemon, and for a developer who explicitly
+ * asks for it. The worker refuses to start with it in production.
  */
 export const standInScanner: Scanner = {
   async scan(data) {
@@ -32,15 +32,25 @@ export async function scanAttachment(
   scanner: Scanner,
   payload: ScanAttachmentPayload,
 ): Promise<"clean" | "quarantined" | "skipped"> {
-  const pending = await withWorkspace(pool, payload.workspaceId, (tx) =>
-    tx.query<{ storage_key: string }>("SELECT storage_key FROM attachments WHERE id = $1 AND scan_status = 'pending'", [
+  const found = await withWorkspace(pool, payload.workspaceId, (tx) =>
+    tx.query<{ storage_key: string; scan_status: string }>("SELECT storage_key, scan_status FROM attachments WHERE id = $1", [
       payload.attachmentId,
     ]),
   );
-  const attachment = pending.rows[0];
-  // Already scanned, or erased before the scan ran.
+  const attachment = found.rows[0];
+  // Erased before the scan ran.
   if (!attachment) return "skipped";
+  // An earlier attempt recorded the verdict and was interrupted before it
+  // removed the bytes. Finish that, so a blocked file is never left in storage.
+  if (attachment.scan_status === "quarantined") {
+    await store.delete(attachment.storage_key);
+    return "skipped";
+  }
+  if (attachment.scan_status !== "pending") return "skipped";
 
+  // If the store cannot be read or the scanner gives no verdict, this throws:
+  // the file stays "pending", which nothing can download, and the queue tries
+  // again. A failure is never treated as clean.
   const verdict = (await scanner.scan(await store.get(attachment.storage_key))) === "clean" ? "clean" : "quarantined";
   await withWorkspace(pool, payload.workspaceId, async (tx) => {
     const updated = await tx.query<{ ticket_id: string | null }>(

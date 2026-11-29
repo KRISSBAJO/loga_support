@@ -18,5 +18,58 @@ services:
       timeout: 3s
       retries: 30
 
+  # The antivirus engine every uploaded file is checked by before anyone can
+  # download it. The image runs two programs: clamd, which the worker sends
+  # files to, and freshclam, which fetches new virus signatures by itself.
+  # First start downloads the signatures (about 300 MB) and takes a few
+  # minutes; the worker holds files as "being checked" until it is ready.
+  # It needs about 2 GB of memory.
+  clamav:
+    image: clamav/clamav:stable
+    environment:
+      # How many times a day freshclam looks for new signatures.
+      FRESHCLAM_CHECKS: "24"
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      # Signatures are kept between restarts, so only changes are downloaded.
+      - logaxp_clamav:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+    restart: unless-stopped
+
+  # The worker in a container, as it runs when deployed. Not started by
+  # default (`pnpm --filter @logaxp/worker start` runs it directly); start it
+  # with:  docker compose --profile worker up -d --build worker
+  # Run one or the other, not both: they would share the same queue.
+  worker:
+    profiles: ["worker"]
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    # Keys and addresses come from your own .env. The lines below replace only
+    # the ones that differ inside Docker's network.
+    env_file: .env
+    environment:
+      NODE_ENV: development
+      DATABASE_OWNER_URL: postgres://logaxp_owner:dev_owner_password@postgres:5432/logaxp_support
+      DATABASE_APP_URL: postgres://logaxp_app:dev_app_password@postgres:5432/logaxp_support
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+    volumes:
+      # Files uploaded before storage moved to MediaEX are still read from here.
+      - ./.data:/app/.data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clamav:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   logaxp_pgdata:
+  logaxp_clamav:

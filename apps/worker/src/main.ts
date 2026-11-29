@@ -28,7 +28,8 @@ import { deliverWebhook } from "./deliverWebhook.ts";
 import { notifyStaff } from "./notifyStaff.ts";
 import { createTransport } from "./email.ts";
 import type { PortalAddress } from "./portalUrl.ts";
-import { scanAttachment, standInScanner } from "./scanAttachment.ts";
+import { clamavScanner } from "./clamav.ts";
+import { scanAttachment, standInScanner, type Scanner } from "./scanAttachment.ts";
 import { sendSignInLink } from "./sendSignInLink.ts";
 import { sendSignupEmail } from "./sendSignupEmail.ts";
 import { sendStaffInvitation } from "./sendStaffInvitation.ts";
@@ -55,8 +56,20 @@ const webhooks = {
   secretsKey: requireEnv("SECRETS_KEY"),
   policy: { allowPrivate: process.env.WEBHOOKS_ALLOW_PRIVATE_TARGETS === "true" },
 };
-// A stand-in that flags only a test marker, not real malware. See scanAttachment.ts.
-const scanner = standInScanner;
+// Every upload is scanned by ClamAV before anyone can download it. The stand-in
+// (which flags only a test marker, not real malware) must be asked for by name
+// and is refused in production.
+const scannerChoice = process.env.ATTACHMENT_SCANNER ?? "clamav";
+if (scannerChoice !== "clamav" && scannerChoice !== "standin") throw new Error("ATTACHMENT_SCANNER must be clamav or standin");
+if (scannerChoice === "standin" && process.env.NODE_ENV === "production") {
+  throw new Error("ATTACHMENT_SCANNER=standin is not a malware scanner and cannot be used in production");
+}
+const clamav = clamavScanner({
+  host: process.env.CLAMAV_HOST ?? "127.0.0.1",
+  port: Number(process.env.CLAMAV_PORT ?? 3310),
+  timeoutMs: Number(process.env.CLAMAV_TIMEOUT_SECONDS ?? 60) * 1000,
+});
+const scanner: Scanner = scannerChoice === "clamav" ? clamav : standInScanner;
 
 function isScanPayload(payload: unknown): payload is ScanAttachmentPayload {
   if (typeof payload !== "object" || payload === null) return false;
@@ -89,8 +102,14 @@ const runner = await run({
     },
     [JOBS.scanAttachment]: async (payload, helpers) => {
       if (!isScanPayload(payload)) throw new Error("Malformed scan_attachment payload");
-      const verdict = await scanAttachment(appPool, store, scanner, payload);
-      if (verdict === "quarantined") helpers.logger.warn(`attachment ${payload.attachmentId} quarantined`);
+      try {
+        const verdict = await scanAttachment(appPool, store, scanner, payload);
+        if (verdict === "quarantined") helpers.logger.warn(`attachment ${payload.attachmentId} quarantined`);
+      } catch (error) {
+        // No verdict: the file stays blocked. Throwing hands the job back to the queue, which tries again with a growing wait.
+        helpers.logger.warn(`attachment ${payload.attachmentId} not scanned yet (attempt ${helpers.job.attempts}): ${(error as Error).message}`);
+        throw error;
+      }
     },
     [JOBS.closeResolvedTickets]: async (_payload, helpers) => {
       const closed = await closeResolvedTickets(appPool);
@@ -167,5 +186,14 @@ const runner = await run({
 });
 
 console.log(`worker started; email: ${transport.description ?? "custom transport"}`);
+if (scannerChoice === "clamav") {
+  // Said once at start-up so a missing scanner is noticed. Uploads are safe either way: they wait.
+  clamav.version().then(
+    (version) => console.log(`attachment scanner: ${version}`),
+    (error: Error) => console.warn(`attachment scanner: ClamAV is not answering yet (${error.message}). Uploads stay blocked until it does.`),
+  );
+} else {
+  console.warn("attachment scanner: STAND-IN. This is not a malware scanner; use it only for local development.");
+}
 await runner.promise;
 await appPool.end();

@@ -90,6 +90,18 @@ Who sees what is decided by the database, not by each query (`packages/db/migrat
 
 Not built yet for the employee desk: importing employees from a directory or CSV, single sign-on, per-desk knowledge and reports, reminders for approvals nobody answers, and delegating approval while a manager is away.
 
+## Antivirus scanning
+
+Every uploaded file is scanned by ClamAV before anyone can download it. `pnpm scanner:up` starts ClamAV locally (`docker-compose.yml`): the image runs `clamd`, which the worker sends files to, and `freshclam`, which fetches new virus signatures by itself, 24 times a day, into a volume that survives restarts. The worker's first log line names the engine and signature version it is using.
+
+The rule is in `apps/worker/src/clamav.ts` and `scanAttachment.ts`: a file is released only when ClamAV itself answered that it is clean. While a scan is pending, and whenever the scanner or the file store cannot be reached, times out, or answers with an error, the file stays `pending`, which nothing can download, and the queue tries again with a growing wait (up to 25 times over about three days). An infected file is marked `quarantined`, refused for download, and its bytes are deleted from storage; if the worker stops between those two steps, the retry finishes the deletion.
+
+Settings: `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_SECONDS`. `ATTACHMENT_SCANNER=standin` skips ClamAV for local development only and is refused when `NODE_ENV=production`. ClamAV must accept streams at least as large as the biggest upload (10 MB; its default is 100 MB).
+
+The worker also runs as a container, as it would when deployed: `docker compose --profile worker up -d --build worker` (`docker/worker.Dockerfile`; no `.env` or secret is copied into the image). Run that or `pnpm --filter @logaxp/worker start`, not both. On a Windows machine with desktop antivirus, use the container: the desktop product blocks the worker from fetching an infected file to scan it, so such a file stays pending instead of being quarantined. It is never released either way.
+
+`apps/api/test/clamav.test.ts` covers the protocol, the blocked-until-verdict rule and retries, and, when a ClamAV is running, a clean file and the EICAR test file against the real engine.
+
 ## Checks
 
 ```sh

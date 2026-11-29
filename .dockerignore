@@ -1,0 +1,11 @@
+# Nothing secret and nothing built on another machine goes into an image.
+.env
+.env.*
+!.env.example
+.git
+.data
+.backups
+**/node_modules
+**/dist
+landing
+*.log

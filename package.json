@@ -8,6 +8,7 @@
   },
   "scripts": {
     "db:up": "docker compose up -d --wait postgres",
+    "scanner:up": "docker compose up -d --wait clamav",
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter @logaxp/db migrate",
     "db:seed": "pnpm --filter @logaxp/api seed",
