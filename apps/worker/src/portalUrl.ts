@@ -1,3 +1,5 @@
+import { customerPortalHost } from "@logaxp/db";
+
 export interface PortalAddress {
   scheme: string;
   /** Portals live at <workspace slug>.<baseDomain>. */
@@ -16,9 +18,14 @@ export function portalSignInUrl(
   token: string,
   next: string,
   desk: "customer" | "employee" = "customer",
+  /** The workspace's own domain for its customer help center, when it has one. */
+  customDomain?: string | null,
 ): string {
   const fragment = new URLSearchParams({ token, next }).toString();
   // An employee's link opens the employee portal, never the customer help center.
-  const domain = desk === "employee" ? (portal.employeeBaseDomain ?? "team.localhost:4301") : portal.baseDomain;
-  return `${portal.scheme}://${workspaceSlug}.${domain}/sign-in#${fragment}`;
+  const host =
+    desk === "employee"
+      ? `${workspaceSlug}.${portal.employeeBaseDomain ?? "team.localhost:4301"}`
+      : customerPortalHost(workspaceSlug, portal.baseDomain, customDomain);
+  return `${portal.scheme}://${host}/sign-in#${fragment}`;
 }

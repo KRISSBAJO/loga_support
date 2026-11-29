@@ -6,7 +6,7 @@ import { employeeRequestDetail } from "../services/employeeDesk.ts";
 import { ticketFields } from "../services/fields.ts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { withWorkspace, type ObjectStore, type Pool } from "@logaxp/db";
+import { CUSTOM_DOMAIN_SQL, customerPortalHost, withWorkspace, type ObjectStore, type Pool } from "@logaxp/db";
 import type { AiClient } from "../ai/types.ts";
 import type { Config } from "../config.ts";
 import {
@@ -133,12 +133,12 @@ export function registerAgentApi(
   app.get("/v1/staff/me", staffOnly, async (request) => {
     const staff = request.staff!;
     const { found, billing } = await withWorkspace(pool, staff.workspaceId, async (tx) => ({
-      found: await tx.query<{ name: string; slug: string; ai_enabled: boolean; employee_desk: boolean }>(
-        "SELECT name, slug, ai_enabled, employee_desk FROM workspaces",
+      found: await tx.query<{ name: string; slug: string; ai_enabled: boolean; employee_desk: boolean; custom_domain: string | null }>(
+        `SELECT w.name, w.slug, w.ai_enabled, w.employee_desk, ${CUSTOM_DOMAIN_SQL} AS custom_domain FROM workspaces w`,
       ),
       billing: await billingSummary(tx, config.billing),
     }));
-    const { ai_enabled: aiEnabled, ...workspaceRow } = found.rows[0]!;
+    const { ai_enabled: aiEnabled, custom_domain: customDomain, ...workspaceRow } = found.rows[0]!;
     const workspace = { rows: [workspaceRow] };
     return {
       membership_id: staff.membershipId,
@@ -154,7 +154,7 @@ export function registerAgentApi(
       ai: { available: ai.available, enabled: aiEnabled },
       billing,
       workspace: workspace.rows[0],
-      help_center_url: `${config.portalScheme}://${workspace.rows[0]!.slug}.${config.portalBaseDomain}`,
+      help_center_url: `${config.portalScheme}://${customerPortalHost(workspace.rows[0]!.slug, config.portalBaseDomain, customDomain)}`,
       employee_portal_url: workspace.rows[0]!.employee_desk
         ? `${config.portalScheme}://${workspace.rows[0]!.slug}.${config.employeePortalBaseDomain}`
         : null,

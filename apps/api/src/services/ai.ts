@@ -1,4 +1,4 @@
-import { withWorkspace, type Pool, type Tx } from "@logaxp/db";
+import { CUSTOM_DOMAIN_SQL, customerPortalHost, withWorkspace, type Pool, type Tx } from "@logaxp/db";
 import { AiDeclinedError, AiProviderError, type AiClient, type AiRequest } from "../ai/types.ts";
 import { DomainError, notFound } from "../lib/errors.ts";
 import { articlesAbout, recordGap } from "./knowledge.ts";
@@ -85,11 +85,12 @@ async function loadMaterial(tx: Tx, ticketId: string, kind: AiKind, portals: Por
     customer_name: string | null;
     workspace_name: string;
     workspace_slug: string;
+    custom_domain: string | null;
     desk: "customer" | "employee";
     ai_enabled: boolean;
   }>(
     `SELECT t.subject, t.reference, t.application_id, t.desk, c.display_name AS customer_name,
-            w.name AS workspace_name, w.slug AS workspace_slug, w.ai_enabled
+            w.name AS workspace_name, w.slug AS workspace_slug, w.ai_enabled, ${CUSTOM_DOMAIN_SQL} AS custom_domain
        FROM tickets t
        JOIN contacts c ON c.workspace_id = t.workspace_id AND c.id = t.contact_id
        JOIN workspaces w ON w.id = t.workspace_id
@@ -132,7 +133,11 @@ async function loadMaterial(tx: Tx, ticketId: string, kind: AiKind, portals: Por
 
   // What the customer has asked, in their own words: the subject and their latest messages.
   const asked = [ticket.subject, ...messages.rows.filter((message) => message.author_type === "contact").slice(-3).map((message) => message.body)].join(NL);
-  const portal = `${portals.scheme}://${ticket.workspace_slug}.${ticket.desk === "employee" ? portals.employeeDomain : portals.customerDomain}`;
+  const portal = `${portals.scheme}://${
+    ticket.desk === "employee"
+      ? `${ticket.workspace_slug}.${portals.employeeDomain}`
+      : customerPortalHost(ticket.workspace_slug, portals.customerDomain, ticket.custom_domain)
+  }`;
   const articles = kind === "draft" ? await articlesAbout(tx, asked, MAX_ARTICLES) : [];
 
   return {

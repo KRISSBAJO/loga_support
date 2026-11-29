@@ -221,6 +221,19 @@ export function randomToken(bytes = 32): string {
   return randomBytes(bytes).toString("base64url");
 }
 
+/** A workspace's own, verified domain for its customer help center. For a query that names `workspaces w`. */
+export const CUSTOM_DOMAIN_SQL = "(SELECT cd.hostname::text FROM custom_domains cd WHERE cd.workspace_id = w.id AND cd.verified_at IS NOT NULL)";
+
+/**
+ * The host a workspace's customer help center is reached on: its own domain
+ * when it has shown one is theirs, the address it was given otherwise.
+ */
+export function customerPortalHost(slug: string, baseDomain: string, customDomain?: string | null): string {
+  if (!customDomain) return `${slug}.${baseDomain}`;
+  // In development everything is served on one port, which the base domain carries.
+  return `${customDomain}${/:\d+$/.exec(baseDomain)?.[0] ?? ""}`;
+}
+
 /**
  * Creates a one-time portal sign-in token for a contact and returns the raw
  * value, which exists only in the email it is about to be put in. The database

@@ -227,6 +227,20 @@ Release 5, part four. Under Settings, **Single sign-on**, an administrator conne
 
 Tested against a stand-in provider (`apps/api/test/sso.test.ts`); not yet tried against a real one. Not built: SAML, and directory sync (SCIM) for removing people automatically.
 
+## Custom domains
+
+Release 5, part seven. Under Settings, **Custom domain**, a workspace can serve its customer help center on a name of its own, such as `help.acme.com`, beside the address it was given. Open to anyone whose role may manage settings.
+
+- **A name is only a claim until it is proven.** Saving a name gives the workspace a value to publish as a TXT record at `_logasupport.<name>`. "Check now" reads that record over DNS, and nothing is served on the name until the exact value is found. The page says what the last check found.
+- **One name, one workspace.** Two workspaces may claim the same name; only the first to prove it holds it, and the second is refused. Changing the name starts again unproven; removing it gives the name up at once.
+- **Once proven**, the API treats a request arriving on that host as that workspace's customer help center (`resolve_workspace_by_domain`), and links to the help center use it: sign-in and notification emails, article links in AI drafts, and the links in the desk. The session cookie is host-only, so someone signed in at the given address signs in again on the new one. The employee portal keeps its own address.
+- **The web app** cannot tell a workspace's own domain from any other address, so on a name that is not plainly one of ours it asks the API once per tab (`apps/web/src/surface.ts`). Set `VITE_APP_HOST` to the desk's own hostname when building for production to spare the desk that question.
+- Names that belong to this service (anything under `PORTAL_BASE_DOMAIN`, `EMPLOYEE_PORTAL_BASE_DOMAIN`, the desk's and the file server's hosts) are refused. Adding, proving and removing a domain are in the audit log.
+
+**What is left for the host.** This application proves who owns a name and answers for it. Getting the name's traffic here over https is the host's work and is not built: the CNAME the page asks for must point at something that accepts the name, and a certificate has to be issued for each one (for example on-demand TLS at the proxy, asking this API whether a name is known before issuing). The proxy must pass the original `Host` header through. Until that exists, a proven domain works only where traffic already arrives, as it does on one machine in development.
+
+Tested in `apps/api/test/domains.test.ts` with a stand-in for DNS. The check has been run against real DNS only for a name with no record. Not built: a regular re-check that a proven name still points here, a custom domain for the employee portal, and custom addresses for email.
+
 ## Backups and recovery
 
 Release 5, part five. Two commands, and a target.

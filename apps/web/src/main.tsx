@@ -9,21 +9,21 @@ import { OpsApp } from "./ops/OpsApp.tsx";
 import { Toaster } from "./lib/toast.tsx";
 import { Invite } from "./pages/Invite.tsx";
 import { SignInLink } from "./pages/SignInLink.tsx";
-import { PortalApp } from "./portal/PortalApp.tsx";
 import { Signup } from "./signup/Signup.tsx";
+import { decideSurface } from "./surface.ts";
 import { Verify } from "./signup/Verify.tsx";
 
-// One build serves two surfaces. A hostname of the form
-// <workspace>.help.<domain> is that workspace's customer help center;
-// anything else is the agent desk.
-// and <workspace>.team.<domain> is its employee portal.
-const label = window.location.hostname.split(".")[1];
-const isPortal = label === "help" || label === "team";
-if (isPortal) document.title = label === "team" ? "Employee portal" : "Help center";
+// One build serves the agent desk, the customer help center and the employee
+// portal. The address decides which (see surface.ts), and the portal's pages
+// are loaded only after it has, because they read the answer as they load.
+const where = await decideSurface();
+const isPortal = where !== "desk";
+if (isPortal) document.title = where === "team" ? "Employee portal" : "Help center";
+const PortalApp = isPortal ? (await import("./portal/PortalApp.tsx")).PortalApp : null;
 
 // Registration lives on the app's own host, beside the agent desk.
 function screen() {
-  if (isPortal) return <PortalApp />;
+  if (PortalApp) return <PortalApp />;
   if (window.location.pathname === "/signup") return <Signup />;
   if (window.location.pathname === "/signup/verify") return <Verify />;
   if (window.location.pathname === "/sign-in") return <SignInLink />;

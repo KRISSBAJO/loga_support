@@ -1,4 +1,5 @@
 import {
+  CUSTOM_DOMAIN_SQL,
   EMAIL_REPLY_MARKER,
   mintPortalLoginToken,
   notificationMessageId,
@@ -47,12 +48,14 @@ export async function deliverNotification(
       subject: string;
       workspace_name: string;
       workspace_slug: string;
+      custom_domain: string | null;
       desk: "customer" | "employee";
     }>(
       `SELECT n.status, n.contact_id, c.email, (c.erased_at IS NOT NULL) AS erased,
               (c.email_undeliverable_at IS NOT NULL) AS undeliverable, c.email_notifications AS wants_email,
               t.reply_token, m.body,
-              t.reference, t.subject, t.desk, w.name AS workspace_name, w.slug AS workspace_slug
+              t.reference, t.subject, t.desk, w.name AS workspace_name, w.slug AS workspace_slug,
+              ${CUSTOM_DOMAIN_SQL} AS custom_domain
          FROM notifications n
          JOIN contacts c ON c.workspace_id = n.workspace_id AND c.id = n.contact_id
          JOIN messages m ON m.workspace_id = n.workspace_id AND m.id = n.message_id
@@ -82,7 +85,7 @@ export async function deliverNotification(
     // The link signs the customer in and opens this request. Its token is in
     // the URL fragment, which is never sent to a server or written to a log.
     const token = await mintPortalLoginToken(tx, payload.workspaceId, notification.contact_id, NOTIFICATION_LINK_MINUTES);
-    const link = portalSignInUrl(portal, notification.workspace_slug, token, `/requests/${notification.reference}`, notification.desk);
+    const link = portalSignInUrl(portal, notification.workspace_slug, token, `/requests/${notification.reference}`, notification.desk, notification.custom_domain);
     try {
       await transport.send({
         to: notification.email,

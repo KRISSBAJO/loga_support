@@ -341,6 +341,20 @@ export interface SsoOverview {
 
 export type SsoInput = Omit<SsoConnection, "updated_at" | "last_sign_in_at"> & { client_secret?: string };
 
+/** The workspace's own address for its customer help center. */
+export interface DomainOverview {
+  /** The address the workspace was given, which always works. */
+  default_url: string;
+  domain: {
+    hostname: string;
+    /** Null until its DNS has been seen to hold the value below. */
+    verified_at: string | null;
+    last_checked_at: string | null;
+    last_check_error: string | null;
+    records: { purpose: "ownership" | "traffic"; type: string; name: string; value: string }[];
+  } | null;
+}
+
 /** How long the workspace keeps the content of closed requests. */
 export interface RetentionSettings {
   /** Null: everything is kept. */
@@ -879,6 +893,10 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  domain: () => request<DomainOverview>("/v1/admin/domain"),
+  saveDomain: (hostname: string) => request<DomainOverview>("/v1/admin/domain", { method: "PUT", body: { hostname } }),
+  verifyDomain: () => request<DomainOverview>("/v1/admin/domain/verify", { method: "POST" }),
+  removeDomain: () => request<void>("/v1/admin/domain", { method: "DELETE" }),
   retention: () => request<RetentionSettings>("/v1/admin/retention"),
   retentionPreview: (months: number) => request<{ requests: number; oldest: string | null }>(`/v1/admin/retention/preview?months=${months}`),
   saveRetention: (months: number | null) => request<RetentionSettings>("/v1/admin/retention", { method: "PUT", body: { months } }),

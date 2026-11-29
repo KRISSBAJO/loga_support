@@ -1,4 +1,4 @@
-import { mintPortalLoginToken, withWorkspace, type Pool, type SendSignInLinkPayload } from "@logaxp/db";
+import { CUSTOM_DOMAIN_SQL, mintPortalLoginToken, withWorkspace, type Pool, type SendSignInLinkPayload } from "@logaxp/db";
 import type { EmailTransport } from "./email.ts";
 import { portalSignInUrl, type PortalAddress } from "./portalUrl.ts";
 
@@ -15,8 +15,8 @@ export async function sendSignInLink(
   payload: SendSignInLinkPayload,
 ): Promise<void> {
   const email = await withWorkspace(pool, payload.workspaceId, async (tx) => {
-    const { rows } = await tx.query<{ email: string | null; workspace_name: string; workspace_slug: string }>(
-      `SELECT c.email, w.name AS workspace_name, w.slug AS workspace_slug
+    const { rows } = await tx.query<{ email: string | null; workspace_name: string; workspace_slug: string; custom_domain: string | null }>(
+      `SELECT c.email, w.name AS workspace_name, w.slug AS workspace_slug, ${CUSTOM_DOMAIN_SQL} AS custom_domain
          FROM contacts c JOIN workspaces w ON w.id = c.workspace_id
         WHERE c.id = $1 AND c.erased_at IS NULL`,
       [payload.contactId],
@@ -33,7 +33,7 @@ export async function sendSignInLink(
           ? `Your sign-in link for the ${contact.workspace_name} employee portal`
           : `Your sign-in link for ${contact.workspace_name} support`,
       text: [
-        `Use this link to sign in and see your requests: ${portalSignInUrl(portal, contact.workspace_slug, token, "/", payload.desk ?? "customer")}`,
+        `Use this link to sign in and see your requests: ${portalSignInUrl(portal, contact.workspace_slug, token, "/", payload.desk ?? "customer", contact.custom_domain)}`,
         "",
         `It works once and expires in ${SIGN_IN_LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.`,
       ].join("\n"),

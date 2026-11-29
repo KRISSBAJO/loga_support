@@ -11,7 +11,8 @@ import { decryptSecret, hashToken, randomToken } from "./secrets.ts";
 // Customer authentication for the hosted portal.
 //
 // The workspace comes from the hostname the portal is served on, never from
-// anything the browser chooses to send. The session cookie is host-only, so a
+// anything the browser chooses to send. That is the address the workspace was
+// given, or a domain of its own that it has shown is theirs. The session cookie is host-only, so a
 // cookie issued on one workspace's portal is never sent to another's, and the
 // session row is found under row-level security for that workspace.
 
@@ -66,12 +67,19 @@ export function requirePortal(pool: Pool, config: Config) {
     // The hostname says which workspace and which desk: the customer help
     // center and the employee portal live on different names.
     const customerSlug = portalSlugFromHost(request.headers.host, config.portalBaseDomain);
-    const slug = customerSlug ?? portalSlugFromHost(request.headers.host, config.employeePortalBaseDomain);
-    const desk: Desk = customerSlug ? "customer" : "employee";
-    const found = slug
-      ? await pool.query<{ id: string | null }>("SELECT resolve_workspace_by_slug($1) AS id", [slug])
-      : null;
-    const workspaceId = found?.rows[0]?.id;
+    let slug = customerSlug ?? portalSlugFromHost(request.headers.host, config.employeePortalBaseDomain);
+    let workspaceId: string | null | undefined;
+    if (slug) {
+      workspaceId = (await pool.query<{ id: string | null }>("SELECT resolve_workspace_by_slug($1) AS id", [slug])).rows[0]?.id;
+    } else if (request.headers.host) {
+      // Not one of our own names: a workspace's own domain, if it has shown it is theirs.
+      // A custom domain is always the customer help center.
+      const hostname = request.headers.host.toLowerCase().replace(/:\d+$/, "");
+      const own = hostname.length <= 253 ? (await pool.query<{ workspace_id: string; slug: string }>("SELECT * FROM resolve_workspace_by_domain($1)", [hostname])).rows[0] : undefined;
+      workspaceId = own?.workspace_id;
+      slug = own?.slug ?? null;
+    }
+    const desk: Desk = customerSlug || !portalSlugFromHost(request.headers.host, config.employeePortalBaseDomain) ? "customer" : "employee";
     if (!slug || !workspaceId) throw new DomainError(404, "portal_not_found", "This help center does not exist.");
     if (desk === "employee") {
       const enabled = await withWorkspace(pool, workspaceId, (tx) => tx.query<{ on: boolean }>("SELECT employee_desk AS on FROM workspaces"));
