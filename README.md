@@ -171,6 +171,20 @@ API: `/v1/agent/organizations` (list with `?q=`, create, `PATCH`, `DELETE`) and 
 
 The help center's home no longer holds an open form: **Start a request** is a button that opens the form on its own page (`/new`), with a way back. A customer sent from your application with request details lands on that page directly.
 
+## Automation rules
+
+Release 4, part seven. Under Settings, **Automation**, an administrator writes rules for the desk they are working in: "when this happens, if these are true, do that".
+
+- **When:** a request arrives, the customer replies, or the team has waited a number of hours for the customer.
+- **Only if** (all that are filled in must hold): the topic, the application, the organization, the queue, or words in the subject or the customer's latest message.
+- **Then** (up to five steps, in order): move to a queue, assign to a person, add a team-only note, send a reply, resolve.
+- **Test mode.** A new rule starts in testing: it records each request it would have acted on and changes nothing. Its page lists them.
+- **Loop protection, always on.** A rule acts on the same request at most once an hour, and a request is acted on by rules at most ten times a day. A run stopped for either reason is recorded and counted on the rule. So an automatic reply answered by a customer's auto-responder stops after one exchange.
+- What a rule does is the system's doing: its messages are signed "Automation", its events carry the actor `system`, and each run is written to the request's history (`automation.applied`). An automatic reply does not count as the team's reply: the request still waits on the team and its reply clock keeps running.
+- A step that can no longer be done (a deleted queue, a person who left) is skipped and the reason recorded; the other steps still happen.
+
+The engine is in `packages/db/src/automation.ts` because two processes run it: the API, in the same transaction as the event, and the worker, every five minutes, for the waiting rules. A waiting rule acts once on each wait.
+
 ## Checks
 
 ```sh

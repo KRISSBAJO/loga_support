@@ -309,7 +309,7 @@ export function Conversation(props: Props) {
             {ticket.messages.map((message) => {
               const note = message.visibility === "internal";
               const fromCustomer = message.author_type === "contact";
-              const author = message.author_name ?? (fromCustomer ? who : "System");
+              const author = message.author_name ?? (fromCustomer ? who : message.channel === "automation" ? "Automation" : "System");
               const delivery = deliveryNote(message, ticket.customer_email_undeliverable, ticket.customer_email_notifications);
               return (
                 <article key={message.id} className="flex items-start gap-3">

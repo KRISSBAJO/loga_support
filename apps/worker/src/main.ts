@@ -1,4 +1,4 @@
-import { recordSlaBreaches } from "@logaxp/db";
+import { recordSlaBreaches, runTimedAutomations } from "@logaxp/db";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
 import { run } from "graphile-worker";
@@ -95,7 +95,7 @@ const runner = await run({
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -137,6 +137,10 @@ const runner = await run({
         throw new Error("Malformed notify_staff payload");
       }
       await notifyStaff(appPool, transport, webOrigin, job as NotifyStaffPayload);
+    },
+    [JOBS.runTimedAutomations]: async (_payload, helpers) => {
+      const acted = await runTimedAutomations(appPool);
+      if (acted > 0) helpers.logger.info(`automation looked at ${acted} waiting request(s)`);
     },
     [JOBS.recordSlaBreaches]: async (_payload, helpers) => {
       const missed = await recordSlaBreaches(appPool);

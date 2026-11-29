@@ -1,7 +1,7 @@
 import { organizationForRequest } from "./organizations.ts";
 import { queueWebhooksForEvent } from "./webhooks.ts";
 import { randomInt } from "node:crypto";
-import { enqueueJob, JOBS, type DeliverNotificationPayload, type NotifyStaffPayload, type Tx } from "@logaxp/db";
+import { enqueueJob, JOBS, runAutomations, type DeliverNotificationPayload, type NotifyStaffPayload, type Tx } from "@logaxp/db";
 import { DomainError, notFound } from "../lib/errors.ts";
 import { attachmentsByMessage, deleteAttachments, linkAttachments, type Uploader } from "./attachments.ts";
 
@@ -265,6 +265,8 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
     category,
     team_id: teamId,
   });
+  // The desk's rules for a new request, in this same transaction.
+  await runAutomations(tx, input.workspaceId, ticket.id, "request_created");
 
   return {
     id: ticket.id,

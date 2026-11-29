@@ -3,6 +3,7 @@ import {
   enqueueJob,
   JOBS,
   parseWebhookUrl,
+  queueDelivery,
   randomToken,
   resolveWebhookTarget,
   WEBHOOK_EVENTS,
@@ -150,24 +151,6 @@ export async function deleteEndpoint(tx: Tx, actor: Actor, endpointId: string): 
   await audit(tx, actor, "webhook.deleted", endpointId);
 }
 
-async function queueDelivery(
-  tx: Tx,
-  workspaceId: string,
-  endpointId: string,
-  event: string,
-  ticketId: string | null,
-  messageId: string | null,
-): Promise<string> {
-  const { rows } = await tx.query<{ id: string }>(
-    `INSERT INTO webhook_deliveries (workspace_id, endpoint_id, event_type, ticket_id, message_id)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [workspaceId, endpointId, event, ticketId, messageId],
-  );
-  const id = rows[0]!.id;
-  await enqueueJob(tx, JOBS.deliverWebhook, { workspaceId, deliveryId: id } satisfies DeliverWebhookPayload);
-  return id;
-}
-
 /** Sends a harmless `ping`, so an administrator can see their endpoint receive and verify a delivery. */
 export async function sendTestDelivery(tx: Tx, actor: Actor, endpointId: string): Promise<{ id: string }> {
   const found = await tx.query("SELECT 1 FROM webhook_endpoints WHERE id = $1", [endpointId]);
@@ -185,36 +168,5 @@ export async function retryDelivery(tx: Tx, actor: Actor, deliveryId: string): P
   await enqueueJob(tx, JOBS.deliverWebhook, { workspaceId: actor.workspaceId, deliveryId } satisfies DeliverWebhookPayload);
 }
 
-/**
- * Called for every ticket event. Works out whether it is one a workspace can
- * subscribe to and, if any endpoint wants it, queues a delivery in the same
- * transaction as the change itself. An internal note is never an event.
- */
-export async function queueWebhooksForEvent(
-  tx: Tx,
-  workspaceId: string,
-  ticketId: string,
-  type: string,
-  actor: { type: string },
-  data: Record<string, unknown>,
-): Promise<void> {
-  let event: WebhookEvent | null = null;
-  if (type === "ticket.created" || type === "ticket.assigned" || type === "ticket.resolved" || type === "ticket.reopened") {
-    event = type;
-  } else if (type === "message.created" && data.visibility === "public") {
-    event = actor.type === "staff" ? "ticket.reply_sent" : actor.type === "contact" ? "ticket.customer_replied" : null;
-  }
-  if (!event) return;
-  // Employee requests stay inside the company's own walls.
-  const customerDesk = await tx.query("SELECT 1 FROM tickets WHERE id = $1 AND desk = 'customer'", [ticketId]);
-  if (customerDesk.rowCount === 0) return;
-
-  const endpoints = await tx.query<{ id: string }>(
-    "SELECT id FROM webhook_endpoints WHERE disabled_at IS NULL AND $1 = ANY(events)",
-    [event],
-  );
-  const messageId = typeof data.message_id === "string" ? data.message_id : null;
-  for (const endpoint of endpoints.rows) {
-    await queueDelivery(tx, workspaceId, endpoint.id, event, ticketId, messageId);
-  }
-}
+// Queued for every ticket event. It lives in the shared package, because automation run by the worker records events too.
+export { queueWebhooksForEvent } from "@logaxp/db";

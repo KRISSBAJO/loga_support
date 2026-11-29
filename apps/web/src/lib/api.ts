@@ -280,6 +280,56 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+export type AutomationTrigger = "request_created" | "customer_replied" | "waiting_on_customer";
+
+export type AutomationAction =
+  | { type: "set_queue"; team_id: string }
+  | { type: "assign"; membership_id: string }
+  | { type: "add_note"; body: string }
+  | { type: "send_reply"; body: string }
+  | { type: "resolve"; reason: string };
+
+export interface AutomationRuleInput {
+  name: string;
+  enabled: boolean;
+  /** "test" records what the rule would do and changes nothing. */
+  mode: "test" | "live";
+  trigger: AutomationTrigger;
+  wait_hours: number | null;
+  /** All that are present must hold. */
+  conditions: { topic?: string; application_id?: string; organization_id?: string; team_id?: string; contains?: string };
+  actions: AutomationAction[];
+}
+
+export interface AutomationRule extends AutomationRuleInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  applied_7d: number;
+  would_apply_7d: number;
+  /** Times loop protection stopped it. */
+  stopped_7d: number;
+}
+
+type Named = { id: string; name: string };
+export interface AutomationOptions {
+  teams: Named[];
+  members: Named[];
+  applications: Named[];
+  organizations: Named[];
+}
+
+export interface AutomationRun {
+  id: string;
+  outcome: "applied" | "would_apply" | "skipped_loop";
+  /** Each action, with whether it was done and, if not, why. */
+  actions: (AutomationAction & { done?: boolean; why?: string })[];
+  created_at: string;
+  ticket_id: string;
+  reference: string;
+  subject: string;
+}
+
 /** A company some of the workspace's customers belong to. */
 export interface Organization {
   id: string;
@@ -709,6 +759,11 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  automations: () => request<{ rules: AutomationRule[]; options: AutomationOptions }>("/v1/admin/automations"),
+  createAutomation: (rule: AutomationRuleInput) => request<AutomationRule>("/v1/admin/automations", { method: "POST", body: rule }),
+  updateAutomation: (id: string, rule: AutomationRuleInput) => request<AutomationRule>(`/v1/admin/automations/${id}`, { method: "PUT", body: rule }),
+  deleteAutomation: (id: string) => request<void>(`/v1/admin/automations/${id}`, { method: "DELETE" }),
+  automationRuns: (id: string) => request<{ runs: AutomationRun[] }>(`/v1/admin/automations/${id}/runs`),
   organizations: (search = "") => request<{ organizations: Organization[] }>(`/v1/agent/organizations${search ? `?q=${encodeURIComponent(search)}` : ""}`),
   organization: (id: string) => request<OrganizationDetail>(`/v1/agent/organizations/${id}`),
   createOrganization: (organization: { name: string; domains: string[]; notes: string | null }) =>

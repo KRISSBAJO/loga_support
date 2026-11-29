@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Pause, Play, Search } from 'lucide-react';
 import supportPortrait from '../../assets/support-portrait.webp';
+import coordinatorPortrait from '../../assets/venue-coordinator.webp';
+import deskPortrait from '../../assets/support-desk.webp';
+import checkinPortrait from '../../assets/venue-checkin.webp';
 import { scenario } from '../../content/scenario';
 import { useMediaQuery, usePrefersReducedMotion } from '../../hooks/useMediaQuery';
 import { hero } from '../../content/site';
 import { TicketComposer } from '../demo/TicketComposer';
 import { HeroDemo } from '../demo/HeroDemo';
 import { Container } from '../ui/Container';
+
+const portraits = [supportPortrait, checkinPortrait, coordinatorPortrait, deskPortrait];
 
 export function Hero({ demoVisit }: { demoVisit: number }) {
   const [view, setView] = useState<'journey' | 'routing'>('journey');
@@ -24,15 +29,26 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
   ];
   useEffect(() => {
     if (reducedMotion || paused) return;
-    const timer = window.setTimeout(() => setStep((step + 1) % 4), step === 3 ? 8000 : 4000);
+    const timer = window.setTimeout(() => setStep((step + 1) % 4), step === 3 ? 8000 : 6000);
     return () => window.clearTimeout(timer);
   }, [step, paused, reducedMotion]);
   const scene = scenes[reducedMotion ? 2 : step]!;
   return (
     <>
       <section id="concert-story" aria-labelledby="hero-title" className="relative isolate m-2 overflow-hidden rounded-[1.25rem] bg-[#30212e] text-white sm:m-4 sm:rounded-[2rem]">
-        <img src={supportPortrait} alt="" width={1859} height={846} fetchPriority="high"
-          className="block h-[clamp(11rem,53vw,16rem)] w-full object-cover object-[82%_center] md:absolute md:inset-y-0 md:right-0 md:-z-20 md:h-full md:object-[center_35%]" />
+        <div className="relative h-[clamp(11rem,53vw,16rem)] overflow-hidden md:absolute md:inset-0 md:-z-20 md:h-full">
+          {portraits.map((src, index) => (
+            <img key={src} src={src} alt="" width={1859} height={846}
+              fetchPriority={index === 0 ? 'high' : 'low'}
+              className={'absolute inset-0 h-full w-full object-cover object-[82%_center] md:object-[center_35%] motion-safe:transition-[opacity,transform] motion-safe:duration-1000 ' +
+                (index === (reducedMotion ? 0 : step) ? 'opacity-100' : 'opacity-0 motion-safe:translate-x-2')} />
+          ))}
+          {!reducedMotion && <button type="button" onClick={() => setPaused(!paused)}
+            aria-label={paused ? 'Resume slideshow' : 'Pause slideshow'}
+            className="absolute bottom-2 right-2 grid size-10 place-items-center rounded-full bg-black/60 text-white md:hidden">
+            {paused ? <Play size={15} /> : <Pause size={15} />}
+          </button>}
+        </div>
         <div aria-hidden="true" className="hero-portrait-light hidden md:block pointer-events-none absolute inset-0 -z-10" />
         <div aria-hidden="true" className="hidden md:block absolute inset-0 -z-10 md:bg-[linear-gradient(90deg,rgba(31,15,14,.45),rgba(31,15,14,.24)_42%,transparent_65%)]" />
         <div className="landing-container hero-inner py-5 md:min-h-[min(83svh,54rem)] md:grid md:grid-cols-[1.25fr_1fr] md:items-center md:gap-10 md:py-12">
@@ -64,7 +80,7 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
           <aside aria-label="Example ticket conversation" className="hidden md:block w-full max-w-72 self-end rounded-2xl bg-white p-4 text-[#211c28] shadow-xl md:justify-self-end lg:absolute lg:bottom-8 lg:right-8">
             <div className="flex items-center justify-between text-xs font-semibold text-[#63566a]">
               Omoshow demo
-              {!reducedMotion && <button type="button" aria-label={paused ? 'Resume conversation' : 'Pause conversation'} onClick={() => setPaused(!paused)} className="rounded p-2 hover:bg-[#f3edf4]">{paused ? <Play size={14}/> : <Pause size={14}/>}</button>}
+              {!reducedMotion && <button type="button" aria-label={paused ? 'Resume slideshow and conversation' : 'Pause slideshow and conversation'} onClick={() => setPaused(!paused)} className="rounded p-2 hover:bg-[#f3edf4]">{paused ? <Play size={14}/> : <Pause size={14}/>}</button>}
             </div>
             <div key={scene.label} className="hero-conversation min-h-20">
               <p className="my-2 text-sm font-semibold">{scene.label}</p>

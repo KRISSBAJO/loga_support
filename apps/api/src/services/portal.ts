@@ -1,3 +1,4 @@
+import { runAutomations } from "@logaxp/db";
 import { enqueueJob, JOBS, type NotifyStaffPayload, type Tx } from "@logaxp/db";
 import type { CustomerContext } from "../lib/portalAuth.ts";
 import { DomainError, notFound } from "../lib/errors.ts";
@@ -200,6 +201,8 @@ export async function addCustomerReply(tx: Tx, input: CustomerReplyInput): Promi
     visibility: "public",
     channel: input.channel,
   });
+  // The desk's rules for a customer's reply, in this same transaction.
+  await runAutomations(tx, input.workspaceId, ticket.id, "customer_replied");
   return { id: messageId, reopened: state.reply_reopens };
 }
 
