@@ -1,0 +1,751 @@
+import { EmployeePanels } from "./EmployeePanels.tsx";
+import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { api, ApiError, type AiAnswer, type Counts, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
+import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
+import { clockTime } from "../lib/time.ts";
+import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
+import { ConfirmButton } from "../pages/Settings.tsx";
+
+export const WAITING_ON_LABEL = {
+  team: "Waiting on us",
+  customer: "Waiting on customer",
+  third_party: "Waiting on third party",
+};
+
+const CUSTOMER_STATUS_LABEL = {
+  request_received: "Request received",
+  team_working: "Our team is working on it",
+  needs_your_reply: "We need your reply",
+  resolved: "Resolved",
+};
+
+const STATUS_LABEL = { open: "Open", resolved: "Resolved", closed: "Closed" };
+
+const PRESENCE_HEARTBEAT_MS = 15_000;
+const FILE_LABELS: AttachmentLabels = {
+  add: "Attach file",
+  uploading: "Uploading…",
+  checking: "Being checked",
+  blocked: "Blocked by security check",
+  remove: "Remove",
+  failed: "That file could not be attached.",
+};
+
+/** What the agent should know about the email that announced a public reply. */
+function deliveryNote(
+  message: TicketDetail["messages"][number],
+  undeliverable: boolean,
+  wantsEmail: boolean,
+): { text: string; tone: string } | null {
+  const delivery = message.delivery;
+  if (!delivery) return null;
+  switch (delivery.status) {
+    case "sent":
+      return { text: "Emailed to customer", tone: "text-muted" };
+    case "failed":
+      return { text: `Email not delivered. ${delivery.error ?? ""}`.trim(), tone: "font-medium text-danger" };
+    case "suppressed":
+      // Their choice, not a failure: the reply is waiting in the help center.
+      if (!undeliverable && !wantsEmail) {
+        return { text: "No email sent: the customer turned off reply emails", tone: "text-muted" };
+      }
+      return {
+        text: undeliverable ? "No email sent: this address is not accepting mail" : "No email sent: no address on file",
+        tone: "font-medium text-danger",
+      };
+    case "pending":
+      return Date.now() - Date.parse(delivery.created_at) > 60_000
+        ? { text: "Email delivery delayed. The reply is visible in the help center.", tone: "font-medium text-note-ink" }
+        : { text: "Sending email…", tone: "text-muted" };
+  }
+}
+
+interface Props {
+  me: Me;
+  /** The workspace has no plan: the conversation can be read but not worked on. */
+  paused: boolean;
+  ticket: TicketDetail;
+  members: Member[];
+  teams: Counts["teams"];
+  savedReplies: SavedReply[];
+  /** Other agents on this ticket right now. */
+  others: Viewer[];
+  onBack: () => void;
+  onSend: (body: string, visibility: Visibility, attachmentIds: string[]) => Promise<void>;
+  onClaim: () => Promise<void>;
+  onAssign: (change: { assignee_id?: string | null; team_id?: string | null }) => Promise<void>;
+  onResolve: (reason: string) => Promise<void>;
+  onSaveReply: (title: string, body: string) => Promise<void>;
+  /** Permanently removes one message's text. */
+  onRedact: (messageId: string) => Promise<void>;
+  /** Permanently erases this customer's personal data. Administrators only. */
+  onErase: () => Promise<void>;
+  /** Sets one custom field on this request. Null clears it. */
+  onSetField: (field: TicketField, value: FieldValue) => Promise<void>;
+  /** Changes one of an employee request's steps, then reloads it. */
+  onTask: (work: () => Promise<unknown>, done: string) => Promise<void>;
+}
+
+export function Conversation(props: Props) {
+  const { me, ticket, others } = props;
+  // Who is on the other side of this conversation.
+  const who = ticket.employee ? "Employee" : "Customer";
+  const [mode, setMode] = useState<Visibility>("public");
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [reason, setReason] = useState("");
+  const [savingTitle, setSavingTitle] = useState<string | null>(null);
+  const [showDetails, setShowDetails] = useState(false);
+  const uploads = useUploads(api.upload);
+  // AI assistance. Both results are text for the agent; nothing is sent or changed by asking.
+  const aiOn = me.ai.available && me.ai.enabled;
+  const [summary, setSummary] = useState<AiAnswer | "loading" | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [aiDraft, setAiDraft] = useState<{ answer: AiAnswer; replaced: string } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+
+  const aiFailure = (caught: unknown) =>
+    setAiError(caught instanceof ApiError && caught.message ? caught.message : "The AI service could not answer. Please try again.");
+
+  async function summarize() {
+    setSummary("loading");
+    setAiError(null);
+    try {
+      setSummary(await api.aiSummary(ticket.id));
+    } catch (caught) {
+      setSummary(null);
+      aiFailure(caught);
+    }
+  }
+
+  async function draftWithAi() {
+    setDrafting(true);
+    setAiError(null);
+    try {
+      const answer = await api.aiDraft(ticket.id);
+      // A draft is always a reply to the customer, and what was there before can be brought back.
+      setAiDraft({ answer, replaced: draft });
+      setMode("public");
+      setDraft(answer.text);
+    } catch (caught) {
+      aiFailure(caught);
+    } finally {
+      setDrafting(false);
+    }
+  }
+  const end = useRef<HTMLDivElement>(null);
+  const typing = useRef(false);
+  typing.current = draft.trim().length > 0;
+
+  const customer = ticket.customer_name ?? ticket.customer_email ?? "the customer";
+  const open = ticket.status === "open";
+  const owner = props.members.find((member) => member.id === ticket.assignee_id)?.display_name ?? "Unassigned";
+  const internal = mode === "internal";
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [ticket.messages.length]);
+
+  // Tell teammates this ticket is open here, and whether a reply is being written.
+  useEffect(() => {
+    const beat = () => void api.presence(ticket.id, typing.current ? "typing" : "viewing").catch(() => undefined);
+    beat();
+    const timer = window.setInterval(beat, PRESENCE_HEARTBEAT_MS);
+    return () => {
+      window.clearInterval(timer);
+      void api.presence(ticket.id, "left").catch(() => undefined);
+    };
+  }, [ticket.id]);
+
+  // Report the change between viewing and typing straight away.
+  const isTyping = draft.trim().length > 0;
+  useEffect(() => {
+    void api.presence(ticket.id, isTyping ? "typing" : "viewing").catch(() => undefined);
+  }, [ticket.id, isTyping]);
+
+  async function send(event: FormEvent) {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    setSending(true);
+    await props.onSend(draft.trim(), mode, uploads.files.map((file) => file.id));
+    setDraft("");
+    setAiDraft(null);
+    uploads.clear();
+    setSending(false);
+  }
+
+  const replying = others.filter((viewer) => viewer.state === "typing");
+  const viewing = others.filter((viewer) => viewer.state === "viewing");
+  const notices = aiError !== null || (summary !== null && summary !== "loading") || others.length > 0 || resolving;
+
+  return (
+    <>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="shrink-0 border-b border-line px-6 pb-4 pt-5">
+          <div className="flex items-start gap-2">
+            <IconButton label="Back to inbox" onClick={props.onBack} className="-ml-2 text-muted hover:bg-ink/5 hover:text-ink lg:hidden">
+              <ChevronLeft size={18} />
+            </IconButton>
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-xs text-muted">{ticket.reference}</p>
+              <h2 className="mt-1 text-[1.375rem] font-medium leading-tight tracking-tight">{ticket.subject}</h2>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div className="flex flex-wrap gap-1.5">
+              <Chip label="Owner">{owner}</Chip>
+              <Chip label="Status">{STATUS_LABEL[ticket.status]}</Chip>
+              {open ? (
+                <Chip label="Next action">{ticket.employee?.approval?.status === "pending" ? "Manager’s approval" : ticket.employee && ticket.waiting_on === "customer" ? "Waiting on employee" : WAITING_ON_LABEL[ticket.waiting_on]}</Chip>
+              ) : (
+                ticket.resolution_reason && <Chip label="Reason">{ticket.resolution_reason}</Chip>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {open && !props.paused && ticket.assignee_id !== me.membership_id && (
+                <button onClick={() => void props.onClaim()} className={pillButton}>
+                  <UserPlus size={15} aria-hidden="true" />
+                  Assign to me
+                </button>
+              )}
+              {aiOn && !props.paused && (
+                <button onClick={() => void summarize()} disabled={summary === "loading"} className={pillButton}>
+                  <Sparkles size={15} aria-hidden="true" />
+                  {summary === "loading" ? "Summarizing…" : "Summarize"}
+                </button>
+              )}
+              {open && !resolving && !props.paused && (
+                <button onClick={() => setResolving(true)} className={darkPill}>
+                  <Check size={15} aria-hidden="true" />
+                  Resolve
+                </button>
+              )}
+              <IconButton
+                label="Show details"
+                onClick={() => setShowDetails(true)}
+                className="border border-line-strong text-ink hover:bg-canvas min-[1400px]:hidden"
+              >
+                <PanelRight size={16} />
+              </IconButton>
+            </div>
+          </div>
+        </header>
+
+        {notices && (
+          <div className="shrink-0 space-y-2 px-6 pt-4">
+            {aiError && (
+              <p role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-2.5 text-xs text-danger">
+                {aiError}
+                <button onClick={() => setAiError(null)} className="shrink-0 font-medium underline-offset-2 hover:underline">
+                  Dismiss
+                </button>
+              </p>
+            )}
+
+            {summary && summary !== "loading" && (
+              <section aria-label="AI summary" className="quiet-scroll max-h-52 overflow-y-auto rounded-2xl border border-line bg-canvas px-4 py-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-primary-ink">
+                    <Sparkles size={13} aria-hidden="true" />
+                    AI summary
+                  </h3>
+                  <button onClick={() => setSummary(null)} className="text-xs text-muted underline-offset-2 hover:underline">
+                    Hide
+                  </button>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary.text}</p>
+                <p className="mt-2 text-xs leading-relaxed text-muted">
+                  Written by AI from {summary.based_on.messages} messages, including team-only notes. Check it against the
+                  conversation before you rely on it.
+                </p>
+              </section>
+            )}
+
+            {others.length > 0 && (
+              <p role="status" className="flex items-center gap-2 rounded-xl bg-primary-soft px-4 py-2.5 text-xs font-medium text-primary-ink">
+                <span className="size-1.5 shrink-0 rounded-full bg-primary-ink" aria-hidden="true" />
+                {replying.length > 0
+                  ? `${names(replying)} ${replying.length === 1 ? "is" : "are"} writing a reply. Check before you send.`
+                  : `${names(viewing)} ${viewing.length === 1 ? "is" : "are"} also viewing this ticket.`}
+              </p>
+            )}
+
+            {resolving && (
+              <form
+                className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-canvas p-2.5"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (reason.trim()) void props.onResolve(reason.trim()).then(() => setResolving(false));
+                }}
+              >
+                <input
+                  autoFocus
+                  aria-label="Resolution reason"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  placeholder="Resolution reason, for example: Refund issued"
+                  className={`${fieldClass} min-w-0 flex-1 basis-56`}
+                />
+                <button type="submit" className={primaryPill}>
+                  Confirm
+                </button>
+                <button type="button" onClick={() => setResolving(false)} className={quietButton}>
+                  Cancel
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6">
+          <div className="mx-auto max-w-3xl space-y-4">
+            {ticket.messages.map((message) => {
+              const note = message.visibility === "internal";
+              const fromCustomer = message.author_type === "contact";
+              const author = message.author_name ?? (fromCustomer ? who : "System");
+              const delivery = deliveryNote(message, ticket.customer_email_undeliverable, ticket.customer_email_notifications);
+              return (
+                <article key={message.id} className="flex items-start gap-3">
+                  <Avatar name={author} tone={note ? "note" : fromCustomer ? "plain" : "primary"} />
+                  <div
+                    className={`min-w-0 flex-1 rounded-2xl border px-4 py-3.5 ${
+                      note ? "border-note-line bg-note" : fromCustomer ? "border-line bg-canvas" : "border-line bg-surface shadow-card"
+                    }`}
+                  >
+                    <header className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                      <span className="text-sm font-semibold text-ink">{author}</span>
+                      {note ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-note-line/60 px-2 py-0.5 font-semibold text-note-ink">
+                          <Lock size={10} aria-hidden="true" />
+                          Team only
+                        </span>
+                      ) : (
+                        <span>{fromCustomer ? who : `Reply to ${who.toLowerCase()}`}</span>
+                      )}
+                      {message.channel === "email" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5">
+                          <Mail size={10} aria-hidden="true" />
+                          by email
+                        </span>
+                      )}
+                      <time dateTime={message.created_at} className="ml-auto tabular-nums">
+                        {clockTime(message.created_at)}
+                      </time>
+                      {!message.redacted && (
+                        <ConfirmButton label="Redact" question="Remove this text for good?" onConfirm={() => props.onRedact(message.id)} />
+                      )}
+                    </header>
+                    {message.redacted ? (
+                      <p className="italic text-muted">This message was redacted.</p>
+                    ) : (
+                      <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.body}</p>
+                    )}
+                    <AttachmentList attachments={message.attachments} labels={FILE_LABELS} getLink={api.attachmentLink} />
+                    {delivery && <p className={`mt-2.5 text-xs ${delivery.tone}`}>{delivery.text}</p>}
+                  </div>
+                </article>
+              );
+            })}
+            <div ref={end} />
+          </div>
+        </div>
+
+        {props.paused && (
+          <div className="shrink-0 px-6 pb-5">
+            <p className="mx-auto flex max-w-3xl items-start gap-2.5 rounded-2xl border border-line bg-canvas px-5 py-4 leading-relaxed text-muted">
+              <Lock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                <span className="font-medium text-ink">Replying is paused.</span> This workspace has no plan. Everything here can
+                still be read, and the customer's messages keep arriving. Replies start again as soon as{" "}
+                {me.role === "admin" ? "you choose a plan under Settings, Billing" : "an administrator chooses a plan"}.
+              </span>
+            </p>
+          </div>
+        )}
+
+        {!props.paused && ticket.status !== "closed" && (
+          <form onSubmit={send} className="shrink-0 px-6 pb-4">
+            <div
+              className={`mx-auto max-w-3xl rounded-2xl border transition-colors ${
+                internal ? "border-note-line bg-note" : "border-line-strong bg-surface shadow-card focus-within:border-ink"
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+                <div
+                  role="tablist"
+                  aria-label="Message type"
+                  className={`inline-flex rounded-xl p-1 text-xs ${internal ? "bg-note-line/50" : "bg-sunken"}`}
+                >
+                  {(["public", "internal"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="tab"
+                      aria-selected={mode === option}
+                      onClick={() => setMode(option)}
+                      className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
+                        mode === option
+                          ? `bg-surface shadow-sm ${option === "internal" ? "text-note-ink" : "text-ink"}`
+                          : internal
+                            ? "text-note-ink/70 hover:text-note-ink"
+                            : "text-muted hover:text-ink"
+                      }`}
+                    >
+                      {option === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
+                    </button>
+                  ))}
+                </div>
+
+                {props.savedReplies.length > 0 && (
+                  <select
+                    aria-label="Insert a saved reply"
+                    value=""
+                    onChange={(event) => {
+                      const chosen = props.savedReplies.find((reply) => reply.id === event.target.value);
+                      if (chosen) setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${chosen.body}` : chosen.body));
+                    }}
+                    className="h-8 rounded-lg border border-line bg-surface px-2 text-xs font-medium text-muted"
+                  >
+                    <option value="">Insert saved reply…</option>
+                    {props.savedReplies.map((reply) => (
+                      <option key={reply.id} value={reply.id}>
+                        {reply.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {draft.trim() && savingTitle === null && (
+                  <button type="button" onClick={() => setSavingTitle("")} className={quietButton}>
+                    Save as saved reply
+                  </button>
+                )}
+                {savingTitle !== null && (
+                  <span className="flex items-center gap-1">
+                    <input
+                      autoFocus
+                      aria-label="Saved reply title"
+                      value={savingTitle}
+                      onChange={(event) => setSavingTitle(event.target.value)}
+                      placeholder="Title"
+                      className="h-8 w-40 rounded-lg border border-line bg-surface px-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={!savingTitle.trim()}
+                      onClick={() => void props.onSaveReply(savingTitle.trim(), draft.trim()).then(() => setSavingTitle(null))}
+                      className="h-8 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium disabled:opacity-50"
+                    >
+                      Save
+                    </button>
+                    <button type="button" onClick={() => setSavingTitle(null)} className={quietButton}>
+                      Cancel
+                    </button>
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                rows={3}
+                aria-label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
+                placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see…"}
+                className="bare block max-h-64 min-h-20 w-full resize-y bg-transparent px-4 py-3 text-[15px] leading-relaxed outline-none placeholder:text-muted"
+              />
+
+              {(aiDraft || uploads.files.length > 0 || uploads.error !== null) && (
+                <div className="px-4 pb-2">
+                  {aiDraft && (
+                    <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs leading-relaxed text-primary-ink">
+                      AI draft, built from {aiDraft.answer.based_on.messages} messages
+                      {aiDraft.answer.based_on.verified_facts > 0 && `, ${aiDraft.answer.based_on.verified_facts} verified facts`}
+                      {aiDraft.answer.based_on.saved_replies > 0 && ` and your saved replies`}. Read and edit it before you send:
+                      nothing is sent until you press Send.{" "}
+                      <button
+                        type="button"
+                        className="font-semibold underline underline-offset-2"
+                        onClick={() => {
+                          setDraft(aiDraft.replaced);
+                          setAiDraft(null);
+                        }}
+                      >
+                        Undo
+                      </button>
+                    </p>
+                  )}
+                  <AttachmentList attachments={uploads.files} labels={FILE_LABELS} getLink={api.attachmentLink} onRemove={uploads.remove} />
+                  {uploads.error !== null && (
+                    <p role="alert" className="mt-2 text-xs text-danger">
+                      {uploads.error || FILE_LABELS.failed}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3">
+                <AttachButton labels={FILE_LABELS} uploading={uploads.uploading} onPick={(files) => void uploads.add(files)} />
+                {aiOn && open && (
+                  <button type="button" disabled={drafting} onClick={() => void draftWithAi()} className={quietButton}>
+                    <Sparkles size={14} aria-hidden="true" />
+                    {drafting ? "Drafting…" : "Draft with AI"}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={sending || !draft.trim()}
+                  className={
+                    internal
+                      ? "ml-auto inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-note-ink px-4 text-sm font-semibold text-white disabled:opacity-50"
+                      : `${primaryPill} ml-auto`
+                  }
+                >
+                  {mode === "public" ? "Send reply" : "Add note"}
+                  {mode === "public" && <SendHorizontal size={15} aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
+            <p
+              className={`mx-auto mt-2 flex max-w-3xl items-center justify-end gap-1.5 px-1 text-xs ${
+                internal ? "font-medium text-note-ink" : "text-muted"
+              }`}
+            >
+              {internal && <Lock size={12} className="shrink-0" aria-hidden="true" />}
+              {internal
+                ? "Team only. The customer never sees this."
+                : ticket.customer_email_undeliverable || !ticket.customer_email
+                  ? `Visible to ${customer} in the help center. No email can be sent.`
+                  : `Visible to ${customer}, who is notified by email.`}
+            </p>
+          </form>
+        )}
+      </main>
+
+      <aside
+        aria-label="Ticket details"
+        className={`quiet-scroll w-72 shrink-0 space-y-3 overflow-y-auto border-l border-line bg-stage p-4 min-[1400px]:static min-[1400px]:block min-[1400px]:shadow-none ${
+          showDetails ? "fixed inset-y-0 right-0 z-10 block shadow-lift" : "hidden"
+        }`}
+      >
+        <div className="flex items-center justify-between min-[1400px]:hidden">
+          <p className="px-1 text-sm font-semibold">Details</p>
+          <IconButton label="Close details" onClick={() => setShowDetails(false)}>
+            <X size={16} />
+          </IconButton>
+        </div>
+
+        <Panel title={ticket.employee ? "Employee" : "Customer"}>
+          {ticket.customer_erased ? (
+            <p className="text-muted">This customer's personal data has been erased.</p>
+          ) : (
+            <>
+              <div className="flex items-center gap-3">
+                <Avatar name={ticket.customer_name ?? ticket.customer_email} size="lg" tone="ink" />
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-semibold tracking-tight">{ticket.customer_name ?? "Unknown name"}</p>
+                  <p className="truncate text-xs text-muted">{ticket.customer_email ?? "No email on file"}</p>
+                </div>
+              </div>
+              {ticket.customer_email_undeliverable && (
+                <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs leading-relaxed text-danger">
+                  Email to this address is failing. The customer can still read replies in the help center.
+                </p>
+              )}
+              {ticket.employee && (ticket.employee.requester.department || ticket.employee.requester.manager) && (
+                <dl className="mt-3 border-t border-line pt-3">
+                  {ticket.employee.requester.department && <Fact label="Department" value={ticket.employee.requester.department} />}
+                  {ticket.employee.requester.manager && <Fact label="Manager" value={ticket.employee.requester.manager} />}
+                </dl>
+              )}
+              {me.role === "admin" && !ticket.employee && (
+                <p className="mt-3 border-t border-line pt-3">
+                  <ConfirmButton
+                    label="Erase customer data"
+                    question="Erase their name, email, sign-ins and all request text? This cannot be undone."
+                    onConfirm={props.onErase}
+                  />
+                </p>
+              )}
+            </>
+          )}
+        </Panel>
+
+        {ticket.employee ? (
+          <EmployeePanels ticketId={ticket.id} request={ticket.employee} members={props.members} editable={!props.paused} onChange={props.onTask} />
+        ) : (
+        <Panel
+          title="Application context"
+          aside={
+            ticket.verified_context && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-ink">
+                <ShieldCheck size={12} aria-hidden="true" />
+                Verified
+              </span>
+            )
+          }
+        >
+          {ticket.verified_context ? (
+            <>
+              <dl>
+                {ticket.verified_context.fields.map((field) => (
+                  <Fact key={field.key} label={field.label} value={String(field.value)} mono />
+                ))}
+              </dl>
+              <p className="mt-3 text-xs leading-relaxed text-muted">
+                Signed by {ticket.application_name}’s backend. Captured {clockTime(ticket.verified_context.captured_at)}; it may
+                have changed since.
+              </p>
+            </>
+          ) : (
+            <p className="leading-relaxed text-muted">No verified context was sent with this request.</p>
+          )}
+        </Panel>
+        )}
+
+        <Panel title="Ownership">
+          <label className="block text-xs text-muted">
+            Owner
+            <select
+              disabled={!open}
+              value={ticket.assignee_id ?? ""}
+              onChange={(event) => void props.onAssign({ assignee_id: event.target.value || null })}
+              className={`${fieldClass} mt-1.5 font-medium text-ink`}
+            >
+              <option value="">Unassigned</option>
+              {props.members.map((member) => (
+                <option key={member.id} value={member.id}>
+                  {member.display_name}
+                  {member.id === me.membership_id ? " (you)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mt-3 block text-xs text-muted">
+            Team queue
+            <select
+              disabled={!open}
+              value={ticket.team_id ?? ""}
+              onChange={(event) => void props.onAssign({ team_id: event.target.value || null })}
+              className={`${fieldClass} mt-1.5 font-medium text-ink`}
+            >
+              <option value="">No team</option>
+              {props.teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </Panel>
+
+        {ticket.fields.length > 0 && (
+          <Panel title="Fields">
+            <div className="space-y-3.5">
+              {ticket.fields.map((field) => (
+                <FieldEditor key={field.key} field={field} onChange={(value) => props.onSetField(field, value)} />
+              ))}
+            </div>
+          </Panel>
+        )}
+
+        <Panel title="Ticket">
+          <dl>
+            <Fact
+              label="Next action"
+              value={!open ? "None" : ticket.employee?.approval?.status === "pending" ? "Manager's approval" : WAITING_ON_LABEL[ticket.waiting_on]}
+            />
+            {!ticket.employee && <Fact label="Category" value={ticket.category ?? "Not set"} />}
+            {!ticket.employee && <Fact label="Application" value={`${ticket.application_name} (${ticket.environment_name})`} />}
+            <Fact label={ticket.employee ? "Employee sees" : "Customer sees"} value={CUSTOMER_STATUS_LABEL[ticket.customer_status]} />
+          </dl>
+        </Panel>
+      </aside>
+    </>
+  );
+}
+
+function names(viewers: Viewer[]): string {
+  return new Intl.ListFormat(undefined, { type: "conjunction" }).format(viewers.map((viewer) => viewer.display_name));
+}
+
+function Panel({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-line bg-surface p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-xs font-medium text-muted">{title}</h3>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** One custom field. Text, numbers and dates are saved when the agent leaves the box or presses Enter. */
+function FieldEditor({ field, onChange }: { field: TicketField; onChange: (value: FieldValue) => Promise<void> }) {
+  const stored = field.value === null ? "" : String(field.value);
+  const [draft, setDraft] = useState(stored);
+  // Another agent, or the application, may change it while this request is open.
+  useEffect(() => setDraft(stored), [stored]);
+
+  if (field.type === "checkbox") {
+    return (
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-muted">{field.label}</span>
+        <Switch checked={field.value === true} label={field.label} onChange={(next) => void onChange(next)} />
+      </div>
+    );
+  }
+
+  const commit = () => {
+    if (draft === stored) return;
+    if (draft === "") return void onChange(null);
+    if (field.type === "number") {
+      const number = Number(draft);
+      if (!Number.isFinite(number)) return setDraft(stored);
+      return void onChange(number);
+    }
+    void onChange(draft);
+  };
+
+  return (
+    <label className="block text-xs text-muted">
+      {field.label}
+      {field.type === "select" ? (
+        <select value={stored} onChange={(event) => void onChange(event.target.value || null)} className={`${fieldClass} mt-1.5 font-medium text-ink`}>
+          <option value="">Not set</option>
+          {field.options.map((option) => (
+            <option key={option} value={option}>
+              {option}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+          step={field.type === "number" ? "any" : undefined}
+          value={draft}
+          maxLength={field.type === "text" ? 500 : undefined}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+            if (event.key === "Escape") setDraft(stored);
+          }}
+          placeholder="Not set"
+          className={`${fieldClass} mt-1.5 font-medium text-ink`}
+        />
+      )}
+    </label>
+  );
+}
+
+function Fact({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 border-b border-line py-2 first:pt-0 last:border-0 last:pb-0">
+      <dt className="shrink-0 text-xs text-muted">{label}</dt>
+      <dd className={`min-w-0 break-words text-right font-medium ${mono ? "font-mono text-[13px]" : ""}`}>{value}</dd>
+    </div>
+  );
+}

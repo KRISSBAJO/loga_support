@@ -1,0 +1,626 @@
+import { chooseDesk, chosenDesk, deskHeaders, type Desk } from "./desk.ts";
+export type { Desk } from "./desk.ts";
+import { uploadFile, type Attachment } from "./attachments.tsx";
+
+// Typed client for the agent desk API. The session lives in an HTTP-only
+// cookie, so there is no token to hold here.
+
+export type Visibility = "public" | "internal";
+
+/** What the conversation list is showing. */
+export type TicketFilter =
+  | { kind: "view"; view: "all" | "mine" | "unassigned" | "waiting_on_customer" }
+  | { kind: "team"; teamId: string }
+  | { kind: "search"; query: string };
+
+/** Returned instead of a session when the person belongs to several workspaces. */
+export type StaffRole = "admin" | "agent";
+
+export interface TeamMember {
+  id: string;
+  display_name: string;
+  email: string;
+  role: StaffRole;
+  /** The desks this person works: Customer Support, Employee Support, or both. */
+  desks: Desk[];
+  created_at: string;
+  /** Set when they have been removed from the team. */
+  deactivated_at: string | null;
+  open_tickets: number;
+  is_you: boolean;
+}
+
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: StaffRole;
+  created_at: string;
+  expires_at: string;
+  expired: boolean;
+  invited_by: string;
+}
+
+export interface PeopleOverview {
+  members: TeamMember[];
+  invitations: PendingInvitation[];
+}
+
+/** What someone holding an invitation link is being invited to. */
+export interface InvitationInfo {
+  workspace: { name: string };
+  email: string;
+  role: StaffRole;
+  needs_password: boolean;
+}
+
+export interface AdminQueue {
+  id: string;
+  name: string;
+  description: string | null;
+  /** The one queue that catches requests no topic matches. */
+  is_fallback: boolean;
+  open_count: number;
+  member_ids: string[];
+  /** Topics as the keys a connected application sends, for example tuition_fees. */
+  categories: string[];
+}
+
+export interface QueuesOverview {
+  queues: AdminQueue[];
+  members: { id: string; display_name: string; role: StaffRole }[];
+}
+
+export interface QueueDraft {
+  name: string;
+  description: string | null;
+  member_ids: string[];
+  categories: string[];
+  fallback?: true;
+}
+
+/** What a workspace's customers see: its accent colour, opening line and logo. */
+export interface Brand {
+  color: string | null;
+  greeting: string | null;
+  logo_url: string | null;
+}
+
+export type FieldType = "text" | "number" | "select" | "checkbox" | "date";
+export type FieldValue = string | number | boolean | null;
+
+/** A custom field as an administrator manages it. */
+export interface FieldDefinition {
+  id: string;
+  key: string;
+  label: string;
+  field_type: FieldType;
+  options: string[];
+  archived: boolean;
+}
+
+/** A custom field on one request, with its value. */
+export interface TicketField {
+  key: string;
+  label: string;
+  type: FieldType;
+  options: string[];
+  value: FieldValue;
+}
+
+/** Where a workspace stands with its plan. "cancelling" is paid up but will not renew. */
+export type BillingState = "trialing" | "trial_ended" | "active" | "cancelling" | "past_due" | "cancelled";
+
+export interface BillingOverview {
+  state: BillingState;
+  /** True when there is no plan, so the team can read but not work. */
+  paused: boolean;
+  trial_ends_at: string;
+  trial_days_left: number;
+  seats_in_use: number;
+  /** One seat for one month, in each currency's smallest unit. */
+  prices: { USD: number; NGN: number };
+  providers_ready: { stripe: boolean; paystack: boolean };
+  plan: {
+    country: string | null;
+    provider: "stripe" | "paystack";
+    currency: "USD" | "NGN" | null;
+    seats: number | null;
+    unit_amount: number | null;
+    billing_email: string | null;
+    current_period_end: string | null;
+    cancel_at_period_end: boolean;
+  } | null;
+}
+
+/** How the administrator came back from a payment provider's page. */
+export interface BillingReturn {
+  kind: "stripe" | "paystack" | "cancelled" | "portal";
+  reference: string | null;
+}
+
+/** What a workspace has used this calendar month (UTC), counted from its own records. */
+export interface Usage {
+  period: { starts_at: string; ends_at: string };
+  seats: { active: number; admins: number; agents: number; invited: number };
+  requests: { this_month: number; last_month: number; open_now: number; history: { month: string; requests: number }[] };
+  messages: { from_customers: number; replies: number; notes: number; by_channel: { channel: string; messages: number }[] };
+  customers: { total: number; new_this_month: number };
+  emails: { sent: number; failed: number };
+  ai: { calls: number; input_tokens: number; output_tokens: number };
+  storage: { files: number; bytes: number };
+  webhooks: { delivered: number; failed: number };
+}
+
+export interface WorkspaceExport {
+  id: string;
+  status: "pending" | "ready" | "failed" | "expired";
+  requested_by: string;
+  created_at: string;
+  completed_at: string | null;
+  expires_at: string | null;
+  size_bytes: number | null;
+  /** How many of each kind of thing the archive holds. */
+  counts: Record<string, number>;
+  error: string | null;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  event_type: string;
+  status: "pending" | "delivered" | "failed";
+  attempts: number;
+  last_status_code: number | null;
+  last_error: string | null;
+  created_at: string;
+  delivered_at: string | null;
+}
+
+export interface WebhookEndpoint {
+  id: string;
+  url: string;
+  description: string | null;
+  events: string[];
+  enabled: boolean;
+  created_at: string;
+  /** The ten most recent. */
+  deliveries: WebhookDelivery[];
+}
+
+export interface WebhooksOverview {
+  /** Every event a workspace can subscribe to. */
+  events: { type: string; label: string; detail: string }[];
+  endpoints: WebhookEndpoint[];
+}
+
+export interface WebhookDraft {
+  url: string;
+  description: string | null;
+  events: string[];
+}
+
+export interface EmployeeTask {
+  id: string;
+  title: string;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  due_on: string | null;
+  done_at: string | null;
+}
+
+export interface EmployeeRequest {
+  service: { id: string; name: string; kind: "service" | "problem"; confidential: boolean };
+  requester: { department: string | null; manager: string | null };
+  answers: { label: string; value: string | boolean }[];
+  approval: {
+    status: "pending" | "approved" | "declined";
+    note: string | null;
+    created_at: string;
+    decided_at: string | null;
+    approver: string | null;
+  } | null;
+  tasks: EmployeeTask[];
+}
+
+export interface ServiceField {
+  key: string;
+  label: string;
+  type: "text" | "textarea" | "select" | "date" | "checkbox";
+  required: boolean;
+  options?: string[];
+}
+
+export interface AdminService {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: "service" | "problem";
+  fields: ServiceField[];
+  team_id: string | null;
+  requires_approval: boolean;
+  confidential: boolean;
+  default_approver_id: string | null;
+  task_templates: string[];
+  archived: boolean;
+  staff_ids: string[];
+}
+
+export interface AdminEmployee {
+  id: string;
+  name: string | null;
+  email: string;
+  department: string | null;
+  manager_id: string | null;
+  active: boolean;
+}
+
+export interface EmployeeDeskOverview {
+  enabled: boolean;
+  portal_url: string;
+  services: AdminService[];
+  employees: AdminEmployee[];
+  staff: { id: string; display_name: string; role: StaffRole; desks: Desk[] }[];
+  queues: { id: string; name: string }[];
+}
+
+/** What an administrator sends to create or change a service. */
+export interface ServiceDraft {
+  name?: string;
+  description?: string | null;
+  kind?: "service" | "problem";
+  fields?: { label: string; type: ServiceField["type"]; required: boolean; options?: string[] }[];
+  queue_id?: string | null;
+  requires_approval?: boolean;
+  confidential?: boolean;
+  default_approver_id?: string | null;
+  tasks?: string[];
+  staff_ids?: string[];
+  archived?: boolean;
+}
+
+export interface WorkspaceChoices {
+  workspaces: { slug: string; name: string }[];
+}
+
+export interface Me {
+  membership_id: string;
+  display_name: string;
+  role: "admin" | "agent";
+  /** The desks this person has been given, and the one they are working in now. */
+  desks: Desk[];
+  desk: Desk;
+  workspace: { name: string; slug: string };
+  /** Where this workspace's customers go for help. */
+  help_center_url: string;
+  /** Where its own employees go. Null until the employee desk is turned on. */
+  employee_portal_url: string | null;
+  /** Enough about the plan for the desk to show a notice. */
+  billing: { state: BillingState; trial_days_left: number; paused: boolean };
+  /** AI assistance: whether the server has a model provider, and whether this workspace has it switched on. */
+  ai: { available: boolean; enabled: boolean };
+}
+
+/** Text from the AI, with what it was built from so the agent can judge it. */
+export interface AiAnswer {
+  text: string;
+  based_on: { messages: number; verified_facts: number; saved_replies: number };
+}
+
+export interface StaffPreferences {
+  notify_assigned: boolean;
+  notify_customer_reply: boolean;
+}
+
+export interface AiAdmin {
+  enabled: boolean;
+  usage: { kind: string; provider: string; model: string; calls: number; input_tokens: number; output_tokens: number }[];
+}
+
+export interface InboxTicket {
+  id: string;
+  reference: string;
+  subject: string;
+  status: "open" | "resolved" | "closed";
+  waiting_on: "team" | "customer" | "third_party";
+  category: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  team_id: string | null;
+  team_name: string | null;
+  next_response_due_at: string | null;
+  updated_at: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  application_name: string;
+  latest_message: string | null;
+  latest_visibility: Visibility | null;
+}
+
+export interface Message {
+  id: string;
+  author_type: "contact" | "staff" | "system";
+  author_name: string | null;
+  channel: string;
+  visibility: Visibility;
+  body: string | null;
+  redacted: boolean;
+  created_at: string;
+  attachments: Attachment[];
+  /** For a public reply: whether the customer was emailed about it. */
+  delivery: { status: "pending" | "sent" | "failed" | "suppressed"; error: string | null; created_at: string } | null;
+}
+
+export interface TicketDetail extends Omit<InboxTicket, "latest_message" | "latest_visibility"> {
+  contact_id: string;
+  /** The customer's personal data has been erased. */
+  customer_erased: boolean;
+  /** An email to this customer bounced or was reported as spam. */
+  customer_email_undeliverable: boolean;
+  /** False when the customer has turned off reply emails. */
+  customer_email_notifications: boolean;
+  environment_name: string;
+  resolution_reason: string | null;
+  customer_status: "request_received" | "team_working" | "needs_your_reply" | "resolved";
+  messages: Message[];
+  /** The workspace's custom fields, each with this request's value or null. */
+  fields: TicketField[];
+  /** For an employee's request: its service, answers, approval and steps. Null for a customer's. */
+  employee: EmployeeRequest | null;
+  verified_context: {
+    source: "server_api" | "identity_token";
+    captured_at: string;
+    fields: { key: string; label: string; value: string | number | boolean }[];
+  } | null;
+}
+
+export interface Counts {
+  all_open: number;
+  mine: number;
+  unassigned: number;
+  waiting_on_customer: number;
+  teams: { id: string; name: string; is_fallback: boolean; open_count: number }[];
+}
+
+export interface Member {
+  id: string;
+  display_name: string;
+  role: string;
+}
+
+export interface SavedReply {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface AdminEnvironment {
+  id: string;
+  name: string;
+  credentials: {
+    id: string;
+    kind: string;
+    key_id: string;
+    /** What an administrator called it. Credentials made with the workspace have none. */
+    name: string | null;
+    created_at: string;
+    last_used_at: string | null;
+    revoked_at: string | null;
+  }[];
+  last_success: { kind: string; at: string } | null;
+  latest_failure: { kind: string; at: string; code: string; message: string; resolved: boolean } | null;
+}
+
+export interface AdminApplication {
+  id: string;
+  name: string;
+  slug: string;
+  context_fields: { id: string; key: string; label: string; value_type: string }[];
+  environments: AdminEnvironment[];
+}
+
+/** A newly created credential. `secret` is returned once and never again. */
+export interface CreatedCredential {
+  id: string;
+  key_id: string;
+  name: string;
+  secret: string;
+}
+
+export interface Viewer {
+  membership_id: string;
+  display_name: string;
+  state: "viewing" | "typing";
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const response = await fetch(path, {
+    method: init.method ?? "GET",
+    credentials: "same-origin",
+    headers: { ...deskHeaders(), ...(init.body === undefined ? {} : { "content-type": "application/json" }) },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  if (response.status === 204) return undefined as T;
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
+    // The desk this browser remembered has been taken away: forget it and start again in the one they have.
+    if (error?.code === "desk_not_allowed" && chosenDesk()) {
+      chooseDesk(null);
+      window.location.assign("/");
+    }
+    throw new ApiError(response.status, error?.code ?? "unknown", error?.message ?? "Something went wrong.");
+  }
+  return payload as T;
+}
+
+function ticketsPath(filter: TicketFilter): string {
+  switch (filter.kind) {
+    case "view":
+      return `/v1/agent/tickets?view=${filter.view}`;
+    case "team":
+      return `/v1/agent/tickets?view=team&team_id=${filter.teamId}`;
+    case "search":
+      return `/v1/agent/search?q=${encodeURIComponent(filter.query)}`;
+  }
+}
+
+export const api = {
+  /** Signs in, or, for someone in several workspaces, returns them to choose from. */
+  signIn: (email: string, password: string, workspace?: string) =>
+    request<WorkspaceChoices | undefined>("/v1/staff/sessions", { method: "POST", body: { email, password, workspace } }),
+  requestSignInLink: (email: string) => request<void>("/v1/staff/sign-in-link", { method: "POST", body: { email } }),
+  signInWithLink: (token: string, workspace?: string) =>
+    request<WorkspaceChoices | undefined>("/v1/staff/sessions/link", { method: "POST", body: { token, workspace } }),
+  signOut: () => request<void>("/v1/staff/sessions", { method: "DELETE" }),
+  me: () => request<Me>("/v1/staff/me"),
+
+  tickets: (filter: TicketFilter) => request<{ tickets: InboxTicket[] }>(ticketsPath(filter)),
+  counts: () => request<Counts>("/v1/agent/inbox-counts"),
+  members: () => request<{ members: Member[] }>("/v1/agent/members"),
+  ticket: (id: string) => request<TicketDetail>(`/v1/agent/tickets/${id}`),
+
+  postMessage: (id: string, body: string, visibility: Visibility, attachmentIds: string[] = []) =>
+    request<{ id: string }>(`/v1/agent/tickets/${id}/messages`, {
+      method: "POST",
+      body: { body, visibility, attachment_ids: attachmentIds },
+    }),
+  upload: (file: File) => uploadFile("/v1/agent/attachments", file, deskHeaders()),
+  attachmentLink: (id: string) => request<{ url: string }>(`/v1/agent/attachments/${id}/link`),
+  claim: (id: string) => request<void>(`/v1/agent/tickets/${id}/claim`, { method: "POST", body: {} }),
+  assign: (id: string, change: { assignee_id?: string | null; team_id?: string | null }) =>
+    request<void>(`/v1/agent/tickets/${id}/assign`, { method: "POST", body: change }),
+  resolve: (id: string, reason: string) =>
+    request<void>(`/v1/agent/tickets/${id}/resolve`, { method: "POST", body: { resolution_reason: reason } }),
+  presence: (id: string, state: "viewing" | "typing" | "left") =>
+    request<{ viewers: Viewer[] }>(`/v1/agent/tickets/${id}/presence`, { method: "POST", body: { state } }),
+
+  redact: (id: string, messageId: string) =>
+    request<void>(`/v1/agent/tickets/${id}/messages/${messageId}/redact`, { method: "POST", body: {} }),
+
+  aiSummary: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/summary`, { method: "POST", body: {} }),
+  aiDraft: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/draft`, { method: "POST", body: {} }),
+  preferences: () => request<StaffPreferences>("/v1/staff/preferences"),
+  savePreferences: (preferences: StaffPreferences) => request<void>("/v1/staff/preferences", { method: "PUT", body: preferences }),
+
+  savedReplies: () => request<{ saved_replies: SavedReply[] }>("/v1/agent/saved-replies"),
+  createSavedReply: (title: string, body: string) =>
+    request<SavedReply>("/v1/agent/saved-replies", { method: "POST", body: { title, body } }),
+
+  // Administrators only.
+  adminAi: () => request<AiAdmin>("/v1/admin/ai"),
+  setAdminAi: (enabled: boolean) => request<void>("/v1/admin/ai", { method: "PUT", body: { enabled } }),
+  adminApplications: () => request<{ applications: AdminApplication[] }>("/v1/admin/applications"),
+  createApiKey: (environmentId: string, name: string) =>
+    request<CreatedCredential>(`/v1/admin/environments/${environmentId}/api-keys`, { method: "POST", body: { name } }),
+  createSigningSecret: (environmentId: string, name: string) =>
+    request<CreatedCredential>(`/v1/admin/environments/${environmentId}/signing-secrets`, { method: "POST", body: { name } }),
+  revokeCredential: (id: string) => request<void>(`/v1/admin/credentials/${id}`, { method: "DELETE" }),
+
+  // People and invitations
+  adminPeople: () => request<PeopleOverview>("/v1/admin/people"),
+  inviteTeammate: (email: string, role: StaffRole) =>
+    request<{ id: string }>("/v1/admin/invitations", { method: "POST", body: { email, role } }),
+  resendInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}/resend`, { method: "POST", body: {} }),
+  revokeInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}`, { method: "DELETE" }),
+  updateMember: (id: string, change: { role?: StaffRole; active?: boolean; desks?: Desk[] }) =>
+    request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
+
+  // Employee Support: what an administrator sets up, and the steps staff work through.
+  employeeDesk: () => request<EmployeeDeskOverview>("/v1/admin/employee-desk"),
+  enableEmployeeDesk: () => request<void>("/v1/admin/employee-desk/enable", { method: "POST", body: {} }),
+  createService: (draft: ServiceDraft) => request<{ id: string }>("/v1/admin/services", { method: "POST", body: draft }),
+  updateService: (id: string, draft: ServiceDraft) => request<void>(`/v1/admin/services/${id}`, { method: "PATCH", body: draft }),
+  addEmployee: (details: { name: string; email: string; department?: string | null; manager_id?: string | null }) =>
+    request<{ id: string }>("/v1/admin/employees", { method: "POST", body: details }),
+  updateEmployee: (id: string, change: { name?: string; department?: string | null; manager_id?: string | null; active?: boolean }) =>
+    request<void>(`/v1/admin/employees/${id}`, { method: "PATCH", body: change }),
+  addTask: (ticketId: string, task: { title: string }) =>
+    request<{ id: string }>(`/v1/agent/tickets/${ticketId}/tasks`, { method: "POST", body: task }),
+  updateTask: (id: string, change: { title?: string; assignee_id?: string | null; due_on?: string | null; done?: boolean }) =>
+    request<void>(`/v1/agent/tasks/${id}`, { method: "PATCH", body: change }),
+  removeTask: (id: string) => request<void>(`/v1/agent/tasks/${id}`, { method: "DELETE" }),
+  lookupInvitation: (token: string) =>
+    request<InvitationInfo>("/v1/staff/invitations/lookup", { method: "POST", body: { token } }),
+  acceptInvitation: (token: string, displayName: string, password?: string) =>
+    request<void>("/v1/staff/invitations/accept", {
+      method: "POST",
+      body: { token, display_name: displayName, ...(password ? { password } : {}) },
+    }),
+
+  // Billing
+  adminBilling: () => request<BillingOverview>("/v1/admin/billing"),
+  /** Answers with the payment provider's own page to go to. */
+  startCheckout: (country: string) =>
+    request<{ url: string; provider: "stripe" | "paystack" }>("/v1/admin/billing/checkout", { method: "POST", body: { country } }),
+  confirmBilling: (provider: "stripe" | "paystack", reference: string) =>
+    request<{ paid: boolean; state: BillingState }>("/v1/admin/billing/confirm", { method: "POST", body: { provider, reference } }),
+  billingPortal: () => request<{ url: string }>("/v1/admin/billing/portal", { method: "POST", body: {} }),
+  setBillingCancel: (cancel: boolean) => request<void>("/v1/admin/billing/cancel", { method: "POST", body: { cancel } }),
+
+  // Usage and export
+  adminUsage: () => request<Usage>("/v1/admin/usage"),
+  adminExports: () => request<{ exports: WorkspaceExport[] }>("/v1/admin/exports"),
+  startExport: () => request<{ id: string }>("/v1/admin/exports", { method: "POST", body: {} }),
+  exportDownloadUrl: (id: string) => `/v1/admin/exports/${id}/download`,
+
+  // Branding
+  adminBranding: () => request<Brand>("/v1/admin/branding"),
+  saveBranding: (change: { color?: string | null; greeting?: string | null }) =>
+    request<void>("/v1/admin/branding", { method: "PUT", body: change }),
+  uploadLogo: async (file: File) => {
+    const response = await fetch("/v1/admin/branding/logo", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+      throw new ApiError(response.status, payload?.error?.code ?? "unknown", payload?.error?.message ?? "");
+    }
+  },
+  removeLogo: () => request<void>("/v1/admin/branding/logo", { method: "DELETE" }),
+
+  // Custom fields
+  adminFields: () => request<{ fields: FieldDefinition[] }>("/v1/admin/fields"),
+  createField: (field: { label: string; type: FieldType; options?: string[] }) =>
+    request<{ id: string; key: string }>("/v1/admin/fields", { method: "POST", body: field }),
+  updateField: (id: string, change: { label?: string; options?: string[]; archived?: boolean }) =>
+    request<void>(`/v1/admin/fields/${id}`, { method: "PATCH", body: change }),
+  setTicketFields: (ticketId: string, values: Record<string, FieldValue>) =>
+    request<void>(`/v1/agent/tickets/${ticketId}/fields`, { method: "PUT", body: { values } }),
+
+  // Webhooks
+  adminWebhooks: () => request<WebhooksOverview>("/v1/admin/webhooks"),
+  /** `secret` is returned once and never again. */
+  createWebhook: (endpoint: WebhookDraft) =>
+    request<{ id: string; secret: string }>("/v1/admin/webhooks", { method: "POST", body: endpoint }),
+  updateWebhook: (id: string, change: Partial<WebhookDraft> & { enabled?: boolean }) =>
+    request<void>(`/v1/admin/webhooks/${id}`, { method: "PATCH", body: change }),
+  deleteWebhook: (id: string) => request<void>(`/v1/admin/webhooks/${id}`, { method: "DELETE" }),
+  testWebhook: (id: string) => request<{ id: string }>(`/v1/admin/webhooks/${id}/test`, { method: "POST", body: {} }),
+  retryWebhookDelivery: (id: string) => request<void>(`/v1/admin/webhook-deliveries/${id}/retry`, { method: "POST", body: {} }),
+
+  // Queues
+  adminQueues: () => request<QueuesOverview>("/v1/admin/queues"),
+  createQueue: (queue: QueueDraft) => request<{ id: string }>("/v1/admin/queues", { method: "POST", body: queue }),
+  updateQueue: (id: string, queue: Partial<QueueDraft>) =>
+    request<void>(`/v1/admin/queues/${id}`, { method: "PATCH", body: queue }),
+  deleteQueue: (id: string) => request<{ moved: number }>(`/v1/admin/queues/${id}`, { method: "DELETE" }),
+  addContextField: (applicationId: string, field: { key: string; label: string; value_type: string }) =>
+    request<unknown>(`/v1/admin/applications/${applicationId}/context-fields`, { method: "POST", body: field }),
+  removeContextField: (id: string) => request<void>(`/v1/admin/context-fields/${id}`, { method: "DELETE" }),
+  sendTestTicket: () => request<{ id: string; reference: string }>("/v1/admin/test-ticket", { method: "POST", body: {} }),
+  eraseContact: (contactId: string) =>
+    request<{ tickets: number; messages: number }>(`/v1/admin/contacts/${contactId}/erase`, { method: "POST", body: {} }),
+};

@@ -1,0 +1,123 @@
+import {
+  EMAIL_REPLY_MARKER,
+  mintPortalLoginToken,
+  notificationMessageId,
+  replyAddress,
+  withWorkspace,
+  type DeliverNotificationPayload,
+  type Pool,
+} from "@logaxp/db";
+import type { EmailTransport } from "./email.ts";
+import { portalSignInUrl, type PortalAddress } from "./portalUrl.ts";
+
+/** A customer may open the email days later. The link still works once. */
+const NOTIFICATION_LINK_MINUTES = 7 * 24 * 60;
+
+// Delivers one pending notification and records the attempt.
+//
+// The reply already exists and is visible in the portal; this job only tells
+// the customer about it. A failure leaves the notification pending, records a
+// failed attempt, and throws so the queue retries with backoff. A notification
+// that is no longer pending is skipped, so a retry never sends twice after a
+// recorded success. (If the process dies between sending and committing, the
+// retry sends again: at-least-once, by design.)
+
+interface Outcome {
+  failure?: unknown;
+}
+
+export async function deliverNotification(
+  pool: Pool,
+  transport: EmailTransport,
+  portal: PortalAddress,
+  inboundEmailDomain: string,
+  payload: DeliverNotificationPayload,
+): Promise<void> {
+  const outcome = await withWorkspace(pool, payload.workspaceId, async (tx): Promise<Outcome> => {
+    const { rows } = await tx.query<{
+      status: string;
+      contact_id: string;
+      email: string | null;
+      erased: boolean;
+      undeliverable: boolean;
+      wants_email: boolean;
+      reply_token: string;
+      body: string | null;
+      reference: string;
+      subject: string;
+      workspace_name: string;
+      workspace_slug: string;
+      desk: "customer" | "employee";
+    }>(
+      `SELECT n.status, n.contact_id, c.email, (c.erased_at IS NOT NULL) AS erased,
+              (c.email_undeliverable_at IS NOT NULL) AS undeliverable, c.email_notifications AS wants_email,
+              t.reply_token, m.body,
+              t.reference, t.subject, t.desk, w.name AS workspace_name, w.slug AS workspace_slug
+         FROM notifications n
+         JOIN contacts c ON c.workspace_id = n.workspace_id AND c.id = n.contact_id
+         JOIN messages m ON m.workspace_id = n.workspace_id AND m.id = n.message_id
+         JOIN tickets t ON t.workspace_id = n.workspace_id AND t.id = n.ticket_id
+         JOIN workspaces w ON w.id = n.workspace_id
+        WHERE n.id = $1
+          FOR UPDATE OF n`,
+      [payload.notificationId],
+    );
+    const notification = rows[0];
+    if (!notification || notification.status !== "pending") return {};
+
+    // Nothing to send to, or nothing left to say: record why and stop retrying.
+    // An address that bounced or complained is not written to again.
+    // Nor is a customer who turned these emails off: the reply waits for them in the help center.
+    if (
+      !notification.email ||
+      notification.erased ||
+      notification.undeliverable ||
+      !notification.wants_email ||
+      notification.body === null
+    ) {
+      await tx.query("UPDATE notifications SET status = 'suppressed' WHERE id = $1", [payload.notificationId]);
+      return {};
+    }
+
+    // The link signs the customer in and opens this request. Its token is in
+    // the URL fragment, which is never sent to a server or written to a log.
+    const token = await mintPortalLoginToken(tx, payload.workspaceId, notification.contact_id, NOTIFICATION_LINK_MINUTES);
+    const link = portalSignInUrl(portal, notification.workspace_slug, token, `/requests/${notification.reference}`, notification.desk);
+    try {
+      await transport.send({
+        to: notification.email,
+        fromName: `${notification.workspace_name} Support`,
+        subject: `Re: ${notification.subject} [${notification.reference}]`,
+        replyTo: replyAddress(notification.workspace_slug, notification.reply_token, inboundEmailDomain),
+        messageId: notificationMessageId(payload.notificationId, notification.workspace_slug, inboundEmailDomain),
+        text: [
+          EMAIL_REPLY_MARKER,
+          "",
+          notification.body,
+          "",
+          `Reply to this email, or view the request here: ${link}`,
+          "",
+          "The link signs you in and works once.",
+        ].join("\n"),
+      });
+    } catch (failure) {
+      await tx.query(
+        `INSERT INTO delivery_attempts (workspace_id, notification_id, outcome, error)
+         VALUES ($1, $2, 'failed', $3)`,
+        [payload.workspaceId, payload.notificationId, failure instanceof Error ? failure.message : String(failure)],
+      );
+      return { failure };
+    }
+
+    await tx.query(
+      "INSERT INTO delivery_attempts (workspace_id, notification_id, outcome) VALUES ($1, $2, 'delivered')",
+      [payload.workspaceId, payload.notificationId],
+    );
+    await tx.query("UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = $1", [
+      payload.notificationId,
+    ]);
+    return {};
+  });
+
+  if (outcome.failure) throw outcome.failure;
+}

@@ -1,0 +1,10 @@
+# Keep line endings as LF on every platform, so files do not show as changed
+# just because they were checked out on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.webp binary
+*.woff2 binary
+*.pdf binary

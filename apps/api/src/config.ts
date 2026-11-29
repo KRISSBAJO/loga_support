@@ -1,0 +1,60 @@
+import { loadBillingConfig, type BillingConfig } from "@logaxp/db";
+import { loadRootEnv, requireEnv } from "@logaxp/db";
+import { readAiSettings, type AiSettings } from "./ai/client.ts";
+
+export interface Config {
+  databaseAppUrl: string;
+  port: number;
+  webOrigin: string;
+  secretsKey: string;
+  /** Trial length, seat prices and the payment providers' keys. */
+  billing: BillingConfig;
+  /** Development only: lets a webhook go to http and to private addresses such as localhost. */
+  webhooksAllowPrivateTargets: boolean;
+  /** Portals live at <workspace slug>.<portalBaseDomain>. */
+  portalBaseDomain: string;
+  /** Employee portals live at <workspace slug>.<this>. */
+  employeePortalBaseDomain: string;
+  /** http in development, https everywhere else. */
+  portalScheme: string;
+  /** Published terms and privacy notice. Registration asks for agreement only when these are set. */
+  termsUrl: string | null;
+  privacyUrl: string | null;
+  /** Where attachment downloads are served: its own origin, with no session. */
+  attachmentsBaseUrl: string;
+  /** Reply addresses are <workspace>+<token>@inboundEmailDomain. */
+  inboundEmailDomain: string;
+  /** The email provider's webhook authenticates with this. */
+  inboundEmailSecret: string;
+  /** Model providers for AI assistance. A provider is used when its key is set. */
+  ai: AiSettings;
+  /** Unlocks the operations console. Unset, or shorter than 32 characters, and the console is off. */
+  operatorAccessKey: string | null;
+  production: boolean;
+  /** Requests per minute per client address. Tests raise these. */
+  rateLimits: { global: number; signIn: number; createTicket: number; portalSignIn: number; upload: number; signup: number; ai: number };
+}
+
+export function loadConfig(): Config {
+  loadRootEnv();
+  return {
+    databaseAppUrl: requireEnv("DATABASE_APP_URL"),
+    port: Number(process.env.API_PORT ?? 4300),
+    webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:4301",
+    secretsKey: requireEnv("SECRETS_KEY"),
+    billing: loadBillingConfig(process.env),
+    webhooksAllowPrivateTargets: process.env.WEBHOOKS_ALLOW_PRIVATE_TARGETS === "true",
+    portalBaseDomain: process.env.PORTAL_BASE_DOMAIN ?? "help.localhost:4301",
+    employeePortalBaseDomain: process.env.EMPLOYEE_PORTAL_BASE_DOMAIN ?? "team.localhost:4301",
+    portalScheme: process.env.PORTAL_SCHEME ?? "https",
+    termsUrl: process.env.TERMS_URL || null,
+    privacyUrl: process.env.PRIVACY_URL || null,
+    attachmentsBaseUrl: process.env.ATTACHMENTS_BASE_URL ?? "http://files.localhost:4300",
+    inboundEmailDomain: process.env.INBOUND_EMAIL_DOMAIN ?? "reply.localhost",
+    inboundEmailSecret: requireEnv("INBOUND_EMAIL_SECRET"),
+    ai: readAiSettings(process.env),
+    operatorAccessKey: (process.env.OPERATOR_ACCESS_KEY ?? "").length >= 32 ? process.env.OPERATOR_ACCESS_KEY! : null,
+    production: process.env.NODE_ENV === "production",
+    rateLimits: { global: 600, signIn: 10, createTicket: 120, portalSignIn: 20, upload: 30, signup: 10, ai: 30 },
+  };
+}

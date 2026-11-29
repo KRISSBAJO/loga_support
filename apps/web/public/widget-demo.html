@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Widget demo: a stand-in for your own site</title>
+    <style>
+      body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0b0d12; background: #f1f0ee; }
+      main { max-width: 44rem; margin: 0 auto; padding: 4rem 1.5rem; }
+      .tag { font: 11px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #5a6170; }
+      h1 { font-size: 2.5rem; line-height: 1.1; letter-spacing: -0.035em; font-weight: 500; margin: 1rem 0 0.75rem; }
+      p { color: #4a5160; margin: 0 0 1rem; }
+      code { font: 13px ui-monospace, Menlo, Consolas, monospace; background: #fff; border: 1px solid #e8eaee; border-radius: 6px; padding: 0.1rem 0.35rem; }
+      .card { background: #fff; border: 1px solid #e8eaee; border-radius: 1.25rem; padding: 1.5rem; margin-top: 2rem; }
+      .card h2 { font-size: 1.125rem; font-weight: 600; margin: 0 0 0.5rem; }
+      #state { font-weight: 600; color: #0b0d12; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="tag">Development only / widget demo</p>
+      <h1>This page stands in for your own website.</h1>
+      <p>
+        The button in the corner is the help widget, loaded from a workspace's help center. Open this page as
+        <code>/widget-demo.html?workspace=omoshow</code>.
+      </p>
+      <p>
+        To open it already signed in, as your real site would, run <code>pnpm portal:link</code>, copy the part after
+        <code>#identity=</code>, and add it to this page's address as <code>#token=…</code> before loading.
+      </p>
+      <div class="card">
+        <h2>What this page did</h2>
+        <p id="state">Loading…</p>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var workspace = new URLSearchParams(location.search).get("workspace") || "omoshow";
+        // A real site asks its own server for a token. Here it is taken from this page's address.
+        var token = new URLSearchParams(location.hash.slice(1)).get("token");
+        history.replaceState(null, "", location.pathname + location.search);
+        window.logaSupportSettings = { identityToken: token || undefined };
+
+        var loader = document.createElement("script");
+        loader.src = location.protocol + "//" + workspace + ".help." + location.host + "/widget.js";
+        loader.async = true;
+        loader.onload = function () {
+          document.getElementById("state").textContent =
+            "Loaded the widget for “" + workspace + "” " + (token ? "with an identity token." : "without a token, so it will ask for an email address.");
+        };
+        loader.onerror = function () {
+          document.getElementById("state").textContent = "The widget could not be loaded for “" + workspace + "”.";
+        };
+        document.body.appendChild(loader);
+      })();
+    </script>
+  </body>
+</html>

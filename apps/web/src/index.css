@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+/* One look for the whole app, taken from the home page: white surfaces,
+   near-black text, a single lavender accent, Geist, soft cards with fine borders.
+   Amber is reserved for team-only notes, green for verified facts and
+   success, red for failures and breached deadlines. */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+
+  --color-canvas: #f6f7f9; /* the one light grey: hover states and quiet bands */
+  --color-surface: #ffffff;
+  --color-sunken: #f3f4f6;
+  --color-ink: #0b0d12;
+  --color-muted: #5a6170;
+  --color-line: #e8eaee;
+  --color-line-strong: #d5d9e0;
+
+  /* The same accent as the home page (landing/src/index.css): change both together.
+     Lavender is a fill, never a text colour: use primary-ink for accent text. */
+  --color-primary: #c4a7ff;
+  --color-primary-hover: #b393f2;
+  --color-primary-soft: #f5efff;
+  --color-primary-ink: #674394;
+  --color-on-primary: #261c29;
+
+  --color-note: #fff6d6;
+  --color-note-line: #f0d98a;
+  --color-note-ink: #7a5300;
+
+  --color-verified: #15803d;
+  --color-verified-soft: #e8f6ee;
+
+  /* The app frame, as in the home page's workspace section: a warm grey sidebar beside white panels. */
+  --color-stage: #f1f0ee;
+  --color-rail: #262823;
+  --color-on-rail: #e8eee4;
+
+  --color-danger: #c0261c;
+  --color-danger-soft: #fdecea;
+
+  --shadow-card: 0 1px 2px rgb(11 13 18 / 0.04), 0 4px 16px -8px rgb(11 13 18 / 0.08);
+  --shadow-lift: 0 1px 2px rgb(11 13 18 / 0.04), 0 24px 48px -24px rgb(11 13 18 / 0.18);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+button,
+[role="tab"],
+[role="radio"],
+select {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+::selection {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* The accent is too faint for a focus outline on white. */
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Text fields show focus with their own border and ring; a second outline would double it. */
+input:focus-visible:not(.bare),
+textarea:focus-visible:not(.bare),
+select:focus-visible:not(.bare) {
+  outline: none;
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 4px rgb(11 13 18 / 0.06);
+}
+
+/* A field that sits inside a container which shows the focus itself. */
+.bare:focus-visible {
+  outline: none;
+}
+
+/* Thin, quiet scrollbars inside the desk's panels. */
+.quiet-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+.rail-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+
+/* Kept as a hook for sign-in and registration; the palette is now global. */
+.auth-theme {
+  color: var(--color-ink);
+}
+
+/* Each registration question eases in as it replaces the last. */
+@keyframes signup-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.signup-step {
+  animation: signup-step-in 260ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signup-step {
+    animation: none;
+  }
+}
+
+/* Toasts (lib/toast.tsx). The newest sits in front; older ones tuck in behind
+   it, smaller and dimmer, and the stack fans out when it is hovered or focused. */
+.toast {
+  transform-origin: bottom center;
+  transform: translateY(calc(var(--toast-index) * -10px)) scale(calc(1 - var(--toast-index) * 0.05));
+  opacity: calc(1 - var(--toast-index) * 0.22);
+  z-index: calc(10 - var(--toast-index));
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 220ms ease;
+  animation: toast-in 340ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.toast-stack-open .toast {
+  transform: translateY(calc(var(--toast-lift) * -1));
+  opacity: 1;
+}
+
+.toast[data-leaving="true"] {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  pointer-events: none;
+}
+
+/* Uses the separate translate property, so it adds to the stack's own transform. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+}
+
+/* The countdown: the ring around the icon drains as the toast's time runs out. */
+.toast-ring {
+  animation-name: toast-ring;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes toast-ring {
+  to {
+    stroke-dashoffset: var(--toast-ring);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+    transition: none;
+  }
+  .toast-ring {
+    animation: none;
+  }
+}

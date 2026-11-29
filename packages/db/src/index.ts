@@ -1,0 +1,322 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import pg from "pg";
+
+export type Pool = pg.Pool;
+/** A client inside a transaction that has its workspace set. */
+export type Tx = pg.PoolClient;
+
+export type Desk = "customer" | "employee";
+
+/**
+ * Who is asking, for the length of one request: the desk they are working in
+ * and, when it is staff, which staff member. Row-level security reads these
+ * (see migration 0016), so a request sees only its own desk's requests and
+ * only the ones that person may see.
+ */
+export interface RequestScope {
+  workspaceId: string;
+  desk: Desk;
+  membershipId?: string;
+}
+export const requestScope = new AsyncLocalStorage<RequestScope>();
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Loads the repository's root .env file if present. Existing variables win. */
+export function loadRootEnv(): void {
+  const path = resolve(import.meta.dirname, "../../../.env");
+  if (existsSync(path)) process.loadEnvFile(path);
+}
+
+export function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`Missing environment variable ${name}. Copy .env.example to .env at the repository root.`);
+  }
+  return value;
+}
+
+export function createPool(connectionString: string): Pool {
+  const pool = new pg.Pool({ connectionString, max: 10 });
+  // Without a listener, a dropped idle connection (a database restart, say)
+  // would crash the process. The pool replaces the connection by itself.
+  pool.on("error", (error) => console.error("database pool: idle connection lost:", error.message));
+  return pool;
+}
+
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+/**
+ * Runs `fn` in a transaction scoped to one workspace. Row-level security
+ * policies read the setting made here, so every query inside sees only that
+ * workspace's rows. The setting is transaction-local and cannot leak to the
+ * next user of the pooled connection.
+ *
+ * All tenant data access goes through this function. The workspace ID must
+ * come from an authenticated session or credential, never from request input.
+ */
+export async function withWorkspace<T>(
+  pool: Pool,
+  workspaceId: string,
+  fn: (tx: Tx) => Promise<T>,
+  options: { unscoped?: boolean } = {},
+): Promise<T> {
+  if (!isUuid(workspaceId)) throw new Error("withWorkspace requires a workspace UUID");
+  // Inside a request, the desk and the staff member come along by themselves,
+  // so no query can forget them. `unscoped` is for the few things that must
+  // see the whole workspace, such as erasing a customer.
+  const scope = options.unscoped ? undefined : requestScope.getStore();
+  const scoped = scope?.workspaceId === workspaceId ? scope : undefined;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT set_config('app.workspace_id', $1, true), set_config('app.desk', $2, true), set_config('app.membership_id', $3, true)",
+      [workspaceId, scoped?.desk ?? "", scoped?.membershipId ?? ""],
+    );
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export const JOBS = {
+  deliverNotification: "deliver_notification",
+  sendSignInLink: "send_sign_in_link",
+  closeResolvedTickets: "close_resolved_tickets",
+  scanAttachment: "scan_attachment",
+  sendSignupEmail: "send_signup_email",
+  sendStaffSignInLink: "send_staff_sign_in_link",
+  notifyStaff: "notify_staff",
+  sendStaffInvitation: "send_staff_invitation",
+  deliverWebhook: "deliver_webhook",
+  buildWorkspaceExport: "build_workspace_export",
+  notifyApprover: "notify_approver",
+} as const;
+
+/** Tells an approver on the employee desk that a request is waiting for their decision. */
+export interface NotifyApproverPayload {
+  workspaceId: string;
+  approvalId: string;
+}
+
+export interface DeliverNotificationPayload {
+  workspaceId: string;
+  notificationId: string;
+}
+
+/**
+ * Enqueues a background job inside the caller's transaction, so the job exists
+ * if and only if the data it refers to was committed.
+ */
+export async function enqueueJob(tx: Tx, identifier: string, payload: object): Promise<void> {
+  await tx.query("SELECT enqueue_job($1, $2::json)", [identifier, JSON.stringify(payload)]);
+}
+
+export interface Listener {
+  stop(): Promise<void>;
+}
+
+/**
+ * Subscribes to a PostgreSQL NOTIFY channel on a dedicated connection and
+ * reconnects if that connection drops. Notifications sent while disconnected
+ * are lost, so callers must treat a notification as "go and look", never as
+ * the data itself.
+ */
+export async function listen(
+  connectionString: string,
+  channel: string,
+  onPayload: (payload: string) => void,
+): Promise<Listener> {
+  if (!/^[a-z_][a-z0-9_]*$/.test(channel)) throw new Error("Invalid channel name");
+  let stopped = false;
+  let client: pg.Client | null = null;
+  let retry: NodeJS.Timeout | null = null;
+
+  async function connect(): Promise<void> {
+    const next = new pg.Client({ connectionString });
+    const reconnect = () => {
+      if (stopped || client !== next) return;
+      client = null;
+      retry = setTimeout(() => void connect().catch(() => reconnect()), 2000);
+    };
+    next.on("notification", (message) => {
+      if (message.channel === channel && message.payload) onPayload(message.payload);
+    });
+    next.on("error", reconnect);
+    next.on("end", reconnect);
+    client = next;
+    try {
+      await next.connect();
+      await next.query(`LISTEN ${channel}`);
+    } catch (error) {
+      await next.end().catch(() => undefined);
+      throw error;
+    }
+  }
+
+  await connect();
+  return {
+    async stop() {
+      stopped = true;
+      if (retry) clearTimeout(retry);
+      await client?.end().catch(() => undefined);
+    },
+  };
+}
+
+/** SHA-256, for high-entropy random tokens only. Never for passwords. */
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export function randomToken(bytes = 32): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+/**
+ * Creates a one-time portal sign-in token for a contact and returns the raw
+ * value, which exists only in the email it is about to be put in. The database
+ * keeps the hash.
+ */
+export async function mintPortalLoginToken(
+  tx: Tx,
+  workspaceId: string,
+  contactId: string,
+  ttlMinutes: number,
+): Promise<string> {
+  const token = randomToken();
+  await tx.query(
+    `INSERT INTO portal_login_tokens (workspace_id, contact_id, token_hash, expires_at)
+     VALUES ($1, $2, $3, now() + make_interval(mins => $4))`,
+    [workspaceId, contactId, hashToken(token), ttlMinutes],
+  );
+  return token;
+}
+
+export interface SendSignInLinkPayload {
+  workspaceId: string;
+  contactId: string;
+  /** Which front door the link opens: the customer help center or the employee portal. */
+  desk?: Desk;
+}
+
+/**
+ * Closes resolved tickets whose reopen window has passed, recording an event
+ * for each. Works through the workspaces one at a time, each in its own scoped
+ * transaction, so row-level security stays in force. Returns how many closed.
+ */
+export async function closeResolvedTickets(pool: Pool): Promise<number> {
+  const workspaces = await pool.query<{ id: string }>("SELECT list_workspace_ids() AS id");
+  let closed = 0;
+  for (const { id } of workspaces.rows) {
+    closed += await withWorkspace(pool, id, async (tx) => {
+      const result = await tx.query(
+        `WITH due AS (
+           UPDATE tickets
+              SET status = 'closed', version = version + 1, updated_at = now()
+            WHERE status = 'resolved' AND reopen_until IS NOT NULL AND reopen_until <= now()
+            RETURNING id, workspace_id
+         )
+         INSERT INTO ticket_events (workspace_id, ticket_id, type, actor_type)
+         SELECT workspace_id, id, 'ticket.closed', 'system' FROM due`,
+      );
+      return result.rowCount ?? 0;
+    });
+  }
+  return closed;
+}
+
+export interface ScanAttachmentPayload {
+  workspaceId: string;
+  attachmentId: string;
+}
+
+/**
+ * The first line of every notification email. A reply quotes the email it
+ * answers, so everything from this line down is the quoted original and is
+ * cut from the message shown on the ticket.
+ */
+export const EMAIL_REPLY_MARKER = "-- Reply above this line --";
+
+/** <workspace slug>+<ticket reply token>@<inbound domain> */
+export function replyAddress(workspaceSlug: string, replyToken: string, inboundDomain: string): string {
+  return `${workspaceSlug}+${replyToken}@${inboundDomain}`;
+}
+
+/** The Message-ID of a notification email. A bounce report quotes it, which is how the bounce finds its notification. */
+export function notificationMessageId(notificationId: string, workspaceSlug: string, inboundDomain: string): string {
+  return `<n.${notificationId}.${workspaceSlug}@${inboundDomain}>`;
+}
+
+export * from "./objectStore.ts";
+export * from "./webhooks.ts";
+export * from "./billing.ts";
+
+/** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */
+export async function withTransaction<T>(pool: Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export interface SendSignupEmailPayload {
+  signupId: string;
+}
+
+/** An email to an agent about their own work: a ticket was given to them, or their customer replied. */
+export interface NotifyStaffPayload {
+  workspaceId: string;
+  membershipId: string;
+  ticketId: string;
+  kind: "assigned" | "customer_reply";
+}
+
+export interface SendStaffSignInLinkPayload {
+  email: string;
+}
+
+/** One archive of everything a workspace holds, built by the worker. */
+export interface BuildWorkspaceExportPayload {
+  workspaceId: string;
+  exportId: string;
+}
+
+/** An invitation to join a workspace's team. The worker makes the link when it sends the email. */
+export interface SendStaffInvitationPayload {
+  workspaceId: string;
+  invitationId: string;
+}
+
+/** Removes sign-in links a day after they stopped working. */
+export async function purgeExpiredLoginTokens(pool: Pool): Promise<number> {
+  const purged = await pool.query("DELETE FROM staff_login_tokens WHERE expires_at < now() - interval '1 day'");
+  return purged.rowCount ?? 0;
+}
+
+/** Removes registrations that were never finished, a week after their link expired. */
+export async function purgeAbandonedSignups(pool: Pool): Promise<number> {
+  const purged = await pool.query(
+    "DELETE FROM signups WHERE completed_at IS NULL AND expires_at < now() - interval '7 days'",
+  );
+  return purged.rowCount ?? 0;
+}

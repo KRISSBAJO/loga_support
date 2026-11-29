@@ -1,0 +1,40 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@logaxp/api",
+        "start"
+      ],
+      "port": 4300
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@logaxp/web",
+        "dev"
+      ],
+      "port": 4301
+    },
+    {
+      "name": "landing",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "landing",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "4311",
+        "--strictPort"
+      ],
+      "port": 4311
+    }
+  ]
+}

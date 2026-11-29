@@ -1,0 +1,9 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# The marketing site in ./landing is a separate npm project and is deliberately
+# not part of this workspace.
+
+onlyBuiltDependencies:
+  - esbuild

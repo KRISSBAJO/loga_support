@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LogaSupport — support tickets that arrive with verified facts</title>
+    <meta
+      name="description"
+      content="A help desk for software products. Customers ask for help from inside your app, and agents see the booking, payment and version details your backend signed, marked verified, declared and timestamped."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF8F4" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121315" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LogaSupport" />
+    <meta property="og:title" content="LogaSupport — support tickets that arrive with verified facts" />
+    <meta
+      property="og:description"
+      content="A help desk for software products. Your backend signs the context; your agent sees which booking, which payment and which version before asking a single question."
+    />
+    <meta property="og:locale" content="en_GB" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="LogaSupport — support tickets that arrive with verified facts" />
+    <meta
+      name="twitter:description"
+      content="A help desk for software products where context arrives verified, declared and timestamped."
+    />
+
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="%BASE_URL%logasupport.svg"
+    />
+
+    <!-- Sets the theme before first paint so there is no light/dark flash. First-party, no network. -->
+    <script>
+      (function () {
+        var root = document.documentElement;
+        var stored = null;
+        try {
+          stored = localStorage.getItem('lxp-theme');
+        } catch (e) {}
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var dark = stored === 'dark' || (stored !== 'light' && prefersDark);
+        root.setAttribute('data-theme', dark ? 'dark' : 'light');
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      <p style="max-width: 40rem; margin: 4rem auto; padding: 0 1.5rem; font-family: system-ui, sans-serif">
+        LogaSupport is a help desk for software products, built around verified context that arrives
+        with each ticket. This page needs JavaScript to show the interactive product demo.
+      </p>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

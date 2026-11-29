@@ -1,0 +1,150 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { withWorkspace, type Fetch, type Pool } from "@logaxp/db";
+import type { Config } from "../config.ts";
+import { requireStaff, STAFF_COOKIE } from "../lib/auth.ts";
+import { DomainError } from "../lib/errors.ts";
+import { syncSeats } from "../services/billing.ts";
+import {
+  acceptInvitation,
+  createQueue,
+  deleteQueue,
+  inviteTeammate,
+  lookupInvitation,
+  peopleOverview,
+  queuesOverview,
+  resendInvitation,
+  revokeInvitation,
+  updateMember,
+  updateQueue,
+} from "../services/team.ts";
+
+// People, invitations and queues. The administrator routes need an admin
+// session; the two invitation routes are for someone who has only the link.
+
+const idParams = z.object({ id: z.uuid() });
+const role = z.enum(["admin", "agent"]);
+const inviteBody = z.object({ email: z.email().max(254), role });
+const memberBody = z
+  .object({
+    role: role.optional(),
+    active: z.boolean().optional(),
+    desks: z.array(z.enum(["customer", "employee"])).min(1, "Someone on the team works at least one desk.").max(2).optional(),
+  })
+  .refine((body) => body.role !== undefined || body.active !== undefined || body.desks !== undefined, "Nothing to change.");
+const queueName = z.string().trim().min(1).max(60);
+const queueFields = {
+  description: z.string().trim().max(200).nullable().optional(),
+  member_ids: z.array(z.uuid()).max(500).optional(),
+  categories: z.array(z.string().trim().min(1).max(63)).max(50).optional(),
+  fallback: z.literal(true).optional(),
+};
+const createQueueBody = z.object({ name: queueName, ...queueFields });
+const updateQueueBody = z.object({ name: queueName.optional(), ...queueFields });
+const tokenBody = z.object({ token: z.string().min(20).max(200) });
+const acceptBody = tokenBody.extend({
+  display_name: z.string().trim().min(1).max(80),
+  password: z.string().min(10, "Use at least 10 characters.").max(200).optional(),
+});
+
+async function requireAdmin(request: FastifyRequest, _reply: FastifyReply): Promise<void> {
+  if (request.staff?.role !== "admin") {
+    throw new DomainError(403, "admin_required", "Only a workspace administrator can do this.");
+  }
+}
+
+export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config, billingFetch: Fetch): void {
+  /** Keeps the seats paid for in step with the team. A failure here must not undo the change to the team. */
+  const seatsChanged = (request: FastifyRequest, workspaceId: string) =>
+    syncSeats(pool, config.billing, billingFetch, workspaceId).catch((error: unknown) => request.log.error(error, "seat sync failed"));
+
+  const adminOnly = { preHandler: [requireStaff(pool, config), requireAdmin] };
+  const actorOf = (request: FastifyRequest) => ({
+    workspaceId: request.staff!.workspaceId,
+    membershipId: request.staff!.membershipId,
+  });
+  const inWorkspace = <T>(request: FastifyRequest, work: Parameters<typeof withWorkspace<T>>[2]) =>
+    withWorkspace(pool, request.staff!.workspaceId, work);
+
+  // --- People ----------------------------------------------------------------
+
+  app.get("/v1/admin/people", adminOnly, (request) => inWorkspace(request, (tx) => peopleOverview(tx, actorOf(request))));
+
+  app.post("/v1/admin/invitations", adminOnly, async (request, reply) => {
+    const body = inviteBody.parse(request.body);
+    const created = await inWorkspace(request, (tx) => inviteTeammate(tx, actorOf(request), body));
+    return reply.code(201).send(created);
+  });
+
+  app.post("/v1/admin/invitations/:id/resend", adminOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    await inWorkspace(request, (tx) => resendInvitation(tx, actorOf(request), id));
+    return reply.code(204).send();
+  });
+
+  app.delete("/v1/admin/invitations/:id", adminOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    await inWorkspace(request, (tx) => revokeInvitation(tx, actorOf(request), id));
+    return reply.code(204).send();
+  });
+
+  app.patch("/v1/admin/members/:id", adminOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const body = memberBody.parse(request.body);
+    // Access is the same whichever desk the administrator is working in.
+    await withWorkspace(pool, request.staff!.workspaceId, (tx) => updateMember(tx, actorOf(request), id, body), { unscoped: true });
+    if (body.active !== undefined) await seatsChanged(request, request.staff!.workspaceId);
+    return reply.code(204).send();
+  });
+
+  // --- Queues ----------------------------------------------------------------
+
+  app.get("/v1/admin/queues", adminOnly, (request) => inWorkspace(request, (tx) => queuesOverview(tx)));
+
+  const queueInput = (body: z.infer<typeof updateQueueBody>) => ({
+    name: body.name,
+    description: body.description === "" ? null : body.description,
+    memberIds: body.member_ids,
+    categories: body.categories,
+    fallback: body.fallback,
+  });
+
+  app.post("/v1/admin/queues", adminOnly, async (request, reply) => {
+    const body = createQueueBody.parse(request.body);
+    const created = await inWorkspace(request, (tx) => createQueue(tx, actorOf(request), { ...queueInput(body), name: body.name }));
+    return reply.code(201).send(created);
+  });
+
+  app.patch("/v1/admin/queues/:id", adminOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const body = updateQueueBody.parse(request.body);
+    await inWorkspace(request, (tx) => updateQueue(tx, actorOf(request), id, queueInput(body)));
+    return reply.code(204).send();
+  });
+
+  app.delete("/v1/admin/queues/:id", adminOnly, async (request) => {
+    const { id } = idParams.parse(request.params);
+    return inWorkspace(request, (tx) => deleteQueue(tx, actorOf(request), id));
+  });
+
+  // --- Accepting an invitation -------------------------------------------------
+  // The token travels in the request body, never in a URL, so it is not logged.
+
+  const limited = { config: { rateLimit: { max: config.rateLimits.signIn, timeWindow: "1 minute" } } };
+
+  app.post("/v1/staff/invitations/lookup", limited, async (request) => lookupInvitation(pool, tokenBody.parse(request.body).token));
+
+  app.post("/v1/staff/invitations/accept", limited, async (request, reply) => {
+    const body = acceptBody.parse(request.body);
+    const session = await acceptInvitation(pool, { token: body.token, displayName: body.display_name, password: body.password });
+    await seatsChanged(request, session.workspaceId);
+    reply.setCookie(STAFF_COOKIE, session.token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: config.production,
+      path: "/",
+      expires: session.expiresAt,
+    });
+    return reply.code(204).send();
+  });
+}

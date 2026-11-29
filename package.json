@@ -1,0 +1,27 @@
+{
+  "name": "logaxp-support",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.29.3",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "db:migrate": "pnpm --filter @logaxp/db migrate",
+    "db:seed": "pnpm --filter @logaxp/api seed",
+    "db:reset": "docker compose down -v && pnpm db:up && pnpm db:migrate && pnpm db:seed",
+    "dev:api": "pnpm --filter @logaxp/api dev",
+    "dev:worker": "pnpm --filter @logaxp/worker dev",
+    "dev:web": "pnpm --filter @logaxp/web dev",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --silent --filter @logaxp/db migrate:test && pnpm --filter @logaxp/api test",
+    "build": "pnpm -r build",
+    "portal:link": "pnpm --silent --filter @logaxp/api portal-link",
+    "email:reply": "pnpm --silent --filter @logaxp/api email-reply",
+    "backup": "pnpm --silent --filter @logaxp/db backup",
+    "backup:verify": "pnpm --silent --filter @logaxp/db backup:verify",
+    "ai:check": "pnpm --silent --filter @logaxp/api ai-check"
+  }
+}

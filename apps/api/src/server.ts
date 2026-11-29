@@ -1,0 +1,102 @@
+import cookie from "@fastify/cookie";
+import rateLimit from "@fastify/rate-limit";
+import Fastify, { type FastifyInstance } from "fastify";
+import { ZodError } from "zod";
+import { createObjectStore, type ObjectStore, type Pool } from "@logaxp/db";
+import { createAiClient } from "./ai/client.ts";
+import type { AiClient } from "./ai/types.ts";
+import type { Config } from "./config.ts";
+import { DomainError } from "./lib/errors.ts";
+import { StreamHub } from "./lib/stream.ts";
+import { registerAdminApi } from "./routes/admin.ts";
+import { registerEmployeeDeskApi } from "./routes/employeeDesk.ts";
+import { registerBillingApi } from "./routes/billing.ts";
+import { registerBrandingApi } from "./routes/branding.ts";
+import { registerFieldsApi } from "./routes/fields.ts";
+import { registerTeamApi } from "./routes/team.ts";
+import { registerUsageApi } from "./routes/usage.ts";
+import { registerWebhookApi } from "./routes/webhooks.ts";
+import { registerAgentApi } from "./routes/agent.ts";
+import { registerFileRoutes } from "./routes/files.ts";
+import { registerInboundApi } from "./routes/inbound.ts";
+import { registerOpsApi } from "./routes/ops.ts";
+import { registerPortalApi } from "./routes/portal.ts";
+import { registerSignupApi } from "./routes/signup.ts";
+import { registerServerApi } from "./routes/serverApi.ts";
+
+export interface AppOptions {
+  logger?: boolean;
+  /** Supply a started hub to enable live push. Without one, streams only carry presence. */
+  hub?: StreamHub;
+  /** Where attachment bytes are kept. Defaults to the configured store. */
+  store?: ObjectStore;
+  /** The model client. Defaults to the providers configured in the environment. */
+  ai?: AiClient;
+  /** How the payment providers are called. Tests pass a stand-in. */
+  billingFetch?: typeof fetch;
+}
+
+export async function buildApp(pool: Pool, config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: options.logger ?? false,
+    bodyLimit: 256 * 1024,
+    // Open event streams must not hold up a shutdown.
+    forceCloseConnections: true,
+  });
+  const hub = options.hub ?? new StreamHub();
+  const store = options.store ?? createObjectStore();
+  const ai = options.ai ?? createAiClient(config.ai);
+  const billingFetch = options.billingFetch ?? fetch;
+
+  await app.register(cookie);
+  // In-memory counters: correct for one API process. Move to a shared store
+  // before running more than one.
+  await app.register(rateLimit, { max: config.rateLimits.global, timeWindow: "1 minute" });
+
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof DomainError) {
+      return reply
+        .code(error.status)
+        .send({ error: { code: error.code, message: error.message, details: error.details } });
+    }
+    if (error instanceof ZodError) {
+      return reply.code(400).send({
+        error: {
+          code: "invalid_request",
+          message: "The request is not valid.",
+          details: error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        },
+      });
+    }
+    const status = (error as { statusCode?: number }).statusCode;
+    if (typeof status === "number" && status >= 400 && status < 500) {
+      const code = status === 429 ? "rate_limited" : "bad_request";
+      return reply.code(status).send({ error: { code, message: (error as Error).message } });
+    }
+    request.log.error(error);
+    return reply.code(500).send({ error: { code: "internal_error", message: "Something went wrong." } });
+  });
+
+  app.get("/health", async () => {
+    await pool.query("SELECT 1");
+    return { ok: true };
+  });
+
+  registerServerApi(app, pool, config);
+  registerFileRoutes(app, pool, config, store);
+  registerAgentApi(app, pool, config, hub, store, ai);
+  registerAdminApi(app, pool, config, store);
+  registerOpsApi(app, pool, config);
+  registerPortalApi(app, pool, config);
+  registerInboundApi(app, pool, config);
+  registerSignupApi(app, pool, config);
+  registerTeamApi(app, pool, config, billingFetch);
+  registerBillingApi(app, pool, config, billingFetch);
+  registerWebhookApi(app, pool, config);
+  registerBrandingApi(app, pool, config, store);
+  registerFieldsApi(app, pool, config);
+  registerEmployeeDeskApi(app, pool, config);
+  registerUsageApi(app, pool, config, store);
+
+  return app;
+}

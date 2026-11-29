@@ -1,0 +1,25 @@
+{
+  "name": "@logaxp/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "migrate": "tsx src/migrate.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "migrate:test": "tsx src/migrate.ts --test",
+    "backup": "tsx src/backup.ts",
+    "backup:verify": "tsx src/restoreDrill.ts"
+  },
+  "dependencies": {
+    "graphile-worker": "^0.18.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

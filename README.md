@@ -1,0 +1,176 @@
+# LogaXP Support
+
+A multi-company customer support platform whose tickets arrive with verified context. The product and release plan are in [BUILD_SPEC.md](BUILD_SPEC.md).
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `packages/db` | SQL migrations, the workspace-scoped transaction helper, job enqueueing |
+| `apps/api` | HTTP API: server API for connected apps, agent desk API, seed script, isolation tests |
+| `apps/worker` | Background worker: delivers notifications from the queue |
+| `apps/web` | Agent desk and customer help center (React, Tailwind). The hostname decides which one loads |
+| `landing` | Marketing site. A separate npm project, not part of the pnpm workspace |
+
+## Run it locally
+
+Needs Node 22+, pnpm and Docker.
+
+```sh
+cp .env.example .env
+pnpm install
+pnpm db:up        # PostgreSQL 16 on 127.0.0.1:54360
+pnpm db:migrate
+pnpm db:seed      # two workspaces: omoshow and demo-co
+```
+
+Then, in three terminals:
+
+```sh
+pnpm dev:api      # http://127.0.0.1:4300
+pnpm dev:worker   # prints notification emails to its log
+pnpm dev:web      # http://localhost:4301
+```
+
+Sign in at http://localhost:4301 with email `agent@omoshow.test` and the `SEED_STAFF_PASSWORD` value from `.env`. Nobody types a workspace name: someone in one workspace goes straight in, and someone in several picks from a list after their password checks out. "Email me a sign-in link" signs in without a password; with `pnpm dev:worker` running, the link is printed to the worker's log. Sign in as `admin@omoshow.test` to see Settings and the erase control.
+
+Sign-in and registration use the home page's look (white, lime, Geist) through the `.auth-theme` class in `apps/web/src/index.css`, and its name and mark through `apps/web/src/lib/brand.tsx`. The agent desk and help center keep their own palette.
+
+Create a ticket the way a connected app's backend would:
+
+```sh
+curl -X POST http://127.0.0.1:4300/v1/tickets \
+  -H "Authorization: Bearer $SEED_OMOSHOW_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer": { "external_user_id": "omo-user-2001", "email": "kofi@example.com", "name": "Kofi" },
+    "subject": "Cannot download my ticket",
+    "body": "The download button does nothing.",
+    "context": { "booking_reference": "OMS-50001", "event_name": "Harbour Jazz Night", "payment_status": "captured", "app_version": "3.4.1" }
+  }'
+```
+
+## Register a new company
+
+Go to http://localhost:4301/signup and answer the six questions. With `pnpm dev:worker` running, the verification email is printed to the worker's log; open its link to choose the workspace address and password. You land in the new workspace, signed in as its administrator.
+
+Set `TERMS_URL` and `PRIVACY_URL` in `.env` once those documents exist, and the form will ask for agreement and record it. While they are empty, no agreement is claimed.
+
+## Try the customer side
+
+Each workspace's help center lives on its own hostname: `http://omoshow.help.localhost:4301`.
+
+```sh
+pnpm portal:link
+```
+
+This plays the part of Omoshow's backend. It signs a five-minute identity token for a customer, with a verified booking attached, and prints the link Omoshow's "Get help with this booking" button would open. Open it, send a request, then answer it from the agent desk. With `pnpm dev:worker` running, the notification email is printed to the worker's log and contains a one-time link that signs the customer back in to that request.
+
+A customer without a link can go to the help center, enter their email, and get a sign-in link the same way.
+
+To reply by email the way a customer would, play the part of the email provider:
+
+```sh
+pnpm email:reply -- --ref OMO-AB123 --text "Thanks, that worked."
+```
+
+Attachments need `pnpm dev:worker` running, because a file cannot be opened until the worker has scanned it.
+
+## Try the employee desk
+
+Release 3b (BUILD_SPEC.md section 17). One workspace, two desks: Customer Support and Employee Support, each with its own portal, queues and requests.
+
+1. Sign in as an administrator, open Settings, Services, and turn the employee desk on. It starts with three services: one that needs approval, one problem report and one confidential.
+2. Under Employees, add a manager and then someone who reports to them. Under People, give the employee desk to the staff who will work it, and name them on services.
+3. The employee portal is at `http://<workspace>.team.localhost:4301`. Employees sign in with a link sent to their work email. With no worker running, print one: `pnpm --filter @logaxp/db exec tsx src/devPortalLink.ts omoshow tunde@omoshow.test`.
+4. Ask for a laptop as the employee, approve it as the manager, then switch to Employees in the desk's sidebar and tick off the steps.
+
+Who sees what is decided by the database, not by each query (`packages/db/migrations/0016_two_desks.sql`): every request carries its desk and, for staff, the person asking, and row-level security hides the rest. A customer-desk agent cannot reach an employee request by inbox, search, link, attachment, notification or AI. An employee request is seen by the staff named on its service and by administrators who have the employee desk; a confidential one only by the named staff, administrators included. The approver sees who is asking, for what, and the form's answers: not the conversation. Webhooks and the server API are customer desk only, and a workspace export leaves confidential cases out. `apps/api/test/two-desks.test.ts` is the release gate.
+
+Not built yet for the employee desk: importing employees from a directory or CSV, single sign-on, per-desk knowledge and reports, reminders for approvals nobody answers, and delegating approval while a manager is away.
+
+## Checks
+
+```sh
+pnpm typecheck
+pnpm test         # needs `pnpm db:up`; uses its own test database
+pnpm db:reset     # wipe the dev database, migrate and seed again
+pnpm ai:check     # one real call to each AI provider that has a key in .env
+pnpm backup       # dump the dev database into .backups/
+pnpm backup:verify  # restore drill: restore the latest backup into a scratch database and compare it
+```
+
+`pnpm test` uses its own database, `logaxp_support_test`, which it creates and migrates. It never touches development data, so it is safe to run while the dev servers and worker are running.
+
+## Rules the code depends on
+
+- **All tenant data access goes through `withWorkspace`.** It sets the workspace for one transaction, and row-level security does the filtering. The workspace ID comes from the session or API key, never from request input.
+- **Two database roles.** `logaxp_owner` runs migrations and the queue. `logaxp_app` serves requests, owns nothing and cannot bypass row-level security.
+- **Every new endpoint adds a cross-workspace test** to `apps/api/test/isolation.test.ts`.
+- **A reply and its notification are one transaction.** `postStaffMessage` writes the message, the pending notification and the delivery job together.
+- **Context is verified or it is not context.** Only an authenticated server call or a signed identity token may populate `verifiedContext`.
+- **Files inherit their message's audience.** `authorizeCustomerDownload` in `services/attachments.ts` is the only path by which a customer reaches a file, and it requires a public message on their own request.
+- **Erasure and redaction purge.** They set the text to NULL; nothing is kept behind a flag. `eraseContact` in `services/admin.ts` is the list of everywhere a customer's data lives, so a new table holding customer data must be added to it.
+- **A workspace comes from a request in one way only.** `create_workspace_for_signup` in the database works only for a registration whose email has been verified, and consumes it. The application role cannot create workspaces or staff accounts any other way.
+- **The portal's workspace comes from the hostname.** Customer queries go through `services/portal.ts`, which only ever returns the customer's own requests and public messages.
+
+## Built so far
+
+**Release 1.** Done: schema with row-level security, server API ticket creation with idempotency and declared context fields, staff sign-in, agent inbox with claim, reply, internal note and resolve, event cursor, notification outbox and worker, isolation suite. The customer help center: sign-in by signed identity token or emailed one-time link, verified context carried from the token to the request, My requests, replies, and reopening a resolved request by replying.
+
+Workspace administration (administrators only, under Settings in the agent desk): create and revoke API keys and signing secrets, each given a name in a dialog before it is created and shown once; declare and remove verified context fields; see each environment's last successful event and the reason for its latest failure. An administrator can erase a customer, which purges their name, email, sign-ins and the text of their requests, and closes those requests. Any agent can redact a single message. The worker closes resolved requests every ten minutes once their reopen window has passed.
+
+The help center refreshes an open request every ten seconds instead of using live push.
+
+**Release 3, in progress.** Done: a six-step registration form, email verification by one-time link, a workspace address with live availability check, and a workspace created with a default application, sandbox and production environments, signing secrets and a fallback team. A first-run welcome offers a sample request.
+
+People (Settings, administrators only): invite a teammate by email as an agent or administrator, send the invitation again, withdraw it, change a teammate's role, remove them (they are signed out at once) and restore them. The invited person opens `/invite`, chooses a name and, if they have no account yet, a password. Invitation emails are sent by the worker, so `pnpm dev:worker` must be running; with no email provider it prints the link.
+
+Queues (Settings, administrators only): create, rename and remove team queues, choose who works each one, list the topics that route to it, and choose the one queue that catches everything else. A topic is stored as the key a connected application sends as a request's `category`; removing a queue moves its requests to the catch-all queue.
+
+Outbound webhooks (Settings, administrators only): register up to ten https addresses, choose which of six ticket events each hears about, send a test delivery, and see the last ten deliveries with a way to send one again. Each delivery is signed (`LogaSupport-Signature: t=<time>,v1=<HMAC-SHA256>`), sent by the worker, and retried eight times. An address must be public https: private, loopback and link-local targets are refused when it is registered and again at every delivery, and the connection is pinned to the address that was checked. A delivery holds no customer text; its body is built from the ticket when it is sent, so erased or redacted text is never sent. To try it against a server on your own machine, start the API and the worker with `WEBHOOKS_ALLOW_PRIVATE_TARGETS=true`.
+
+Web widget: `apps/web/public/widget.js`, loaded from a workspace's help center address, puts the help center in a panel on any page. Inside another site's page a cookie does not work, so the embedded help center keeps a session token and sends it in a header; that session lasts twelve hours and what the customer writes is recorded with the channel `widget`. Try it at `http://localhost:4301/widget-demo.html?workspace=omoshow`.
+
+Integration guide: a public page at `/docs` covering credentials, the server API, verified context, identity tokens, the help center link, the widget, mobile web views, topics and queues, webhooks with signature checking, and errors. It describes what the API does today; change it in the same commit as the route it describes.
+
+Branding (Settings, administrators only): an accent colour, an opening line and a logo for the workspace's help center and widget. Text on the colour is set dark or white automatically (`apps/web/src/lib/brandColor.ts`). A logo is a PNG, JPEG or WebP of up to 512 KB, judged by its bytes; SVG is refused because it can carry script. The desk itself keeps the product's own look.
+
+Custom fields (Settings, administrators only): text, choice, number, yes/no and date fields that appear on every request in the desk. Agents fill them in; the server API can set them with `fields`; webhooks carry them. A field's API name and kind are fixed once created, and archiving hides a field without losing recorded values. They are not verified context, and erasing a customer clears them.
+
+Toasts: `apps/web/src/lib/toast.tsx`. Call `toast.success`, `toast.error`, `toast.info` or `toast.promise` from anywhere; one `<Toaster />` is mounted in `main.tsx`. The app's accent colour is set in `apps/web/src/index.css` and matches `landing/src/index.css`; change both together.
+
+Usage (Settings, administrators only): seats in use, requests this month against last, six months of requests, messages by kind and by where customers wrote from, notification emails, AI calls and tokens, webhook deliveries and file storage. Every figure is a count of the workspace's own rows for the calendar month in UTC; nothing is estimated and nothing is stored separately.
+
+Export (Settings → Your data, administrators only): the worker builds one zip of everything the workspace holds, as JSON files plus the attached files (up to 200 MB of them; beyond that they are listed but not copied in). It is kept for seven days, each download is recorded, and API keys, signing secrets, webhook secrets and passwords are never in it. The archive is built in memory, which is fine for a workspace of ordinary size and needs to become a stream before very large ones. It needs `pnpm dev:worker` running.
+
+Billing (Settings, administrators only): every workspace starts on a free trial. To pay, an administrator says where the company is based; Nigeria is charged through Paystack in naira, everywhere else through Stripe in dollars (`providerForCountry` in `packages/db/src/billing.ts`). The plan is per seat, per month, and the seats follow the size of the team. Card details are typed on the provider's own page and never reach this system. Stripe runs its own subscription; Paystack has no per-seat subscriptions, so the worker charges the saved card each month (`apps/worker/src/renewPaystack.ts`), tries a declined card once a day and ends the plan after three declines. A payment is believed only after the provider confirms it, both when the administrator returns and by signed webhook (`/v1/billing/webhooks/stripe`, `/v1/billing/webhooks/paystack`). Set the providers' test keys and the seat prices in `.env` (see `.env.example`); the prices there are placeholders.
+
+What a workspace without a plan can do is decided in one place, `apps/api/src/lib/plan.ts`. On trial, paid up, or with a payment being retried, everything works: a declined card is not a reason to stop a team answering its customers. Once a trial is over with no plan, or a plan has ended, the desk is paused: the team can still sign in and read everything, an administrator can still choose a plan, export the data and change the team, and customers' requests are still accepted and kept. What stops is the team's own work (replying, notes, assigning, resolving, AI, settings), refused with 402 `plan_required`. Nothing is ever deleted for non-payment. To see it locally: `pnpm --filter @logaxp/db exec tsx src/shiftTrial.ts omoshow -15`, and `15` to put it back. No real payment has been made through this code: it is tested against stand-ins for both providers.
+
+Not built: company sending domains, a list of sites allowed to embed the widget, invoices and tax handling of our own, and any bot protection on the registration form.
+
+**Release 2.** Done: team queues with routing by category and a fallback queue, assignment to a teammate or team, inbox counts, search across subjects, references, customers and messages, saved replies, live push over server-sent events, and presence (who else is viewing or replying).
+
+Attachments: images, PDFs and plain text up to 10 MB, on agent replies, notes and customer messages. The type is detected from the file's bytes, a file takes its message's audience, nothing opens until it is scanned, and downloads go through five-minute signed links to a separate hostname. Reply by email: each notification carries the ticket's own reply address; an inbound reply is accepted only from the ticket's customer, deduplicated by Message-ID, stripped of quoted text, and stored in original form. Bounces and complaints mark the address and show the agent that the email failed.
+
+Three stand-ins must be replaced before real customers use these:
+
+- **Storage** is `LocalDiskStore` (files under `.data/attachments`). Implement `ObjectStore` in `packages/db/src/objectStore.ts` for the real store.
+- **Scanning** is `standInScanner` in `apps/worker/src/scanAttachment.ts`. It flags only a test marker and is not a malware scanner.
+- **Email** is sent over SMTP when `EMAIL_PROVIDER` is not `console` and `SMTP_HOST` is set (see `.env.example`); otherwise the worker prints each message and warns. There is no provider-specific API adapter yet. Inbound mail and bounce reports arrive at `/v1/inbound/email` and `/v1/inbound/email-events` in a provider-neutral shape; a real provider needs a small adapter that posts that shape, plus DNS for the inbound domain.
+
+AI assistance: an agent can ask for a summary of a ticket or a draft reply. Providers are tried in the order Anthropic, OpenAI, DeepSeek, using whichever have a key in `.env`; with no key the buttons are hidden. Drafts never see team-only notes, summaries do, and nothing is sent to a customer without an agent pressing Send. An administrator turns it on or off per workspace under Settings, where use is metered. The API process needs outbound internet access for this.
+
+Notification preferences: each agent chooses which emails they get (bell icon in the sidebar), and each customer can turn off reply emails in the help center.
+
+Operations console at `/ops`, for whoever runs the platform: workspaces, background jobs with retry, and notification emails. Sign in with `OPERATOR_ACCESS_KEY` from `.env`; every action is written to an audit table.
+
+Backups: `pnpm backup` and the restore drill `pnpm backup:verify` (see Checks).
+
+The look of the desk, settings, operations console and help center follows the home page in `landing/`: Geist and Geist Mono, the same colour tokens in `apps/web/src/index.css`, and shared pieces in `apps/web/src/lib/ui.tsx`. The desk sidebar collapses to icons.
+
+Not built yet: a sweep for uploaded files that were never attached to a message, and the Employee Support desk (section 17 of `BUILD_SPEC.md`).
+
+Presence and rate-limit counters are held in the API process's memory, which is correct for one API process only.

@@ -1,0 +1,43 @@
+import { hashToken, randomToken, type Pool, type SendStaffSignInLinkPayload } from "@logaxp/db";
+import { BRAND_NAME } from "./brand.ts";
+import type { EmailTransport } from "./email.ts";
+
+const SIGN_IN_LINK_MINUTES = 15;
+
+/**
+ * Emails a staff member a one-time link that signs them in. Nothing is sent,
+ * and nothing is revealed, if the address has no account. The token is made
+ * here so it never sits in the job queue.
+ */
+export async function sendStaffSignInLink(
+  pool: Pool,
+  transport: EmailTransport,
+  webOrigin: string,
+  payload: SendStaffSignInLinkPayload,
+): Promise<void> {
+  const account = await pool.query<{ staff_user_id: string }>("SELECT staff_user_id FROM staff_account_by_email($1)", [
+    payload.email,
+  ]);
+  const staffUserId = account.rows[0]?.staff_user_id;
+  if (!staffUserId) return;
+
+  const token = randomToken();
+  await pool.query(
+    `INSERT INTO staff_login_tokens (staff_user_id, token_hash, expires_at)
+     VALUES ($1, $2, now() + make_interval(mins => $3))`,
+    [staffUserId, hashToken(token), SIGN_IN_LINK_MINUTES],
+  );
+
+  await transport.send({
+    to: payload.email,
+    fromName: BRAND_NAME,
+    subject: `Your ${BRAND_NAME} sign-in link`,
+    text: [
+      "Use this link to sign in:",
+      // The token rides in the fragment, which browsers never send to a server or log.
+      `${webOrigin}/sign-in#token=${token}`,
+      "",
+      `It works once and expires in ${SIGN_IN_LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.`,
+    ].join("\n"),
+  });
+}

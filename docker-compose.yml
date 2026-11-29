@@ -1,0 +1,22 @@
+# Local development database. Port 54360 avoids clashing with a PostgreSQL
+# already installed on the machine.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: logaxp_owner
+      POSTGRES_PASSWORD: dev_owner_password
+      POSTGRES_DB: logaxp_support
+    ports:
+      - "127.0.0.1:54360:5432"
+    volumes:
+      - logaxp_pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U logaxp_owner -d logaxp_support"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  logaxp_pgdata:
