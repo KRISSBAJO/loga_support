@@ -89,6 +89,7 @@ export async function deliverNotification(
     try {
       await transport.send({
         to: notification.email,
+        workspaceId: payload.workspaceId,
         fromName: `${notification.workspace_name} Support`,
         subject: `Re: ${notification.subject} [${notification.reference}]`,
         replyTo: replyAddress(notification.workspace_slug, notification.reply_token, inboundEmailDomain),

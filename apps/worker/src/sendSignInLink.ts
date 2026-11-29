@@ -27,6 +27,7 @@ export async function sendSignInLink(
     const token = await mintPortalLoginToken(tx, payload.workspaceId, payload.contactId, SIGN_IN_LINK_MINUTES);
     return {
       to: contact.email,
+      workspaceId: payload.workspaceId,
       fromName: payload.desk === "employee" ? contact.workspace_name : `${contact.workspace_name} Support`,
       subject:
         payload.desk === "employee"

@@ -1,4 +1,5 @@
-import { applyRetention, recordSlaBreaches, runTimedAutomations } from "@logaxp/db";
+import { applyRetention, recheckSendingDomains, recordSlaBreaches, runTimedAutomations } from "@logaxp/db";
+import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
 import { run } from "graphile-worker";
@@ -42,7 +43,8 @@ import { sendStaffSignInLink } from "./sendStaffSignInLink.ts";
 
 loadRootEnv();
 const appPool = createPool(requireEnv("DATABASE_APP_URL"));
-const transport = createTransport(process.env);
+// Email for a workspace's customers and employees goes from the workspace's own address when it has proven one.
+const transport = sendAsCompany(createTransport(process.env), appPool, requireEnv("SECRETS_KEY"));
 const portal: PortalAddress = {
   scheme: process.env.PORTAL_SCHEME ?? "https",
   baseDomain: process.env.PORTAL_BASE_DOMAIN ?? "help.localhost:4301",
@@ -95,7 +97,7 @@ const runner = await run({
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -137,6 +139,10 @@ const runner = await run({
         throw new Error("Malformed notify_staff payload");
       }
       await notifyStaff(appPool, transport, webOrigin, job as NotifyStaffPayload);
+    },
+    [JOBS.recheckSendingDomains]: async (_payload, helpers) => {
+      const lapsed = await recheckSendingDomains(appPool);
+      if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
     },
     [JOBS.applyRetention]: async (_payload, helpers) => {
       const removed = await applyRetention(appPool, store);

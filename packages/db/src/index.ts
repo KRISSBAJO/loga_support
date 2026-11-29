@@ -105,6 +105,7 @@ export const JOBS = {
   recordSlaBreaches: "record_sla_breaches",
   runTimedAutomations: "run_timed_automations",
   applyRetention: "apply_retention",
+  recheckSendingDomains: "recheck_sending_domains",
 } as const;
 
 /**
@@ -313,6 +314,7 @@ export * from "./objectStore.ts";
 export * from "./webhooks.ts";
 export * from "./automation.ts";
 export * from "./retention.ts";
+export * from "./sendingDomains.ts";
 export * from "./billing.ts";
 
 /** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */

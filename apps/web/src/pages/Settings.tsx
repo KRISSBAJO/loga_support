@@ -1,4 +1,4 @@
-import { ArrowLeft, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
+import { ArrowLeft, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
@@ -15,6 +15,7 @@ import { QueuesSettings } from "./settings/Queues.tsx";
 import { AuditLogSettings } from "./settings/AuditLog.tsx";
 import { AutomationSettings } from "./settings/Automation.tsx";
 import { CustomDomainSettings } from "./settings/CustomDomain.tsx";
+import { EmailSendingSettings } from "./settings/EmailSending.tsx";
 import { RetentionSettings } from "./settings/Retention.tsx";
 import { RolesSettings } from "./settings/Roles.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
@@ -62,6 +63,7 @@ const ALL_SECTIONS = [
   { id: "fields", group: "Desk", needs: "settings.manage", label: "Fields", icon: SlidersHorizontal },
   { id: "branding", group: "Desk", needs: "settings.manage", label: "Branding", icon: Palette },
   { id: "domain", group: "Desk", needs: "settings.manage", label: "Custom domain", icon: Globe },
+  { id: "sending", group: "Desk", needs: "settings.manage", label: "Email sending", icon: Mail },
   { id: "ai", group: "Desk", needs: "settings.manage", label: "AI assistance", icon: Sparkles },
   { id: "applications", group: "Integrations", needs: "developer.manage", label: "Applications", icon: Plug },
   { id: "webhooks", group: "Integrations", needs: "developer.manage", label: "Webhooks", icon: Webhook },
@@ -205,6 +207,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <QueuesSettings me={me} onError={fail} />
           ) : section === "domain" ? (
             <CustomDomainSettings onError={fail} onChanged={onBillingChanged ?? (() => undefined)} />
+          ) : section === "sending" ? (
+            <EmailSendingSettings workspaceName={me.workspace.name} onError={fail} />
           ) : section === "retention" ? (
             <RetentionSettings onError={fail} />
           ) : section === "audit" ? (

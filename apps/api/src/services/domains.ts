@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { Resolver } from "node:dns/promises";
-import type { Tx } from "@logaxp/db";
+import { lookupTxt, type Tx, type TxtLookup } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { DomainError } from "../lib/errors.ts";
 
@@ -11,13 +10,10 @@ import { DomainError } from "../lib/errors.ts";
 // someone who controls the domain's DNS can do. Sending the name's traffic to
 // this application, and its certificate, are done at the host.
 
-/** Looks up a name's TXT records. Tests pass a stand-in for the network. */
-export type TxtLookup = (name: string) => Promise<string[][]>;
-// Bounded, so a name whose DNS does not answer cannot hold a request open.
-const resolver = new Resolver({ timeout: 2_500, tries: 2 });
-export const lookupTxt: TxtLookup = (name) => resolver.resolveTxt(name);
+export type { TxtLookup };
+export { lookupTxt };
 
-const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+export const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const RECORD_LABEL = "_logasupport";
 const RECORD_PREFIX = "logasupport-verify=";
 
@@ -31,7 +27,7 @@ const hostOf = (address: string) => {
 };
 
 /** The names this application itself lives on. Nobody may claim one, or a name beneath one. */
-function ownNames(config: Config): string[] {
+export function ownNames(config: Config): string[] {
   return [
     withoutPort(config.portalBaseDomain),
     withoutPort(config.employeePortalBaseDomain),

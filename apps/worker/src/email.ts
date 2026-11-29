@@ -1,4 +1,5 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
+import type { SendingIdentity } from "@logaxp/db";
 
 // Email goes out through this interface, so the provider can change without
 // touching delivery logic.
@@ -12,6 +13,10 @@ export interface OutboundEmail {
   replyTo?: string;
   /** Our Message-ID, so a bounce report can be matched to its notification. */
   messageId?: string;
+  /** The workspace this is sent for, when it should come from that workspace's own address if it has one. */
+  workspaceId?: string;
+  /** The workspace's own address and signing key. Filled in on the way out (sendAsCompany.ts). */
+  sender?: SendingIdentity;
 }
 
 export interface EmailTransport {
@@ -28,7 +33,7 @@ export const consoleTransport: EmailTransport = {
       [
         "──────── email (console transport, not sent) ────────",
         `To:      ${email.to}`,
-        `From:    ${email.fromName}`,
+        `From:    ${email.fromName}${email.sender ? ` <${email.sender.address}> (signed: ${email.sender.selector}._domainkey.${email.sender.domain})` : ""}`,
         ...(email.replyTo ? [`Reply-To: ${email.replyTo}`] : []),
         ...(email.messageId ? [`Message-ID: ${email.messageId}`] : []),
         `Subject: ${email.subject}`,
@@ -54,17 +59,35 @@ function smtpTransport(env: NodeJS.ProcessEnv): EmailTransport {
     requireTLS: env.SMTP_SECURE !== "true",
     ...(env.SMTP_USER ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASSWORD ?? "" } } : {}),
   });
+  return mailerTransport(mailer, from, `SMTP ${env.SMTP_HOST}:${port} as ${from}`);
+}
+
+/** A mailer that writes each message out in full without sending it anywhere, so a test can read what would go. */
+export const composingMailer = (): Transporter => nodemailer.createTransport({ streamTransport: true, buffer: true });
+
+/** Sends through a mailer. `sent` is handed each message as it went, when the mailer keeps it. */
+export function mailerTransport(mailer: Transporter, from: string, description: string, sent?: (raw: string) => void): EmailTransport {
   return {
-    description: `SMTP ${env.SMTP_HOST}:${port} as ${from}`,
+    description,
     async send(email) {
-      await mailer.sendMail({
-        from: { name: email.fromName, address: from },
+      const info: { message?: unknown } = await mailer.sendMail({
+        // From the company's own address when it has proven one, signed with its key so the
+        // receiving server can tell it is theirs. The envelope stays ours, so a bounce still
+        // comes back here and is matched to its notification.
+        from: { name: email.fromName, address: email.sender?.address ?? from },
+        ...(email.sender
+          ? {
+              envelope: { from, to: email.to },
+              dkim: { domainName: email.sender.domain, keySelector: email.sender.selector, privateKey: email.sender.privateKey },
+            }
+          : {}),
         to: email.to,
         subject: email.subject,
         text: email.text,
         ...(email.replyTo ? { replyTo: email.replyTo } : {}),
         ...(email.messageId ? { messageId: email.messageId } : {}),
       });
+      if (sent && Buffer.isBuffer(info.message)) sent(info.message.toString("utf8"));
     },
   };
 }

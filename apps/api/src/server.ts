@@ -19,6 +19,7 @@ import { registerAutomationApi } from "./routes/automation.ts";
 import { registerAuditApi } from "./routes/audit.ts";
 import { registerDomainApi } from "./routes/domains.ts";
 import { registerRetentionApi } from "./routes/retention.ts";
+import { registerSendingDomainApi } from "./routes/sendingDomain.ts";
 import { registerRolesApi } from "./routes/roles.ts";
 import { registerSsoApi } from "./routes/sso.ts";
 import { lookupTxt, type TxtLookup } from "./services/domains.ts";
@@ -48,7 +49,7 @@ export interface AppOptions {
   billingFetch?: typeof fetch;
   /** Stands in for the network when a workspace's identity provider is called. */
   ssoFetch?: typeof fetch;
-  /** Stands in for DNS when a custom domain is checked. */
+  /** Stands in for DNS when a custom domain or a sending address is checked. */
   txtLookup?: TxtLookup;
 }
 
@@ -122,6 +123,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerRetentionApi(app, pool, config);
   registerRolesApi(app, pool, config);
   registerDomainApi(app, pool, config, options.txtLookup ?? lookupTxt);
+  registerSendingDomainApi(app, pool, config, options.txtLookup ?? lookupTxt);
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
   registerUsageApi(app, pool, config, store);

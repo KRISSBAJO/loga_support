@@ -47,6 +47,7 @@ export async function notifyApprover(
     const who = approval.requester ?? "Someone on your team";
     return {
       to: approval.email,
+      workspaceId: payload.workspaceId,
       fromName: approval.workspace_name,
       subject: `Waiting for your decision: ${approval.service}`,
       text: [

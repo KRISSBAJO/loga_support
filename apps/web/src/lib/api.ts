@@ -355,6 +355,19 @@ export interface DomainOverview {
   } | null;
 }
 
+/** The address the workspace's customers and employees get email from. */
+export interface SendingOverview {
+  sender: {
+    address: string;
+    domain: string;
+    /** Null until the domain's DNS has been seen to hold the key below, or after it has gone. */
+    verified_at: string | null;
+    last_checked_at: string | null;
+    last_check_error: string | null;
+    record: { type: string; name: string; value: string };
+  } | null;
+}
+
 /** How long the workspace keeps the content of closed requests. */
 export interface RetentionSettings {
   /** Null: everything is kept. */
@@ -897,6 +910,10 @@ export const api = {
   saveDomain: (hostname: string) => request<DomainOverview>("/v1/admin/domain", { method: "PUT", body: { hostname } }),
   verifyDomain: () => request<DomainOverview>("/v1/admin/domain/verify", { method: "POST" }),
   removeDomain: () => request<void>("/v1/admin/domain", { method: "DELETE" }),
+  sendingDomain: () => request<SendingOverview>("/v1/admin/sending-domain"),
+  saveSendingDomain: (address: string) => request<SendingOverview>("/v1/admin/sending-domain", { method: "PUT", body: { address } }),
+  verifySendingDomain: () => request<SendingOverview>("/v1/admin/sending-domain/verify", { method: "POST" }),
+  removeSendingDomain: () => request<void>("/v1/admin/sending-domain", { method: "DELETE" }),
   retention: () => request<RetentionSettings>("/v1/admin/retention"),
   retentionPreview: (months: number) => request<{ requests: number; oldest: string | null }>(`/v1/admin/retention/preview?months=${months}`),
   saveRetention: (months: number | null) => request<RetentionSettings>("/v1/admin/retention", { method: "PUT", body: { months } }),

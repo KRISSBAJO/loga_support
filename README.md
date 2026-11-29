@@ -113,7 +113,7 @@ Release 4, part one. A workspace says when it works (Settings, Service targets: 
 
 The arithmetic is two database functions, `add_business_minutes` and `business_minutes_between` (`packages/db/migrations/0017_business_hours_sla.sql`), used by every path that sets a due time. `apps/api/test/sla.test.ts` covers weekends, holidays, a lunch break, a clock change, pausing and resuming, and breach recording.
 
-Not built yet in Release 4: different targets by priority or queue, warnings before a target is missed, automation rules, the knowledge base, incidents, customer organizations, reporting and article-grounded AI.
+Not built: different targets by priority or queue, and warnings before a target is missed.
 
 ## Reports
 
@@ -241,6 +241,18 @@ Release 5, part seven. Under Settings, **Custom domain**, a workspace can serve 
 
 Tested in `apps/api/test/domains.test.ts` with a stand-in for DNS. The check has been run against real DNS only for a name with no record. Not built: a regular re-check that a proven name still points here, a custom domain for the employee portal, and custom addresses for email.
 
+## Company sending domains
+
+The last piece of Release 3. Under Settings, **Email sending**, a workspace can have the email its customers and employees receive come from an address at its own domain, such as `support@acme.com`, instead of the address every workspace shares. Open to anyone whose role may manage settings.
+
+- **A key for each workspace.** Saving an address makes a 2048-bit signing key (DKIM) for that workspace. The private half is stored encrypted with `SECRETS_KEY` and never leaves the server; the page shows the public half as one TXT record to publish at `<selector>._domainkey.<domain>`.
+- **Used only once proven.** "Check now" reads that record over DNS. Until this workspace's own key is found there, email goes out as before. Two workspaces of one company can share a domain: each has its own key and record, so neither can sign as the other.
+- **What changes when it is.** Replies to requests, sign-in links and approval requests go out with the company's address in From, signed by the worker with its key, which is what lets a receiving server accept the mail as the domain's own (DMARC passes on the signature). The envelope sender stays `MAIL_FROM`, so bounces still come back here, and Reply-To is still the request's own reply address, so replying by email works as before. The address needs no mailbox. Emails to the team (invitations, staff sign-in links, registration) keep the shared address.
+- **Looked at again every day.** The worker re-reads each proven record at 04:43. If the key has gone, the address stops being used, the page says why, the audit log records it, and mail drops back to the shared address rather than go out with a signature that fails. DNS not answering changes nothing.
+- Changing only the name before the `@` keeps the proof; a different domain starts again with a new key. If the address cannot be read when an email is due, the email still goes, from the shared address.
+
+Tested in `apps/api/test/sending-domain.test.ts` with a stand-in for DNS: the message as it would go on the wire carries the company's From and a `DKIM-Signature` naming its domain and selector, and the signing key matches the published one. Not yet proven: delivery through a real email provider and a real receiving server's verdict on the signature, and a real DNS record being found. Some providers refuse a From address at a domain they have not themselves verified, which would need that provider's own domain setup as well. Not built: rotating a key without a gap, and receiving mail at the company's address.
+
 ## Backups and recovery
 
 Release 5, part five. Two commands, and a target.
@@ -353,7 +365,7 @@ Billing (Settings, administrators only): every workspace starts on a free trial.
 
 What a workspace without a plan can do is decided in one place, `apps/api/src/lib/plan.ts`. On trial, paid up, or with a payment being retried, everything works: a declined card is not a reason to stop a team answering its customers. Once a trial is over with no plan, or a plan has ended, the desk is paused: the team can still sign in and read everything, an administrator can still choose a plan, export the data and change the team, and customers' requests are still accepted and kept. What stops is the team's own work (replying, notes, assigning, resolving, AI, settings), refused with 402 `plan_required`. Nothing is ever deleted for non-payment. To see it locally: `pnpm --filter @logaxp/db exec tsx src/shiftTrial.ts omoshow -15`, and `15` to put it back. No real payment has been made through this code: it is tested against stand-ins for both providers.
 
-Not built: company sending domains, a list of sites allowed to embed the widget, invoices and tax handling of our own, and any bot protection on the registration form.
+Not built: a list of sites allowed to embed the widget, invoices and tax handling of our own, and any bot protection on the registration form.
 
 **Release 2.** Done: team queues with routing by category and a fallback queue, assignment to a teammate or team, inbox counts, search across subjects, references, customers and messages, saved replies, live push over server-sent events, and presence (who else is viewing or replying).
 
@@ -375,6 +387,6 @@ Backups: `pnpm backup` and the restore drill `pnpm backup:verify` (see Checks).
 
 The look of the desk, settings, operations console and help center follows the home page in `landing/`: Geist and Geist Mono, the same colour tokens in `apps/web/src/index.css`, and shared pieces in `apps/web/src/lib/ui.tsx`. The desk sidebar collapses to icons.
 
-Not built yet: a sweep for uploaded files that were never attached to a message, and the Employee Support desk (section 17 of `BUILD_SPEC.md`).
+Not built yet: a sweep for uploaded files that were never attached to a message.
 
 Presence and rate-limit counters are held in the API process's memory, which is correct for one API process only.
