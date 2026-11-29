@@ -115,6 +115,17 @@ The arithmetic is two database functions, `add_business_minutes` and `business_m
 
 Not built yet in Release 4: different targets by priority or queue, warnings before a target is missed, automation rules, the knowledge base, incidents, customer organizations, reporting and article-grounded AI.
 
+## Reports
+
+Release 4, part two. Everyone on a desk has **Reports** in the sidebar, for the last 7, 30 or 90 days, in whole days in the workspace's time zone. A report covers the desk its reader is working in and only the requests they could open.
+
+- Counts (received, resolved, reopened, missed targets) are counted from `ticket_events`, the append-only history. Each one opens to the list of requests behind it.
+- Times (first reply, resolution) are medians in working time, by the same functions that set the due times. A first reply is on time unless the history holds a missed first-reply target for that request.
+- Breakdowns: by application (or service, on the employee desk), topic, queue, resolution reason and person.
+- **Requests per 1,000 transactions.** A connected application can say how busy it was with `PUT /v1/transactions` and a body of `{ "day": "2026-11-29", "count": 18240 }`, using its API key. Sending a day again replaces it. Only days it reported are counted, on both sides, and sandbox and production are kept apart.
+
+API: `GET /v1/agent/reports?days=30` (or `from` and `to` dates, at most a year) and `GET /v1/agent/reports/requests?metric=received`. Missed targets are recorded from the day service targets shipped; earlier requests have none in their history.
+
 ## Checks
 
 ```sh

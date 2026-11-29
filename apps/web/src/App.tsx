@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, type BillingReturn, type Me } from "./lib/api.ts";
 import { Inbox } from "./pages/Inbox.tsx";
+import { Reports } from "./pages/Reports.tsx";
 import { Settings, type SettingsSection } from "./pages/Settings.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
 
@@ -23,7 +24,7 @@ const billingReturn = takeBillingReturn();
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [screen, setScreen] = useState<"inbox" | "settings">(billingReturn ? "settings" : "inbox");
+  const [screen, setScreen] = useState<"inbox" | "settings" | "reports">(billingReturn ? "settings" : "inbox");
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
 
   const loadSession = useCallback(async () => {
@@ -57,9 +58,14 @@ export function App() {
     );
   }
 
+  if (screen === "reports") {
+    return <Reports me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+  }
+
   return (
     <Inbox
       me={me}
+      onOpenReports={() => setScreen("reports")}
       onOpenSettings={(section) => {
         setSettingsSection(section);
         setScreen("settings");

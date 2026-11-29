@@ -1,5 +1,6 @@
 import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
 import {
+  ChartColumn,
   Bell,
   BriefcaseBusiness,
   CircleDashed,
@@ -63,9 +64,10 @@ interface Props {
   onSignOut: () => Promise<void>;
   onSessionExpired: () => void;
   onOpenSettings: (section?: SettingsSection) => void;
+  onOpenReports: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
@@ -257,12 +259,13 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings }: Props
             </>
           )}
 
-          {me.role === "admin" && (
-            <>
-              <NavHeading collapsed={collapsed}>Workspace</NavHeading>
+          <NavHeading collapsed={collapsed}>Workspace</NavHeading>
+          <div className="space-y-1">
+            <NavItem collapsed={collapsed} icon={ChartColumn} label="Reports" count={null} active={false} onClick={onOpenReports} />
+            {me.role === "admin" && (
               <NavItem collapsed={collapsed} icon={SettingsIcon} label="Settings" count={null} active={false} onClick={() => onOpenSettings()} />
-            </>
-          )}
+            )}
+          </div>
         </div>
 
         <div

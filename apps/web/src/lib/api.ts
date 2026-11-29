@@ -280,6 +280,53 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+/** The counts in a report that can be opened to the requests behind them. */
+export type ReportMetric = "received" | "resolved" | "reopened" | "response_missed" | "resolution_missed";
+
+export interface ReportTotals {
+  received: number;
+  resolved: number;
+  reopened: number;
+  response_missed: number;
+  resolution_missed: number;
+  first_replies: number;
+  first_replies_on_time: number;
+  /** Counted in working time when the workspace keeps hours. Null when there was nothing to measure. */
+  first_reply_median_minutes: number | null;
+  first_reply_p90_minutes: number | null;
+  resolution_median_minutes: number | null;
+}
+
+export interface ReportSlice {
+  id: string | null;
+  /** Null for requests with none: no topic, no queue, no reason. */
+  name: string | null;
+  requests: number;
+}
+
+export interface Report {
+  range: { from: string; to: string; timezone: string };
+  working_hours: boolean;
+  has_resolution_target: boolean;
+  totals: ReportTotals;
+  /** The same counts for the period of equal length just before. */
+  previous: ReportTotals;
+  days: { day: string; received: number; resolved: number }[];
+  open_now: { open: number; unassigned: number; overdue: number; waiting_on_customer: number };
+  by_source: ReportSlice[];
+  by_topic: ReportSlice[];
+  by_queue: ReportSlice[];
+  resolution_reasons: ReportSlice[];
+  people: { id: string; name: string; replies: number; resolved: number }[];
+  per_thousand: { application: string; environment: string; transactions: number; days_reported: number; requests: number; per_thousand: number }[];
+}
+
+export interface ReportRequests {
+  range: { from: string; to: string; timezone: string };
+  metric: ReportMetric;
+  requests: { event_id: string; at: string; id: string; reference: string; subject: string; status: string }[];
+}
+
 export interface SlaSettings {
   timezone: string;
   /** Each day's hours as [opens, closes] pairs. A day left out is a day off; no days at all means every hour counts. */
@@ -560,6 +607,8 @@ export const api = {
   updateMember: (id: string, change: { role?: StaffRole; active?: boolean; desks?: Desk[] }) =>
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
+  report: (days: number) => request<Report>(`/v1/agent/reports?days=${days}`),
+  reportRequests: (metric: ReportMetric, days: number) => request<ReportRequests>(`/v1/agent/reports/requests?metric=${metric}&days=${days}`),
   sla: () => request<SlaSettings>("/v1/admin/sla"),
   saveSla: (settings: Omit<SlaSettings, "example">) => request<SlaSettings>("/v1/admin/sla", { method: "PUT", body: settings }),
 

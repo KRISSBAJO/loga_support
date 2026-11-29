@@ -16,6 +16,7 @@ const SECTIONS = [
   { id: "mobile", title: "Mobile apps" },
   { id: "queues", title: "Topics and queues" },
   { id: "webhooks", title: "Webhooks" },
+  { id: "transaction-counts", title: "Transaction counts" },
   { id: "errors", title: "Errors and limits" },
 ] as const;
 
@@ -389,6 +390,32 @@ export function isFromLogaSupport(rawBody, header, secret) {
               </Item>
               <Item title="Public https only">
                 The address must be https and reachable from the internet. Redirects are not followed.
+              </Item>
+            </ul>
+          </Section>
+
+          <Section id="transaction-counts" title="Transaction counts">
+            <p>
+              Optional. Tell us how many transactions your product handled each day, and <strong>Reports</strong> shows support
+              requests per 1,000 transactions: whether support is growing faster than the product is. What counts as a transaction
+              is yours to decide, such as an order, a booking or a payment.
+            </p>
+            <CodeBlock
+              language="bash"
+              code={`curl -X PUT ${api}/v1/transactions \\
+  -H "Authorization: Bearer $LOGASUPPORT_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{ "day": "2026-11-29", "count": 18240 }'`}
+            />
+            <ul className="mt-4 space-y-3">
+              <Item title="One number for each day">
+                The answer is <Code>204</Code>. Sending a day again replaces its number, so a nightly job can safely resend.
+              </Item>
+              <Item title="Days are your workspace's days">
+                Use the date in the time zone set under Settings → Service targets, which is how reports count days.
+              </Item>
+              <Item title="Kept apart by environment">
+                A sandbox key reports sandbox volume and a production key production volume. They are never added together.
               </Item>
             </ul>
           </Section>
