@@ -623,7 +623,18 @@ function TicketRow({ ticket, selected, onSelect }: { ticket: InboxTicket; select
         <Avatar name={customer} tone={selected ? "ink" : "plain"} />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="truncate font-semibold">{customer}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-semibold">{customer}</span>
+              {open && (ticket.priority === "urgent" || ticket.priority === "high") && (
+                <span
+                  className={`shrink-0 rounded-md px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ${
+                    ticket.priority === "urgent" ? "bg-danger-soft text-danger" : "bg-note text-note-ink"
+                  }`}
+                >
+                  {ticket.priority}
+                </span>
+              )}
+            </span>
             {due ? (
               <span className={`shrink-0 text-xs ${due.overdue ? "font-semibold text-danger" : "text-muted"}`}>{due.text}</span>
             ) : (

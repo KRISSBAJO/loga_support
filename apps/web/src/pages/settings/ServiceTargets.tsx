@@ -1,7 +1,7 @@
-import { CalendarOff, Clock, Plus, Timer, X } from "lucide-react";
+import { BellRing, CalendarOff, Clock, Plus, SlidersHorizontal, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
-import { api, ApiError, type Me, type SlaSettings, type Weekday } from "../../lib/api.ts";
+import { api, ApiError, PRIORITIES, PRIORITY_LABEL, type Me, type Priority, type SlaRule, type SlaSettings, type Weekday } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton, Switch } from "../../lib/ui.tsx";
 
@@ -41,6 +41,7 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
   const [problem, setProblem] = useState<string | null>(null);
   const [holidayDay, setHolidayDay] = useState("");
   const [holidayName, setHolidayName] = useState("");
+  const [queues, setQueues] = useState<{ id: string; name: string }[]>([]);
 
   const load = useCallback(
     () =>
@@ -52,6 +53,8 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
   );
   useEffect(() => {
     void load();
+    // The queues a target of its own can be for. Without them the page still works, for priorities.
+    api.adminQueues().then((overview) => setQueues(overview.queues.map((queue) => ({ id: queue.id, name: queue.name }))), () => undefined);
   }, [load]);
 
   const zoneList = useMemo(() => zones(draft?.timezone ?? "UTC"), [draft?.timezone]);
@@ -88,6 +91,8 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
         response_target_minutes: draft.response_target_minutes,
         resolution_target_minutes: draft.resolution_target_minutes,
         holidays: draft.holidays,
+        warning_minutes: draft.warning_minutes,
+        rules: draft.rules.map(({ team_id, priority, response_target_minutes, resolution_target_minutes }) => ({ team_id, priority, response_target_minutes, resolution_target_minutes })),
       });
       setSaved(next);
       setDraft(next);
@@ -99,6 +104,22 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
       setBusy(false);
     }
   }
+
+  // What a target of its own is for: "p:urgent" or "q:<queue id>".
+  const keyOf = (rule: SlaRule) => (rule.priority ? `p:${rule.priority}` : `q:${rule.team_id}`);
+  const subjects = [
+    ...PRIORITIES.map((priority) => ({ key: `p:${priority}`, label: `${PRIORITY_LABEL[priority]} priority` })),
+    ...queues.map((queue) => ({ key: `q:${queue.id}`, label: `${queue.name} queue` })),
+  ];
+  const free = subjects.filter((subject) => !draft.rules.some((rule) => keyOf(rule) === subject.key));
+  const ruleFor = (key: string, from: SlaRule): SlaRule =>
+    key.startsWith("p:") ? { ...from, priority: key.slice(2) as Priority, team_id: null } : { ...from, priority: null, team_id: key.slice(2) };
+  const setRule = (index: number, next: SlaRule | null) =>
+    change({ rules: next ? draft.rules.map((rule, at) => (at === index ? next : rule)) : draft.rules.filter((_, at) => at !== index) });
+  const addRule = () => {
+    if (!free[0]) return;
+    change({ rules: [...draft.rules, ruleFor(free[0].key, { team_id: null, priority: null, response_target_minutes: 60, resolution_target_minutes: null })] });
+  };
 
   function addHoliday() {
     if (!draft || !holidayDay || !holidayName.trim()) return;
@@ -246,6 +267,34 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
               </div>
               {resolution ? target("Resolve within", resolution, (minutes) => change({ resolution_target_minutes: minutes })) : <span className="text-muted">No target</span>}
             </li>
+            <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5 sm:px-7">
+              <div className="min-w-0 flex-1 basis-64">
+                <p className="flex items-center gap-3 font-medium">
+                  <BellRing size={15} aria-hidden="true" />
+                  Warn before a reply is due
+                  <Switch checked={draft.warning_minutes !== null} label="Warn before a reply is due" onChange={(on) => change({ warning_minutes: on ? 30 : null })} />
+                </p>
+                <p className="mt-0.5 leading-relaxed text-muted">
+                  Noted in the request's history, and emailed to its owner unless they have turned that off. A request nobody owns is only noted.
+                </p>
+              </div>
+              {draft.warning_minutes !== null ? (
+                <select
+                  aria-label="How long before"
+                  className={`${fieldClass} w-auto!`}
+                  value={draft.warning_minutes}
+                  onChange={(event) => change({ warning_minutes: Number(event.target.value) })}
+                >
+                  {[...new Set([15, 30, 60, 120, draft.warning_minutes])].sort((x, y) => x - y).map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {minutes < 60 ? `${minutes} minutes before` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"} before`}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="text-muted">No warning</span>
+              )}
+            </li>
           </ul>
           {!dirty && (
             <p className="border-t border-line bg-canvas px-6 py-4 leading-relaxed text-muted sm:px-7">
@@ -259,6 +308,75 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
                ({saved.timezone.replaceAll("_", " ")} time).
             </p>
           )}
+        </section>
+
+        <section className={CARD}>
+          <header className="flex flex-wrap items-start gap-3 px-6 py-5 sm:px-7">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
+              <SlidersHorizontal size={18} aria-hidden="true" />
+            </span>
+            <div className="min-w-0 flex-1 basis-64">
+              <h2 className="text-xl font-medium tracking-tight">Targets of their own</h2>
+              <p className="mt-0.5 text-muted">
+                A quicker or slower target for one priority, or for one queue. A request follows its priority's target if there is one, then its
+                queue's, then the targets above.
+              </p>
+            </div>
+            <button type="button" onClick={addRule} disabled={free.length === 0} className={pillButton}>
+              <Plus size={14} aria-hidden="true" />
+              Add a target
+            </button>
+          </header>
+          {draft.rules.length === 0 ? (
+            <p className="border-t border-line px-6 py-5 text-muted sm:px-7">None. Every request is on the targets above.</p>
+          ) : (
+            <ul className="divide-y divide-line border-t border-line">
+              {draft.rules.map((rule, index) => {
+                const own = keyOf(rule);
+                const options = subjects.filter((subject) => subject.key === own || free.some((entry) => entry.key === subject.key));
+                // A queue from the other desk, or one since removed, still shows by the name it was saved with.
+                if (!options.some((option) => option.key === own)) options.unshift({ key: own, label: `${rule.team_name ?? "A queue"} queue` });
+                return (
+                  <li key={own} className="flex flex-wrap items-center gap-x-5 gap-y-3 px-6 py-4 sm:px-7">
+                    <select
+                      aria-label="What this target is for"
+                      className={`${fieldClass} w-auto! min-w-44 font-medium`}
+                      value={own}
+                      onChange={(event) => setRule(index, ruleFor(event.target.value, rule))}
+                    >
+                      {options.map((option) => (
+                        <option key={option.key} value={option.key}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted">Reply within</span>
+                      {target(`${own} reply within`, split(rule.response_target_minutes), (minutes) => setRule(index, { ...rule, response_target_minutes: minutes }))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-muted">Resolve within</span>
+                      <Switch
+                        checked={rule.resolution_target_minutes !== null}
+                        label="Set a resolution target for this"
+                        onChange={(on) => setRule(index, { ...rule, resolution_target_minutes: on ? 8 * 60 : null })}
+                      />
+                      {rule.resolution_target_minutes !== null &&
+                        target(`${own} resolve within`, split(rule.resolution_target_minutes), (minutes) => setRule(index, { ...rule, resolution_target_minutes: minutes }))}
+                    </div>
+                    <button type="button" onClick={() => setRule(index, null)} className={`${quietButton} ml-auto`} aria-label="Remove this target">
+                      <X size={14} aria-hidden="true" />
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          <p className="border-t border-line bg-canvas px-6 py-4 text-xs leading-relaxed text-muted sm:px-7">
+            Raising a request's priority, or moving it to a quicker queue, brings its due times forward from that moment. Nothing pushes a due
+            time back.
+          </p>
         </section>
 
         <section className={CARD}>

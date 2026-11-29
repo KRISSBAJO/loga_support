@@ -1,7 +1,7 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, can, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
+import { api, ApiError, can, PRIORITIES, PRIORITY_LABEL, type Priority, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
 import { clockTime } from "../lib/time.ts";
 import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
@@ -204,6 +204,7 @@ export function Conversation(props: Props) {
             <div className="flex flex-wrap gap-1.5">
               <Chip label="Owner">{owner}</Chip>
               <Chip label="Status">{STATUS_LABEL[ticket.status]}</Chip>
+              {ticket.priority !== "normal" && <Chip label="Priority">{PRIORITY_LABEL[ticket.priority]}</Chip>}
               {open ? (
                 <Chip label="Next action">{ticket.employee?.approval?.status === "pending" ? "Manager’s approval" : ticket.employee && ticket.waiting_on === "customer" ? "Waiting on employee" : WAITING_ON_LABEL[ticket.waiting_on]}</Chip>
               ) : (
@@ -765,6 +766,24 @@ export function Conversation(props: Props) {
         )}
 
         <Panel title="Ticket">
+          <label className="mb-3 flex items-center justify-between gap-3">
+            <span className="text-muted">Priority</span>
+            <select
+              className="h-8 rounded-lg border border-line bg-surface px-2 font-medium disabled:opacity-60"
+              value={ticket.priority}
+              disabled={props.paused}
+              onChange={(event) => {
+                const next = event.target.value as Priority;
+                void props.onTask(() => api.setPriority(ticket.id, next), `Priority set to ${PRIORITY_LABEL[next].toLowerCase()}`);
+              }}
+            >
+              {PRIORITIES.map((priority) => (
+                <option key={priority} value={priority}>
+                  {PRIORITY_LABEL[priority]}
+                </option>
+              ))}
+            </select>
+          </label>
           <dl>
             <Fact
               label="Next action"

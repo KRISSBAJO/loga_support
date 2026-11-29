@@ -113,7 +113,11 @@ Release 4, part one. A workspace says when it works (Settings, Service targets: 
 
 The arithmetic is two database functions, `add_business_minutes` and `business_minutes_between` (`packages/db/migrations/0017_business_hours_sla.sql`), used by every path that sets a due time. `apps/api/test/sla.test.ts` covers weekends, holidays, a lunch break, a clock change, pausing and resuming, and breach recording.
 
-Not built: different targets by priority or queue, and warnings before a target is missed.
+**By queue and by priority.** A request has a priority (low, normal, high, urgent; normal unless the connected application sends `priority` or an agent changes it in the conversation). Under Settings, Service targets, "Targets of their own" gives one priority or one queue its own reply and resolution targets. A request follows its priority's target if there is one, then its queue's, then the workspace's (`sla_target_for`). Raising a priority or moving to a quicker queue brings the due times forward from that moment, by a trigger on `tickets`, so every path that changes either is covered; nothing pushes a due time back. A rule with no resolution target means none for those requests when they arrive.
+
+**Warning before a reply is due.** A workspace can ask to be warned 15 minutes to 2 hours ahead. The worker notes it in the request's history once for each due time and emails the request's owner, unless they turned that off under Preferences or have answered by then. A request nobody owns is only noted. The warning counts clock time, not working time.
+
+Tested in `apps/api/test/sla-rules.test.ts`. Not built: one target for a queue and a priority together, setting priority from an automation rule, and priority in webhook payloads.
 
 ## Reports
 

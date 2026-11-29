@@ -598,6 +598,19 @@ export interface ReportRequests {
   requests: { event_id: string; at: string; id: string; reference: string; subject: string; status: string }[];
 }
 
+export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+export const PRIORITY_LABEL: Record<Priority, string> = { urgent: "Urgent", high: "High", normal: "Normal", low: "Low" };
+
+/** A target for one queue, or for one priority: exactly one of the two is set. */
+export interface SlaRule {
+  team_id: string | null;
+  team_name?: string | null;
+  priority: Priority | null;
+  response_target_minutes: number;
+  resolution_target_minutes: number | null;
+}
+
 export interface SlaSettings {
   timezone: string;
   /** Each day's hours as [opens, closes] pairs. A day left out is a day off; no days at all means every hour counts. */
@@ -605,6 +618,10 @@ export interface SlaSettings {
   response_target_minutes: number;
   resolution_target_minutes: number | null;
   holidays: { day: string; name: string }[];
+  /** Warn this many minutes before a reply is due. Null: no warnings. */
+  warning_minutes: number | null;
+  /** Targets of their own for one queue or one priority. */
+  rules: SlaRule[];
   /** What these settings mean for a request arriving this minute. */
   example: { response_due_at: string; resolution_due_at: string | null };
 }
@@ -658,6 +675,7 @@ export interface ArticleGap {
 
 export interface StaffPreferences {
   notify_assigned: boolean;
+  notify_due_soon: boolean;
   notify_customer_reply: boolean;
 }
 
@@ -678,6 +696,7 @@ export interface InboxTicket {
   team_id: string | null;
   team_name: string | null;
   next_response_due_at: string | null;
+  priority: Priority;
   updated_at: string;
   customer_name: string | null;
   customer_email: string | null;
@@ -957,6 +976,7 @@ export const api = {
   deleteArticle: (id: string) => request<void>(`/v1/agent/articles/${id}`, { method: "DELETE" }),
   report: (days: number) => request<Report>(`/v1/agent/reports?days=${days}`),
   reportRequests: (metric: ReportMetric, days: number) => request<ReportRequests>(`/v1/agent/reports/requests?metric=${metric}&days=${days}`),
+  setPriority: (id: string, priority: Priority) => request<void>(`/v1/agent/tickets/${id}/priority`, { method: "POST", body: { priority } }),
   sla: () => request<SlaSettings>("/v1/admin/sla"),
   saveSla: (settings: Omit<SlaSettings, "example">) => request<SlaSettings>("/v1/admin/sla", { method: "PUT", body: settings }),
 

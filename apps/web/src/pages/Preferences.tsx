@@ -4,6 +4,7 @@ import { api, type StaffPreferences } from "../lib/api.ts";
 const CHOICES: { key: keyof StaffPreferences; label: string; detail: string }[] = [
   { key: "notify_assigned", label: "A ticket is assigned to me", detail: "When a teammate hands you a ticket. Not when you take one yourself." },
   { key: "notify_customer_reply", label: "A customer replies on my ticket", detail: "When the customer answers a ticket you own." },
+  { key: "notify_due_soon", label: "A reply on my ticket is due soon", detail: "A warning before the target is missed, if your workspace has set one." },
 ];
 
 /** The signed-in agent's own email notifications. Saved as each box is changed. */

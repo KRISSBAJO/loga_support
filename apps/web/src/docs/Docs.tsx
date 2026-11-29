@@ -179,6 +179,7 @@ export function Docs() {
                 [<Code key="4">subject</Code>, "Yes", "Up to 300 characters."],
                 [<Code key="5">body</Code>, "Yes", "The customer's own words. Plain text, up to 20,000 characters."],
                 [<Code key="6">category</Code>, "No", "A topic such as payment. Decides the queue. Lowercase letters, digits and underscores."],
+                [<Code key="6p">priority</Code>, "No", "low, normal, high or urgent. Normal when left out. Decides which service target applies, where the workspace has set one for it."],
                 [<Code key="7">context</Code>, "No", "Facts your backend vouches for. Only fields you have declared are accepted."],
                 [<Code key="8">fields</Code>, "No", "Values for the custom fields set up under Settings → Fields, by their API name. Not shown as verified."],
               ]}
