@@ -215,6 +215,18 @@ Release 5, part three. What a person may do is a list of named permissions (`app
 
 Not yet: choosing a custom role when inviting someone (give it after they join).
 
+## Single sign-on
+
+Release 5, part four. Under Settings, **Single sign-on**, an administrator connects the workspace to its own identity provider by OpenID Connect (Google Workspace, Microsoft Entra, Okta and others): the issuer address, a client ID and secret, and the email domains whose people may sign in. Saving asks the provider to answer first.
+
+- **Signing in.** "Use single sign-on" on the sign-in page, or the workspace's own address (`/v1/staff/sso/start?workspace=<slug>`), sends the browser to the provider and back to `/v1/staff/sso/callback`. It is the authorization-code flow with PKCE; the client secret never passes through the browser and is stored encrypted and never returned by the API.
+- **What is checked.** The ID token must be signed by a key the provider publishes, name this issuer and this client, be unexpired and carry the nonce this sign-in started with. The email must be verified and at one of the connection's domains, which the database checks again. A sign-in can come back once, within ten minutes.
+- **Adding people.** Someone the provider vouches for who is not on the team yet is added as an agent when they first sign in, with the role the connection names, or turned away if that is switched off. Someone removed from the team stays removed.
+- **Requiring it.** Agents then cannot use a password or an emailed link. Administrators still can, so a problem at the provider cannot lock a workspace out of its own settings.
+- The provider's addresses must be public https, by the same rule as webhooks. `WEB_ORIGIN` must be the address people reach the desk at, since the redirect address is built from it.
+
+Tested against a stand-in provider (`apps/api/test/sso.test.ts`); not yet tried against a real one. Not built: SAML, and directory sync (SCIM) for removing people automatically.
+
 ## Checks
 
 ```sh

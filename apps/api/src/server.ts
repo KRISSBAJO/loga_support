@@ -19,6 +19,7 @@ import { registerAutomationApi } from "./routes/automation.ts";
 import { registerAuditApi } from "./routes/audit.ts";
 import { registerRetentionApi } from "./routes/retention.ts";
 import { registerRolesApi } from "./routes/roles.ts";
+import { registerSsoApi } from "./routes/sso.ts";
 import { registerBillingApi } from "./routes/billing.ts";
 import { registerBrandingApi } from "./routes/branding.ts";
 import { registerFieldsApi } from "./routes/fields.ts";
@@ -43,6 +44,8 @@ export interface AppOptions {
   ai?: AiClient;
   /** How the payment providers are called. Tests pass a stand-in. */
   billingFetch?: typeof fetch;
+  /** Stands in for the network when a workspace's identity provider is called. */
+  ssoFetch?: typeof fetch;
 }
 
 export async function buildApp(pool: Pool, config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
@@ -114,6 +117,8 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerAuditApi(app, pool, config);
   registerRetentionApi(app, pool, config);
   registerRolesApi(app, pool, config);
+  // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
+  registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
   registerUsageApi(app, pool, config, store);
 
   return app;

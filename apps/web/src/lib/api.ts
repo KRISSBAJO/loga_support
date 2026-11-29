@@ -315,6 +315,32 @@ export interface RolesOverview {
   catalog: RoleCatalogEntry[];
 }
 
+/** The workspace's single sign-on connection. The client secret is never sent back. */
+export interface SsoConnection {
+  issuer: string;
+  client_id: string;
+  email_domains: string[];
+  enabled: boolean;
+  /** Add people the provider vouches for who are not on the team yet. */
+  auto_provision: boolean;
+  default_desks: Desk[];
+  default_custom_role_id: string | null;
+  /** Agents must use it. Administrators may still use a password. */
+  enforced: boolean;
+  updated_at: string;
+  last_sign_in_at: string | null;
+}
+
+export interface SsoOverview {
+  connection: SsoConnection | null;
+  /** To register with the provider. */
+  callback_url: string;
+  /** To give to the team. */
+  sign_in_url: string;
+}
+
+export type SsoInput = Omit<SsoConnection, "updated_at" | "last_sign_in_at"> & { client_secret?: string };
+
 /** How long the workspace keeps the content of closed requests. */
 export interface RetentionSettings {
   /** Null: everything is kept. */
@@ -841,6 +867,9 @@ export const api = {
     request<{ id: string }>("/v1/admin/invitations", { method: "POST", body: { email, role } }),
   resendInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}/resend`, { method: "POST", body: {} }),
   revokeInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}`, { method: "DELETE" }),
+  sso: () => request<SsoOverview>("/v1/admin/sso"),
+  saveSso: (connection: SsoInput) => request<SsoOverview>("/v1/admin/sso", { method: "PUT", body: connection }),
+  removeSso: () => request<void>("/v1/admin/sso", { method: "DELETE" }),
   roles: () => request<RolesOverview>("/v1/admin/roles"),
   createRole: (role: { name: string; description: string | null; permissions: string[] }) => request<{ id: string }>("/v1/admin/roles", { method: "POST", body: role }),
   updateRole: (id: string, role: { name: string; description: string | null; permissions: string[] }) =>

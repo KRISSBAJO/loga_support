@@ -17,6 +17,7 @@ import { AutomationSettings } from "./settings/Automation.tsx";
 import { RetentionSettings } from "./settings/Retention.tsx";
 import { RolesSettings } from "./settings/Roles.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
+import { SingleSignOnSettings } from "./settings/SingleSignOn.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
 
@@ -51,6 +52,7 @@ const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const ALL_SECTIONS = [
   { id: "people", needs: "admin", label: "People", icon: UsersRound },
   { id: "roles", needs: "admin", label: "Roles", icon: ShieldCheck },
+  { id: "sso", needs: "admin", label: "Single sign-on", icon: KeyRound },
   { id: "queues", needs: "settings.manage", label: "Queues", icon: Layers },
   { id: "services", needs: "settings.manage", label: "Services", icon: ClipboardList },
   { id: "employees", needs: "settings.manage", label: "Employees", icon: IdCard },
@@ -186,6 +188,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
 
           {section === "people" ? (
             <PeopleSettings me={me} onError={fail} />
+          ) : section === "sso" ? (
+            <SingleSignOnSettings me={me} onError={fail} />
           ) : section === "roles" ? (
             <RolesSettings onError={fail} />
           ) : section === "queues" ? (

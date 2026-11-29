@@ -18,6 +18,9 @@ const PERIODS = [
 // How the commonest entries read. Anything not listed is shown from its own words.
 const SAID: Record<string, string> = {
   "staff.signed_in": "Signed in",
+  "staff.provisioned": "Was added to the team",
+  "sso.updated": "Changed single sign-on",
+  "sso.removed": "Removed single sign-on",
   "workspace.provisioned": "Workspace created",
   "member.role_changed": "Changed a person's role",
   "member.custom_role_changed": "Gave a person a role",
@@ -45,6 +48,7 @@ const SAID: Record<string, string> = {
 };
 const KIND: Record<string, string> = {
   staff: "Sign-ins",
+  sso: "Single sign-on",
   member: "People",
   role: "Roles",
   invitation: "Invitations",

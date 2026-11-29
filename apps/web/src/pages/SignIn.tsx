@@ -11,6 +11,31 @@ import { fieldClass, linkClass, primaryButton, Question, Shell } from "../signup
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+// Why a sign-in through an identity provider did not finish. The server sends a code, never the provider's own words.
+const SSO_ERRORS: Record<string, string> = {
+  not_set_up: "Single sign-on is not set up for that address. Sign in with your password, or ask your administrator.",
+  ask_for_link: "More than one workspace uses that email domain. Ask your administrator for your workspace's sign-in address.",
+  provider_unreachable: "Your identity provider did not answer. Please try again in a moment.",
+  provider_refused: "Your identity provider's answer could not be accepted. Please try again, and tell your administrator if it keeps happening.",
+  expired: "That sign-in took too long or was already used. Please start again.",
+  cancelled: "The sign-in was cancelled at your identity provider.",
+  no_email: "Your identity provider did not say what your email address is.",
+  email_unverified: "Your identity provider has not verified your email address.",
+  domain_not_allowed: "That email address is not at a domain this workspace accepts.",
+  not_a_member: "You are not on this workspace's team yet. Ask an administrator to invite you.",
+  removed: "You have been removed from this workspace's team. Ask an administrator.",
+};
+
+/** Read once and taken out of the address, so a reload does not show it again. */
+function takeSsoError(): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("sso_error");
+  if (!code) return null;
+  window.history.replaceState(null, "", window.location.pathname);
+  return SSO_ERRORS[code] ?? "Single sign-on did not finish. Please try again.";
+}
+const ssoError = takeSsoError();
+
 type Stage = "email" | "password" | "workspaces" | "link-sent";
 
 export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
@@ -18,9 +43,15 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [workspaces, setWorkspaces] = useState<WorkspaceChoices["workspaces"]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(ssoError);
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+
+  /** Hands the browser to the workspace's identity provider. The email's domain says which workspace. */
+  function singleSignOn() {
+    if (!EMAIL_PATTERN.test(email.trim())) return setError("Enter your work email first, so we know which workspace you mean.");
+    window.location.assign(`/v1/staff/sso/start?email=${encodeURIComponent(email.trim())}`);
+  }
 
   // Each stage puts the cursor where the next keystroke belongs.
   useEffect(() => {
@@ -196,6 +227,12 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
         <button type="submit" className={`${primaryButton} mt-3 w-full`}>
           Continue
         </button>
+        <p className="mt-6 text-center text-sm text-muted">
+          Does your company sign in through its own provider?{" "}
+          <button type="button" onClick={singleSignOn} className={linkClass}>
+            Use single sign-on
+          </button>
+        </p>
       </form>
     </Shell>
   );

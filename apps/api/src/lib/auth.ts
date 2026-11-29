@@ -100,6 +100,21 @@ async function enter(pool: Pool, staffUserId: string, workspace: string | undefi
     return { workspaces: rows.map((row) => ({ slug: row.workspace_slug, name: row.workspace_name })) };
   }
 
+  const required = await withWorkspace(
+    pool,
+    chosen.workspace_id,
+    (tx) =>
+      tx.query(
+        `SELECT 1 FROM sso_connections c JOIN staff_memberships m ON m.workspace_id = c.workspace_id
+          WHERE c.enabled AND c.enforced AND m.id = $1 AND m.role <> 'admin'`,
+        [chosen.membership_id],
+      ),
+    { unscoped: true },
+  );
+  if (required.rows.length > 0) {
+    throw new DomainError(403, "sso_required", "This workspace signs in with single sign-on. Go back and choose single sign-on.");
+  }
+
   const session = await createStaffSession(pool, {
     staffUserId,
     workspaceId: chosen.workspace_id,
