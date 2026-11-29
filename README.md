@@ -185,6 +185,14 @@ Release 4, part seven. Under Settings, **Automation**, an administrator writes r
 
 The engine is in `packages/db/src/automation.ts` because two processes run it: the API, in the same transaction as the event, and the worker, every five minutes, for the waiting rules. A waiting rule acts once on each wait.
 
+## Audit log
+
+Release 5, part one. Under Settings, **Audit log**, an administrator reads who changed what in the workspace and when: sign-ins, people and roles, credentials, data exports and erasures, and every setting. It covers the whole workspace, whichever desk they are working in.
+
+- It can be narrowed by period, kind of change and person, and downloaded as CSV (`GET /v1/admin/audit/export`, oldest first, times in UTC, at most 100,000 entries a file). Downloading it is itself recorded, as `audit.exported`.
+- Nobody can edit it. The application's database role may add entries and nothing else; the tests try to update, delete and truncate it and are refused.
+- In the CSV, a value that a spreadsheet would run as a formula is written as text.
+
 ## Checks
 
 ```sh

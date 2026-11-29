@@ -1,4 +1,4 @@
-import { ArrowLeft, Timer, Zap, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, KeyRound, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
+import { ArrowLeft, Timer, Zap, ScrollText, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, KeyRound, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
@@ -12,6 +12,7 @@ import { EmployeesSettings, ServicesSettings } from "./settings/EmployeeDesk.tsx
 import { FieldsSettings } from "./settings/Fields.tsx";
 import { PeopleSettings } from "./settings/People.tsx";
 import { QueuesSettings } from "./settings/Queues.tsx";
+import { AuditLogSettings } from "./settings/AuditLog.tsx";
 import { AutomationSettings } from "./settings/Automation.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
@@ -60,6 +61,7 @@ const SECTIONS = [
   { id: "usage", label: "Usage", icon: Gauge },
   { id: "billing", label: "Billing", icon: CreditCard },
   { id: "data", label: "Your data", icon: Download },
+  { id: "audit", label: "Audit log", icon: ScrollText },
 ] as const;
 type Section = (typeof SECTIONS)[number]["id"];
 export type SettingsSection = Section;
@@ -175,6 +177,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <PeopleSettings me={me} onError={fail} />
           ) : section === "queues" ? (
             <QueuesSettings me={me} onError={fail} />
+          ) : section === "audit" ? (
+            <AuditLogSettings onError={fail} />
           ) : section === "automation" ? (
             <AutomationSettings key={me.desk} me={me} onError={fail} />
           ) : section === "targets" ? (

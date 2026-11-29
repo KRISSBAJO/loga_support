@@ -280,6 +280,40 @@ export interface ServiceDraft {
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
 /** When the team works and what it holds itself to. */
+/** One line of the workspace's audit log. */
+export interface AuditEntry {
+  id: string;
+  created_at: string;
+  actor_type: "staff" | "operator" | "system" | "api";
+  actor_id: string | null;
+  actor_name: string | null;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  data: Record<string, unknown>;
+}
+
+export interface AuditFilter {
+  /** Whole days, in the workspace's time zone. */
+  from?: string;
+  to?: string;
+  /** An action, or the part before its dot. */
+  action?: string;
+  /** A staff member's id. */
+  actor?: string;
+}
+
+export interface AuditFacets {
+  kinds: string[];
+  people: { id: string; name: string }[];
+  timezone: string;
+}
+
+const auditQuery = (filter: AuditFilter, before?: string) => {
+  const query = new URLSearchParams({ ...filter, ...(before ? { before } : {}) }).toString();
+  return query ? `?${query}` : "";
+};
+
 export type AutomationTrigger = "request_created" | "customer_replied" | "waiting_on_customer";
 
 export type AutomationAction =
@@ -759,6 +793,10 @@ export const api = {
     request<void>(`/v1/admin/members/${id}`, { method: "PATCH", body: change }),
 
   articles: (search = "") => request<{ articles: ArticleSummary[] }>(`/v1/agent/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
+  auditLog: (filter: AuditFilter, before?: string) =>
+    request<{ entries: AuditEntry[]; next: string | null; facets: AuditFacets }>(`/v1/admin/audit${auditQuery(filter, before)}`),
+  /** Where the browser downloads the log as CSV. */
+  auditExportUrl: (filter: AuditFilter) => `/v1/admin/audit/export${auditQuery(filter)}`,
   automations: () => request<{ rules: AutomationRule[]; options: AutomationOptions }>("/v1/admin/automations"),
   createAutomation: (rule: AutomationRuleInput) => request<AutomationRule>("/v1/admin/automations", { method: "POST", body: rule }),
   updateAutomation: (id: string, rule: AutomationRuleInput) => request<AutomationRule>(`/v1/admin/automations/${id}`, { method: "PUT", body: rule }),
