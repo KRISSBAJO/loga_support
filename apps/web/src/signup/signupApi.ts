@@ -11,12 +11,17 @@ export interface SignupDetails {
   company_size: string;
   use_case: "customers" | "employees" | "both";
   accept_terms: boolean;
+  /** Handed out with the form, sent back with it. */
+  form_token?: string;
+  /** Left empty by people. See the hidden field in Signup.tsx. */
+  website?: string;
 }
 
 export interface SignupOptions {
   terms_url: string | null;
   privacy_url: string | null;
   help_center_domain: string;
+  form_token: string;
 }
 
 export interface VerifiedSignup {

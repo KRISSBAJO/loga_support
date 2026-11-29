@@ -113,7 +113,7 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
 }
 
 export const portalApi = {
-  info: () => request<{ workspace: { name: string; brand: Brand } }>("/v1/portal/info"),
+  info: () => request<{ workspace: { name: string; brand: Brand }; widget_sites?: string[] | null }>("/v1/portal/info"),
   /** Signs in. Embedded in another site's page, the session comes back as a token this page keeps. */
   createSession: async (token: { identity_token: string } | { login_token: string }) => {
     const session = await request<{ session_token: string } | undefined>("/v1/portal/session", {

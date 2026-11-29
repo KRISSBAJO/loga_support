@@ -20,6 +20,7 @@ import { registerAuditApi } from "./routes/audit.ts";
 import { registerDomainApi } from "./routes/domains.ts";
 import { registerRetentionApi } from "./routes/retention.ts";
 import { registerSendingDomainApi } from "./routes/sendingDomain.ts";
+import { registerWidgetApi } from "./routes/widget.ts";
 import { registerRolesApi } from "./routes/roles.ts";
 import { registerSsoApi } from "./routes/sso.ts";
 import { lookupTxt, type TxtLookup } from "./services/domains.ts";
@@ -124,6 +125,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerRolesApi(app, pool, config);
   registerDomainApi(app, pool, config, options.txtLookup ?? lookupTxt);
   registerSendingDomainApi(app, pool, config, options.txtLookup ?? lookupTxt);
+  registerWidgetApi(app, pool, config);
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
   registerUsageApi(app, pool, config, store);

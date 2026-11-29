@@ -5,6 +5,29 @@
 /** True when this page is inside a frame on someone else's page. */
 export const embedded = window.self !== window.top;
 
+/**
+ * The site whose page this frame is in. The browser says, not the page:
+ * nothing the page around the frame does can change either answer.
+ * Null when the browser tells us neither.
+ */
+export function embeddingSite(): string | null {
+  const ancestors = window.location.ancestorOrigins;
+  if (ancestors && ancestors.length > 0) return ancestors[0]!;
+  try {
+    return document.referrer ? new URL(document.referrer).origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this frame may be shown where it is. `sites` null means anywhere. */
+export function allowedHere(sites: string[] | null | undefined): boolean {
+  if (!embedded || !sites) return true;
+  const site = embeddingSite();
+  // A browser that will not say where the frame is cannot be shown to be on the list.
+  return site !== null && (sites.includes(site) || site === window.location.origin);
+}
+
 const KEY = "lxp-widget-session";
 
 function stored(): string | null {

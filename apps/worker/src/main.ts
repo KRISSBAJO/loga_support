@@ -1,4 +1,4 @@
-import { applyRetention, recheckSendingDomains, recordSlaBreaches, runTimedAutomations } from "@logaxp/db";
+import { applyRetention, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -97,7 +97,7 @@ const runner = await run({
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -143,6 +143,14 @@ const runner = await run({
     [JOBS.recheckSendingDomains]: async (_payload, helpers) => {
       const lapsed = await recheckSendingDomains(appPool);
       if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
+    },
+    [JOBS.recheckCustomDomains]: async (_payload, helpers) => {
+      const lapsed = await recheckCustomDomains(appPool);
+      if (lapsed > 0) helpers.logger.warn(`${lapsed} custom domain(s) stopped serving: their DNS record has been missing for days`);
+    },
+    [JOBS.sweepAbandonedUploads]: async (_payload, helpers) => {
+      const removed = await sweepAbandonedUploads(appPool, store);
+      if (removed > 0) helpers.logger.info(`removed ${removed} upload(s) that were never sent`);
     },
     [JOBS.applyRetention]: async (_payload, helpers) => {
       const removed = await applyRetention(appPool, store);

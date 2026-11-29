@@ -239,7 +239,7 @@ Release 5, part seven. Under Settings, **Custom domain**, a workspace can serve 
 
 **What is left for the host.** This application proves who owns a name and answers for it. Getting the name's traffic here over https is the host's work and is not built: the CNAME the page asks for must point at something that accepts the name, and a certificate has to be issued for each one (for example on-demand TLS at the proxy, asking this API whether a name is known before issuing). The proxy must pass the original `Host` header through. Until that exists, a proven domain works only where traffic already arrives, as it does on one machine in development.
 
-Tested in `apps/api/test/domains.test.ts` with a stand-in for DNS. The check has been run against real DNS only for a name with no record. Not built: a regular re-check that a proven name still points here, a custom domain for the employee portal, and custom addresses for email.
+Tested in `apps/api/test/domains.test.ts` with a stand-in for DNS. The check has been run against real DNS only for a name with no record. The worker reads each proven domain's TXT record again every day (05:13). A missing record is a warning on the settings page first; after three days of it the domain stops serving, the audit log records it and the name is free for whoever does control it. DNS not answering changes nothing (`apps/api/test/upkeep.test.ts`). Not built: a custom domain for the employee portal.
 
 ## Company sending domains
 
@@ -365,7 +365,11 @@ Billing (Settings, administrators only): every workspace starts on a free trial.
 
 What a workspace without a plan can do is decided in one place, `apps/api/src/lib/plan.ts`. On trial, paid up, or with a payment being retried, everything works: a declined card is not a reason to stop a team answering its customers. Once a trial is over with no plan, or a plan has ended, the desk is paused: the team can still sign in and read everything, an administrator can still choose a plan, export the data and change the team, and customers' requests are still accepted and kept. What stops is the team's own work (replying, notes, assigning, resolving, AI, settings), refused with 402 `plan_required`. Nothing is ever deleted for non-payment. To see it locally: `pnpm --filter @logaxp/db exec tsx src/shiftTrial.ts omoshow -15`, and `15` to put it back. No real payment has been made through this code: it is tested against stand-ins for both providers.
 
-Not built: a list of sites allowed to embed the widget, invoices and tax handling of our own, and any bot protection on the registration form.
+Widget sites (Settings, **Widget**): a list of up to twenty sites that may show the help center inside their pages; with no list, any site may. The help center asks the browser which site its frame is in and refuses to draw itself, or use a sign-in token, anywhere not listed. The check runs inside the frame, where the surrounding page cannot interfere. It is not a response header: when hosting, also send `Content-Security-Policy: frame-ancestors` for the help center's pages if the host allows a per-workspace value.
+
+Registration keeps scripts out without asking people to prove anything. The form is handed a signed, timed token (`/v1/signup/options`) and a registration without a valid one under two hours old is refused. One sent within `SIGNUP_MIN_SECONDS` (3) of the form being fetched, or with the field no person can see filled in, is answered as if it worked and creates nothing. This stops simple scripts, not a determined one driving a real browser; the rate limits and the email confirmation remain. Not built: a CAPTCHA, which would need an outside service.
+
+Not built: invoices and tax handling of our own.
 
 **Release 2.** Done: team queues with routing by category and a fallback queue, assignment to a teammate or team, inbox counts, search across subjects, references, customers and messages, saved replies, live push over server-sent events, and presence (who else is viewing or replying).
 
@@ -387,6 +391,6 @@ Backups: `pnpm backup` and the restore drill `pnpm backup:verify` (see Checks).
 
 The look of the desk, settings, operations console and help center follows the home page in `landing/`: Geist and Geist Mono, the same colour tokens in `apps/web/src/index.css`, and shared pieces in `apps/web/src/lib/ui.tsx`. The desk sidebar collapses to icons.
 
-Not built yet: a sweep for uploaded files that were never attached to a message.
+A file uploaded to a reply box and never sent is removed after 24 hours, record first and stored file after; the worker looks every hour.
 
 Presence and rate-limit counters are held in the API process's memory, which is correct for one API process only.

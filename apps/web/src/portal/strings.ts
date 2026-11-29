@@ -85,6 +85,7 @@ const en = {
   "signIn.invalid": "We could not sign you in from that link. Please go back to the app and try again.",
 
   "portal.notFound": "This help center does not exist.",
+  "widget.notAllowed": "This help center cannot be opened from this site.",
   "widget.close": "Close",
 
   "emp.title": "What do you need?",

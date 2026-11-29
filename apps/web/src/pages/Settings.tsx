@@ -1,4 +1,4 @@
-import { ArrowLeft, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
+import { AppWindow, ArrowLeft, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
@@ -16,6 +16,7 @@ import { AuditLogSettings } from "./settings/AuditLog.tsx";
 import { AutomationSettings } from "./settings/Automation.tsx";
 import { CustomDomainSettings } from "./settings/CustomDomain.tsx";
 import { EmailSendingSettings } from "./settings/EmailSending.tsx";
+import { WidgetSitesSettings } from "./settings/WidgetSites.tsx";
 import { RetentionSettings } from "./settings/Retention.tsx";
 import { RolesSettings } from "./settings/Roles.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
@@ -67,6 +68,7 @@ const ALL_SECTIONS = [
   { id: "ai", group: "Desk", needs: "settings.manage", label: "AI assistance", icon: Sparkles },
   { id: "applications", group: "Integrations", needs: "developer.manage", label: "Applications", icon: Plug },
   { id: "webhooks", group: "Integrations", needs: "developer.manage", label: "Webhooks", icon: Webhook },
+  { id: "widget", group: "Integrations", needs: "settings.manage", label: "Widget", icon: AppWindow },
   { id: "usage", group: "Plan", needs: "billing.manage", label: "Usage", icon: Gauge },
   { id: "billing", group: "Plan", needs: "billing.manage", label: "Billing", icon: CreditCard },
   { id: "data", group: "Data and security", needs: "data.manage", label: "Your data", icon: Download },
@@ -207,6 +209,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <QueuesSettings me={me} onError={fail} />
           ) : section === "domain" ? (
             <CustomDomainSettings onError={fail} onChanged={onBillingChanged ?? (() => undefined)} />
+          ) : section === "widget" ? (
+            <WidgetSitesSettings onError={fail} />
           ) : section === "sending" ? (
             <EmailSendingSettings workspaceName={me.workspace.name} onError={fail} />
           ) : section === "retention" ? (

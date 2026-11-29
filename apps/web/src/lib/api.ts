@@ -351,6 +351,8 @@ export interface DomainOverview {
     verified_at: string | null;
     last_checked_at: string | null;
     last_check_error: string | null;
+    /** Set while a proven domain's record is missing. It stops serving a few days after this. */
+    missing_since: string | null;
     records: { purpose: "ownership" | "traffic"; type: string; name: string; value: string }[];
   } | null;
 }
@@ -910,6 +912,8 @@ export const api = {
   saveDomain: (hostname: string) => request<DomainOverview>("/v1/admin/domain", { method: "PUT", body: { hostname } }),
   verifyDomain: () => request<DomainOverview>("/v1/admin/domain/verify", { method: "POST" }),
   removeDomain: () => request<void>("/v1/admin/domain", { method: "DELETE" }),
+  widgetSites: () => request<{ sites: string[] | null }>("/v1/admin/widget"),
+  saveWidgetSites: (sites: string[] | null) => request<{ sites: string[] | null }>("/v1/admin/widget", { method: "PUT", body: { sites } }),
   sendingDomain: () => request<SendingOverview>("/v1/admin/sending-domain"),
   saveSendingDomain: (address: string) => request<SendingOverview>("/v1/admin/sending-domain", { method: "PUT", body: { address } }),
   verifySendingDomain: () => request<SendingOverview>("/v1/admin/sending-domain/verify", { method: "POST" }),

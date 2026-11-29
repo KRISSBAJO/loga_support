@@ -294,6 +294,11 @@ export async function supportToken(user, order) {
               From your own code: <Code>LogaSupport.open()</Code>, <Code>LogaSupport.close()</Code> and <Code>LogaSupport.toggle()</Code>.
               Requests written in the widget are marked as coming through it.
             </p>
+            <p className="mt-5">
+              By default the widget opens on any site. Under Settings, Widget, you can list the sites it is allowed on; anywhere else it
+              will refuse to open. List each address it is on, such as <Code>https://www.example.com</Code>, including the one you test
+              from.
+            </p>
           </Section>
 
           <Section id="mobile" title="Mobile apps">

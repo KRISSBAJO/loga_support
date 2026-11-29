@@ -19,8 +19,10 @@ let ownerPool: Pool;
 let appPool: Pool;
 let app: FastifyInstance;
 
-const post = (url: string, payload: object, headers: Record<string, string> = {}) =>
-  app.inject({ method: "POST", url, payload, headers });
+/** As the form does: a registration carries the token the form was handed when it loaded. */
+const formToken = async () => (await app.inject({ url: "/v1/signup/options" })).json().form_token as string;
+const post = async (url: string, payload: object, headers: Record<string, string> = {}) =>
+  app.inject({ method: "POST", url, payload: url === "/v1/signup" && !("form_token" in payload) ? { ...payload, form_token: await formToken() } : payload, headers });
 
 function details(overrides: object = {}) {
   const id = unique();
@@ -70,6 +72,8 @@ before(async () => {
     ...loadConfig(),
     termsUrl: null,
     privacyUrl: null,
+    // The tests fill the form in faster than a person could.
+    signupMinSeconds: 0,
     rateLimits: { global: 100_000, signIn: 100_000, createTicket: 100_000, portalSignIn: 100_000, upload: 100_000, signup: 100_000, ai: 100_000 },
   };
   ownerPool = createPool(requireEnv("DATABASE_OWNER_URL"));
@@ -226,10 +230,46 @@ describe("what registration refuses", () => {
     assert.equal(response.statusCode, 403);
   });
 
+  test("a script filling in the form is turned away without being told", async () => {
+    const signupOf = async (email: string) => (await ownerPool.query("SELECT 1 FROM signups WHERE email = $1", [email])).rowCount;
+
+    // The form was never fetched from here, or its token was made up or is stale.
+    const forged = `${Date.now().toString(36)}.${"A".repeat(43)}`;
+    const stale = (await formToken()).replace(/^[^.]+/, (Date.now() - 3 * 3600_000).toString(36));
+    for (const form_token of [undefined, "", "nonsense", forged, stale]) {
+      const input = details();
+      const refused = await app.inject({ method: "POST", url: "/v1/signup", payload: { ...input, form_token } });
+      assert.equal(refused.statusCode, 422, `${form_token}: ${refused.body}`);
+      assert.equal(refused.json().error.code, "form_expired");
+      assert.equal(await signupOf(input.email), 0);
+    }
+
+    // The field no person can see was filled in: it looks like success, and nothing happens.
+    const trapped = details();
+    assert.equal((await post("/v1/signup", { ...trapped, website: "https://spam.example" })).statusCode, 204);
+    assert.equal(await signupOf(trapped.email), 0);
+
+    // Sent the instant the form was fetched, where a person takes a while.
+    const slow = await buildApp(appPool, { ...config, signupMinSeconds: 30 });
+    try {
+      const hasty = details();
+      const token = (await slow.inject({ url: "/v1/signup/options" })).json().form_token;
+      assert.equal((await slow.inject({ method: "POST", url: "/v1/signup", payload: { ...hasty, form_token: token } })).statusCode, 204);
+      assert.equal(await signupOf(hasty.email), 0);
+    } finally {
+      await slow.close();
+    }
+
+    // A person's registration still goes through.
+    const real = details();
+    assert.equal((await post("/v1/signup", real)).statusCode, 204);
+    assert.equal(await signupOf(real.email), 1);
+  });
+
   test("agreement is required once terms are published, and recorded", async () => {
     const strict = await buildApp(appPool, { ...config, termsUrl: "https://example.com/terms" });
     try {
-      const input = details();
+      const input = { ...details(), form_token: await formToken() };
       const refused = await strict.inject({ method: "POST", url: "/v1/signup", payload: input });
       assert.equal(refused.statusCode, 422);
       assert.equal(refused.json().error.code, "terms_required");

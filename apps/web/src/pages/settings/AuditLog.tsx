@@ -42,6 +42,8 @@ const SAID: Record<string, string> = {
   "domain.added": "Added a custom domain",
   "domain.verified": "Showed a custom domain is theirs",
   "domain.removed": "Removed a custom domain",
+  "domain.lapsed": "Custom domain stopped serving: its DNS record was missing for days",
+  "widget.updated": "Changed the sites that may show the widget",
   "sending_domain.added": "Added an address to send email from",
   "sending_domain.updated": "Changed the address email is sent from",
   "sending_domain.verified": "Showed the sending address is theirs",

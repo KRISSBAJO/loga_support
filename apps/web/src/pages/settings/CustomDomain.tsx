@@ -71,9 +71,9 @@ export function CustomDomainSettings({ onError, onChanged }: { onError: (caught:
   };
   const check = () =>
     run(api.verifyDomain, (result) => {
-      if (result.domain?.verified_at) {
+      if (result.domain?.verified_at && !result.domain.missing_since) {
         onChanged();
-        toast.success(`${result.domain.hostname} is yours. Links to your help center now use it.`);
+        toast.success(`${result.domain.hostname} is yours. Links to your help center use it.`);
       }
     });
   const remove = () =>
@@ -192,7 +192,7 @@ export function CustomDomainSettings({ onError, onChanged }: { onError: (caught:
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {!domain.verified_at && (
+                {(!domain.verified_at || domain.missing_since) && (
                   <button onClick={() => void check()} disabled={busy} className={primaryPill}>
                     <RefreshCw size={14} aria-hidden="true" />
                     {busy ? "Checking…" : "Check now"}
@@ -211,8 +211,8 @@ export function CustomDomainSettings({ onError, onChanged }: { onError: (caught:
               </div>
             </div>
 
-            {!domain.verified_at && domain.last_check_error && (
-              <p className="mt-5 rounded-2xl bg-canvas px-4 py-3 leading-relaxed" role="status">
+            {(!domain.verified_at || domain.missing_since) && domain.last_check_error && (
+              <p className={`mt-5 rounded-2xl px-4 py-3 leading-relaxed ${domain.missing_since ? "bg-note text-note-ink" : "bg-canvas"}`} role="status">
                 {domain.last_check_error}
                 {domain.last_checked_at ? <span className="text-muted"> Checked {clockTime(domain.last_checked_at)}.</span> : null}
               </p>
@@ -267,7 +267,8 @@ export function CustomDomainSettings({ onError, onChanged }: { onError: (caught:
       )}
 
       <p className="mt-6 max-w-2xl text-xs leading-relaxed text-muted">
-        A domain serves one workspace. Adding, proving and removing one are written to the audit log. The employee portal stays at its own
+        A domain serves one workspace. Keep the TXT record in place: it is looked at every day, and a domain whose record has been missing
+        for three days stops serving your help center. Adding, proving and removing one are written to the audit log. The employee portal stays at its own
         address.
       </p>
     </>

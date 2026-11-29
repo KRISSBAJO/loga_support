@@ -5,7 +5,7 @@ import { applyBrand } from "../lib/brandColor.ts";
 import { BRAND_NAME } from "../lib/brand.tsx";
 import { Avatar, IconButton, initialsOf } from "../lib/ui.tsx";
 import { ArticleView } from "./Articles.tsx";
-import { closeWidget, embedded } from "./embed.ts";
+import { allowedHere, closeWidget, embedded } from "./embed.ts";
 import { employeePortal } from "./desk.ts";
 import { EmployeeHome } from "./EmployeeHome.tsx";
 import { Home } from "./Home.tsx";
@@ -20,6 +20,7 @@ import { t, type StringKey } from "./strings.ts";
 type State =
   | { status: "loading" }
   | { status: "not_found" }
+  | { status: "not_allowed" }
   | { status: "signed_out"; workspaceName: string; brand: Brand; notice: StringKey | null }
   | { status: "signed_in"; me: PortalMe };
 
@@ -38,6 +39,13 @@ async function start(): Promise<{ state: State; path: string }> {
   const loginToken = fragment.get("token");
   let path = window.location.pathname;
   let notice: StringKey | null = null;
+
+  // Inside another site's page: is that site one the workspace lets show its help center?
+  // Asked before any token is used, so a page that is not allowed gets nothing at all.
+  if (embedded) {
+    const info = await portalApi.info().catch(() => null);
+    if (info && !allowedHere(info.widget_sites)) return { state: { status: "not_allowed" }, path };
+  }
 
   if (identity || loginToken) {
     // Take the token out of the address bar and history before anything else.
@@ -106,6 +114,7 @@ export function PortalApp() {
 
   if (state.status === "loading") return <Centered>{t("common.loading")}</Centered>;
   if (state.status === "not_found") return <Centered>{t("portal.notFound")}</Centered>;
+  if (state.status === "not_allowed") return <Centered>{t("widget.notAllowed")}</Centered>;
 
   const workspaceName = state.status === "signed_in" ? state.me.workspace.name : state.workspaceName;
   const brand = state.status === "signed_in" ? state.me.workspace.brand : state.brand;

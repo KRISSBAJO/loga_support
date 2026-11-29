@@ -35,13 +35,28 @@ export function Signup() {
   const useCase = supports.customers && supports.employees ? "both" : supports.customers ? "customers" : supports.employees ? "employees" : "";
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [options, setOptions] = useState<SignupOptions | null>(null);
+  // Never shown to a person, so anything typed here was typed by a script.
+  const [website, setWebsite] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
 
   useEffect(() => {
-    signupApi.options().then(setOptions, () => undefined);
+    const load = () => signupApi.options().then(setOptions, () => undefined);
+    void load();
+    // The form's token lasts two hours. A form left open is handed a new one well before that.
+    const refresh = window.setInterval(load, 30 * 60 * 1000);
+    return () => window.clearInterval(refresh);
   }, []);
+
+  /** The token this form was handed. If it never arrived, fetch one and give it the few seconds the server expects. */
+  async function formToken(): Promise<string> {
+    if (options?.form_token) return options.form_token;
+    const late = await signupApi.options();
+    setOptions(late);
+    await new Promise((resolve) => window.setTimeout(resolve, 4000));
+    return late.form_token;
+  }
 
   /** What stops the current step, or null when it can move on. */
   function problem(): string | null {
@@ -74,9 +89,10 @@ export function Signup() {
       company_size: size,
       use_case: useCase as "customers" | "employees" | "both",
       accept_terms: acceptTerms,
+      ...(website ? { website } : {}),
     };
     try {
-      await signupApi.start(details);
+      await signupApi.start({ ...details, form_token: await formToken() });
       setSent(true);
     } catch (caught) {
       setError(
@@ -138,6 +154,13 @@ export function Signup() {
       }
     >
       <form onSubmit={next} noValidate>
+        {/* Out of sight and out of the tab order. People leave it empty; scripts fill in every field they find. */}
+        <div aria-hidden="true" className="absolute -left-[9999px] top-auto size-px overflow-hidden">
+          <label>
+            Website
+            <input type="text" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(event) => setWebsite(event.target.value)} />
+          </label>
+        </div>
         {/* Keyed by step so each question eases in and takes focus. */}
         <div key={step} className="signup-step">
           {step === 0 && (

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { lookupTxt, type Tx, type TxtLookup } from "@logaxp/db";
+import { checkDomainOwnership, domainRecordName, domainRecordValue, lookupTxt, type DomainClaim, type Tx, type TxtLookup } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { DomainError } from "../lib/errors.ts";
 
@@ -14,8 +14,6 @@ export type { TxtLookup };
 export { lookupTxt };
 
 export const HOSTNAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
-const RECORD_LABEL = "_logasupport";
-const RECORD_PREFIX = "logasupport-verify=";
 
 const withoutPort = (host: string) => host.replace(/:\d+$/, "").toLowerCase();
 const hostOf = (address: string) => {
@@ -56,15 +54,16 @@ interface DomainRow {
   verified_at: Date | null;
   last_checked_at: Date | null;
   last_check_error: string | null;
+  missing_since: Date | null;
   slug: string;
 }
 
-const txtName = (hostname: string) => `${RECORD_LABEL}.${hostname}`;
-const txtValue = (token: string) => `${RECORD_PREFIX}${token}`;
+const txtName = domainRecordName;
+const txtValue = domainRecordValue;
 
 async function row(tx: Tx): Promise<DomainRow | null> {
   const { rows } = await tx.query<DomainRow>(
-    `SELECT d.hostname::text AS hostname, d.verification_token, d.verified_at, d.last_checked_at, d.last_check_error, w.slug::text AS slug
+    `SELECT d.hostname::text AS hostname, d.verification_token, d.verified_at, d.last_checked_at, d.last_check_error, d.missing_since, w.slug::text AS slug
        FROM custom_domains d JOIN workspaces w ON w.id = d.workspace_id`,
   );
   return rows[0] ?? null;
@@ -81,6 +80,8 @@ export async function domainOverview(tx: Tx, config: Config) {
       verified_at: found.verified_at,
       last_checked_at: found.last_checked_at,
       last_check_error: found.last_check_error,
+      // Set while a proven domain's record is missing: it stops serving a few days after this.
+      missing_since: found.missing_since,
       records: [
         // Shows the domain is theirs. This is the one the check reads.
         { purpose: "ownership", type: "TXT", name: txtName(found.hostname), value: txtValue(found.verification_token) },
@@ -109,7 +110,7 @@ export async function saveDomain(tx: Tx, config: Config, staff: { workspaceId: s
     `INSERT INTO custom_domains (workspace_id, hostname, verification_token) VALUES ($1, $2, $3)
      ON CONFLICT (workspace_id) DO UPDATE
        SET hostname = EXCLUDED.hostname, verification_token = EXCLUDED.verification_token,
-           verified_at = NULL, last_checked_at = NULL, last_check_error = NULL, created_at = now()`,
+           verified_at = NULL, missing_since = NULL, last_checked_at = NULL, last_check_error = NULL, created_at = now()`,
     [staff.workspaceId, hostname, randomBytes(20).toString("hex")],
   );
   await audit(tx, staff, "domain.added", hostname);
@@ -124,27 +125,13 @@ export async function removeDomain(tx: Tx, staff: { workspaceId: string; members
 export async function pendingClaim(tx: Tx): Promise<{ hostname: string; token: string } | null> {
   const found = await row(tx);
   if (!found) throw new DomainError(404, "not_found", "No domain has been added.");
-  return found.verified_at ? null : { hostname: found.hostname, token: found.verification_token };
+  // Nothing to check for a proven domain, unless its record has been missed and may now be back.
+  return found.verified_at && !found.missing_since ? null : { hostname: found.hostname, token: found.verification_token };
 }
 
 /** Reads the domain's DNS. Null when the record is there; otherwise what to tell the administrator. */
-export async function checkOwnership(lookup: TxtLookup, claim: { hostname: string; token: string }): Promise<string | null> {
-  const name = txtName(claim.hostname);
-  let records: string[];
-  try {
-    // A long value is published in pieces; DNS hands them back as an array to be joined.
-    records = (await lookup(name)).map((pieces) => pieces.join("").trim());
-  } catch (error) {
-    const code = (error as { code?: string }).code;
-    if (code === "ENOTFOUND" || code === "ENODATA") {
-      return `No TXT record was found at ${name}. A new record can take up to an hour to be seen.`;
-    }
-    return `The DNS for ${claim.hostname} could not be read just now. Try again in a few minutes.`;
-  }
-  if (records.includes(txtValue(claim.token))) return null;
-  return records.some((record) => record.startsWith(RECORD_PREFIX))
-    ? `The TXT record at ${name} holds a different value. Copy the value shown here exactly.`
-    : `No TXT record with the value shown here was found at ${name}. A new record can take up to an hour to be seen.`;
+export async function checkOwnership(lookup: TxtLookup, claim: DomainClaim): Promise<string | null> {
+  return (await checkDomainOwnership(lookup, claim))?.message ?? null;
 }
 
 /** Writes down what a check found. Refuses a name another workspace has already shown is theirs. */
@@ -155,9 +142,19 @@ export async function recordCheck(
   problem: string | null,
 ): Promise<void> {
   if (problem) {
-    await tx.query("UPDATE custom_domains SET last_checked_at = now(), last_check_error = $1 WHERE verification_token = $2", [problem, claim.token]);
+    // A proven domain in its days of grace keeps the warning it has, which says when it will stop.
+    await tx.query(
+      "UPDATE custom_domains SET last_checked_at = now(), last_check_error = $1 WHERE verification_token = $2 AND verified_at IS NULL",
+      [problem, claim.token],
+    );
     return;
   }
+  const restored = await tx.query(
+    `UPDATE custom_domains SET missing_since = NULL, last_checked_at = now(), last_check_error = NULL
+      WHERE verification_token = $1 AND verified_at IS NOT NULL`,
+    [claim.token],
+  );
+  if (restored.rowCount) return;
   let updated;
   try {
     updated = await tx.query(

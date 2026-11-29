@@ -47,13 +47,16 @@ export function registerPortalApi(app: FastifyInstance, pool: Pool, config: Conf
   /** Public: lets the sign-in page show whose help center this is. */
   app.get("/v1/portal/info", portalOnly, async (request, reply) => {
     const workspace = await withWorkspace(pool, request.portal!.workspaceId, async (tx) => ({
-      name: (await tx.query<{ name: string }>("SELECT name FROM workspaces")).rows[0]!.name,
+      ...(await tx.query<{ name: string; widget_sites: string[] | null }>("SELECT name, widget_origins AS widget_sites FROM workspaces")).rows[0]!,
       brand: await brandFor(tx, PORTAL_LOGO_PATH),
     }));
+    // The sites allowed to show this help center inside their pages; null for any. The help
+    // center reads it and will not draw itself inside a page that is not listed.
+    const { widget_sites: widgetSites, ...shown } = workspace;
     // Nothing here is private, and the widget reads it from the company's own
     // site to dress its button, so any site may read it. No credentials are involved.
     reply.header("access-control-allow-origin", "*");
-    return { workspace, desk: request.portal!.desk };
+    return { workspace: shown, desk: request.portal!.desk, widget_sites: widgetSites };
   });
 
   /** Sign in with a token from the company's backend, or with a link from an email. */
