@@ -104,6 +104,8 @@ export function registerPortalApi(app: FastifyInstance, pool: Pool, config: Conf
     const { workspaceId, desk } = request.portal!;
     const { email } = signInLinkBody.parse(request.body);
     await withWorkspace(pool, workspaceId, async (tx) => {
+      // The demo's customers are made up. Nobody is written to on its behalf.
+      if ((await tx.query<{ demo: boolean }>("SELECT workspace_is_demo() AS demo")).rows[0]?.demo) return;
       // The employee portal knows only listed employees; the help center, only customers.
       const contact = await tx.query<{ id: string }>(
         `SELECT c.id FROM contacts c

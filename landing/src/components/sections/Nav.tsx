@@ -9,18 +9,18 @@ import { Logo } from '../ui/Logo';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 interface NavProps {
-  onExplore: () => void;
+  onInbox?: () => void;
+  onExplore?: () => void;
   theme: Theme;
   onToggleTheme: () => void;
 }
 
-export function Nav({ theme, onToggleTheme, onExplore }: NavProps) {
+export function Nav({ theme, onToggleTheme }: NavProps) {
   const deskUrl = import.meta.env.VITE_AGENT_DESK_URL || (import.meta.env.DEV ? 'http://localhost:4301/' : '/desk/');
   const actions = (
     <>
       <a className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle" href={deskUrl}>Sign in</a>
-      <a href="#ticket-demo" className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover"
-        onClick={() => { setOpen(false); onExplore(); }}>Explore the demo</a>
+      <a className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover" href="/demo">View demo</a>
     </>
   );
   const ids = useMemo(() => navLinks.map((link) => link.id), []);
@@ -102,8 +102,7 @@ export function Nav({ theme, onToggleTheme, onExplore }: NavProps) {
 
           <div className="flex items-center gap-2">
             <div className="hidden items-center gap-2 lg:flex">
-              <a href="#audiences" className="rounded-2xl bg-primary px-5 py-3 text-sm font-semibold text-on-primary hover:bg-primary-hover">Explore the inbox</a>
-              <a href="#ticket-demo" onClick={onExplore} className="rounded-2xl border border-line-strong px-5 py-3 text-sm font-semibold hover:bg-subtle">View demo</a>
+              <a href="/demo" className="rounded-2xl bg-primary px-5 py-3 text-sm font-semibold text-on-primary hover:bg-primary-hover">View demo</a>
             </div>
             <span className="lg:hidden"><ThemeToggle theme={theme} onToggle={onToggleTheme} /></span>
             <button

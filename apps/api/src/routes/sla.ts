@@ -20,6 +20,18 @@ const settingsBody = z.object({
   holidays: z
     .array(z.object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), name: z.string().trim().min(1).max(80) }))
     .max(100),
+  warning_minutes: z.number().int().min(5).max(1_440).nullable().optional(),
+  rules: z
+    .array(
+      z.object({
+        team_id: z.uuid().nullable(),
+        priority: z.enum(["low", "normal", "high", "urgent"]).nullable(),
+        response_target_minutes: z.number().int().min(5).max(43_200),
+        resolution_target_minutes: z.number().int().min(5).max(129_600).nullable(),
+      }),
+    )
+    .max(60)
+    .optional(),
 });
 
 export function registerSlaApi(app: FastifyInstance, pool: Pool, config: Config): void {

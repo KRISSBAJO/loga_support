@@ -280,7 +280,7 @@ describe("notification preferences", () => {
     assert.ok(captured[0]!.text.includes(`${config.webOrigin}/?ticket=${given}`));
     assert.ok(!captured[0]!.text.includes("charged twice for my booking"), "no customer text in the email");
 
-    assert.deepEqual((await get(a.agent, "/v1/staff/preferences")).json(), { notify_assigned: true, notify_customer_reply: true });
+    assert.deepEqual((await get(a.agent, "/v1/staff/preferences")).json(), { notify_assigned: true, notify_customer_reply: true, notify_due_soon: true });
     assert.equal((await put(a.agent, "/v1/staff/preferences", { notify_assigned: false, notify_customer_reply: true })).statusCode, 204);
     captured.length = 0;
     await notifyStaff(appPool, transport, config.webOrigin, jobs[0]!);

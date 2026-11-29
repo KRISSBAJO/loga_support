@@ -22,6 +22,18 @@ export interface SlaSettings {
   response_target_minutes: number;
   resolution_target_minutes: number | null;
   holidays: { day: string; name: string }[];
+  /** Warn this long before a response is due. Null for no warnings. Left out, it is not changed. */
+  warning_minutes?: number | null | undefined;
+  /** Targets for one queue or one priority. Left out, they are not changed. */
+  rules?: SlaRule[] | undefined;
+}
+
+/** A target of its own for a queue, or for a priority. Exactly one of the two is set. */
+export interface SlaRule {
+  team_id: string | null;
+  priority: "low" | "normal" | "high" | "urgent" | null;
+  response_target_minutes: number;
+  resolution_target_minutes: number | null;
 }
 
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -49,17 +61,27 @@ export async function slaSettings(tx: Tx) {
     hours: BusinessHours;
     response_target_minutes: number;
     resolution_target_minutes: number | null;
+    warning_minutes: number | null;
     example_response_due_at: Date;
     example_resolution_due_at: Date | null;
   }>(
-    `SELECT timezone, business_hours AS hours, response_target_minutes, resolution_target_minutes,
+    `SELECT timezone, business_hours AS hours, response_target_minutes, resolution_target_minutes, sla_warning_minutes AS warning_minutes,
             add_business_minutes(now(), response_target_minutes) AS example_response_due_at,
             add_business_minutes(now(), resolution_target_minutes) AS example_resolution_due_at
        FROM workspaces`,
   );
   const holidays = await tx.query<{ day: string; name: string }>("SELECT day::text AS day, name FROM holidays WHERE day >= current_date - 30 ORDER BY day");
+  // Rules for priorities, and for the queues of the desk being worked in.
+  const rules = await tx.query<SlaRule & { team_name: string | null }>(
+    `SELECT s.team_id, tm.name AS team_name, s.priority, s.response_target_minutes, s.resolution_target_minutes
+       FROM sla_targets s LEFT JOIN teams tm ON tm.id = s.team_id
+      WHERE s.priority IS NOT NULL OR tm.id IS NOT NULL
+      ORDER BY (s.priority IS NULL), array_position(ARRAY['urgent', 'high', 'normal', 'low'], s.priority), tm.name`,
+  );
   const row = workspace.rows[0]!;
   return {
+    warning_minutes: row.warning_minutes,
+    rules: rules.rows,
     timezone: row.timezone,
     hours: row.hours,
     response_target_minutes: row.response_target_minutes,
@@ -85,6 +107,29 @@ export async function saveSlaSettings(tx: Tx, actor: Actor, input: SlaSettings):
     "UPDATE workspaces SET timezone = $1, business_hours = $2, response_target_minutes = $3, resolution_target_minutes = $4",
     [input.timezone, JSON.stringify(hours), input.response_target_minutes, input.resolution_target_minutes],
   );
+  if (input.warning_minutes !== undefined) await tx.query("UPDATE workspaces SET sla_warning_minutes = $1", [input.warning_minutes]);
+  if (input.rules) {
+    const seen = new Set<string>();
+    for (const rule of input.rules) {
+      if ((rule.team_id === null) === (rule.priority === null)) {
+        throw new DomainError(422, "invalid_rule", "A target is for one queue or for one priority.");
+      }
+      const key = rule.team_id ?? rule.priority!;
+      if (seen.has(key)) throw new DomainError(422, "invalid_rule", "There can be one target for each queue and each priority.");
+      seen.add(key);
+      if (rule.team_id && (await tx.query("SELECT 1 FROM teams WHERE id = $1", [rule.team_id])).rowCount === 0) {
+        throw new DomainError(422, "invalid_rule", "That queue does not exist.");
+      }
+    }
+    // Only what this desk can see is replaced: another desk's queues keep their targets.
+    await tx.query("DELETE FROM sla_targets WHERE priority IS NOT NULL OR team_id IN (SELECT id FROM teams)");
+    for (const rule of input.rules) {
+      await tx.query(
+        "INSERT INTO sla_targets (workspace_id, team_id, priority, response_target_minutes, resolution_target_minutes) VALUES ($1, $2, $3, $4, $5)",
+        [actor.workspaceId, rule.team_id, rule.priority, rule.response_target_minutes, rule.resolution_target_minutes],
+      );
+    }
+  }
   await tx.query("DELETE FROM holidays WHERE day >= current_date - 30");
   for (const holiday of input.holidays) {
     await tx.query("INSERT INTO holidays (workspace_id, day, name) VALUES ($1, $2, $3) ON CONFLICT (workspace_id, day) DO UPDATE SET name = EXCLUDED.name", [
@@ -99,7 +144,13 @@ export async function saveSlaSettings(tx: Tx, actor: Actor, input: SlaSettings):
     [
       actor.workspaceId,
       actor.membershipId,
-      JSON.stringify({ timezone: input.timezone, response_target_minutes: input.response_target_minutes, resolution_target_minutes: input.resolution_target_minutes }),
+      JSON.stringify({
+        timezone: input.timezone,
+        response_target_minutes: input.response_target_minutes,
+        resolution_target_minutes: input.resolution_target_minutes,
+        ...(input.warning_minutes !== undefined ? { warning_minutes: input.warning_minutes ?? "off" } : {}),
+        ...(input.rules ? { rules: input.rules.length } : {}),
+      }),
     ],
   );
 }

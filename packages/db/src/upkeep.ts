@@ -104,6 +104,13 @@ export async function recheckCustomDomains(pool: Pool, lookup: TxtLookup = looku
   return lapsed;
 }
 
+// --- The public demo ---------------------------------------------------------
+
+/** Moves the demo workspace's dates forward so it does not grow old. Returns the days moved. */
+export async function refreshDemoWorkspace(pool: Pool): Promise<number> {
+  return (await pool.query<{ days: number }>("SELECT refresh_demo_workspace() AS days")).rows[0]?.days ?? 0;
+}
+
 // --- Uploads nobody sent -----------------------------------------------------
 
 /** A file uploaded to a reply box and never sent is kept this long. */

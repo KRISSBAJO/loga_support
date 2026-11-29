@@ -108,6 +108,7 @@ export const JOBS = {
   recheckSendingDomains: "recheck_sending_domains",
   recheckCustomDomains: "recheck_custom_domains",
   sweepAbandonedUploads: "sweep_abandoned_uploads",
+  refreshDemo: "refresh_demo",
 } as const;
 
 /**
@@ -142,6 +143,42 @@ export async function recordSlaBreaches(pool: Pool): Promise<number> {
     });
   }
   return recorded;
+}
+
+/**
+ * Warns of responses that will be late soon, where the workspace has asked
+ * for that: once for each due time, in the request's history and, when the
+ * request has an owner who wants it, by email. Returns how many were warned of.
+ */
+export async function warnOfDueResponses(pool: Pool): Promise<number> {
+  const workspaces = await pool.query<{ id: string }>("SELECT list_workspace_ids() AS id");
+  let warned = 0;
+  for (const { id } of workspaces.rows) {
+    warned += await withWorkspace(pool, id, async (tx) => {
+      const soon = await tx.query<{ id: string; assignee_id: string | null }>(
+        `WITH soon AS (
+           UPDATE tickets t SET response_warned_for = t.next_response_due_at
+             FROM workspaces w
+            WHERE w.id = t.workspace_id AND w.sla_warning_minutes IS NOT NULL
+              AND t.status = 'open' AND t.next_response_due_at > now()
+              AND t.next_response_due_at <= now() + make_interval(mins => w.sla_warning_minutes)
+              AND t.response_warned_for IS DISTINCT FROM t.next_response_due_at
+        RETURNING t.id, t.workspace_id, t.next_response_due_at, t.assignee_id
+         ), noted AS (
+           INSERT INTO ticket_events (workspace_id, ticket_id, type, actor_type, data)
+           SELECT workspace_id, id, 'sla.response_warning', 'system', jsonb_build_object('due_at', next_response_due_at) FROM soon
+         )
+         SELECT id, assignee_id FROM soon`,
+      );
+      for (const ticket of soon.rows) {
+        if (!ticket.assignee_id) continue;
+        const payload: NotifyStaffPayload = { workspaceId: id, membershipId: ticket.assignee_id, ticketId: ticket.id, kind: "due_soon" };
+        await enqueueJob(tx, JOBS.notifyStaff, payload);
+      }
+      return soon.rowCount ?? 0;
+    });
+  }
+  return warned;
 }
 
 /** Tells an approver on the employee desk that a request is waiting for their decision. */
@@ -340,12 +377,12 @@ export interface SendSignupEmailPayload {
   signupId: string;
 }
 
-/** An email to an agent about their own work: a ticket was given to them, or their customer replied. */
+/** An email to an agent about their own work: a ticket was given to them, their customer replied, or a reply is nearly late. */
 export interface NotifyStaffPayload {
   workspaceId: string;
   membershipId: string;
   ticketId: string;
-  kind: "assigned" | "customer_reply";
+  kind: "assigned" | "customer_reply" | "due_soon";
 }
 
 export interface SendStaffSignInLinkPayload {

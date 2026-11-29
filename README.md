@@ -253,6 +253,19 @@ The last piece of Release 3. Under Settings, **Email sending**, a workspace can 
 
 Tested in `apps/api/test/sending-domain.test.ts` with a stand-in for DNS: the message as it would go on the wire carries the company's From and a `DKIM-Signature` naming its domain and selector, and the signing key matches the published one. Not yet proven: delivery through a real email provider and a real receiving server's verdict on the signature, and a real DNS record being found. Some providers refuse a From address at a domain they have not themselves verified, which would need that provider's own domain setup as well. Not built: rotating a key without a gap, and receiving mail at the company's address.
 
+## Public demo
+
+"View demo" on the landing page opens `/demo` there: one question (customers, employees or both), then a list of things to look at beside a live view of each. The view is the product itself, not a recording, signed in to one demo workspace that anyone may walk round. On a small screen each topic opens in its own tab instead.
+
+- **Setting it up.** `pnpm demo:setup` creates the demo workspace once: a made-up ferry company with nine customer requests, four published articles, an incident, an organization, and an employee desk with three staff requests. `DEMO_WORKSPACE_SLUG` (default `demo`) is its address. Nobody has a usable password there; set `DEMO_ADMIN_EMAIL` to a real address before running it to have an administrator who can sign in by emailed link and edit the content.
+- **Walking in.** The product's `/demo?topic=<inbox|request|reports|knowledge|incidents|customers|employee>` asks `POST /v1/demo/session`, which signs the browser in as the demo's visitor for two hours and goes to that page. The help center's `/?demo` does the same as the demo's sample customer (`POST /v1/portal/demo-session`). With no demo workspace both say there is none, and the landing page offers sign-up instead.
+- **Nothing a visitor does is saved.** The visitor is a member of staff flagged `demo_visitor`. Every staff route passes through `requireStaff`, which refuses anything but a read from them (403 `demo_read_only`), whatever their role allows. `requireCustomer` does the same for everyone in the demo workspace's help center. The desk shows a bar saying so, with a way to start a workspace of one's own. The demo's own staff are not restricted, which is how its content is looked after.
+- **Nobody is emailed.** The demo's people are made up: its sample replies are recorded as delivered, and a sign-in link asked for in its help center is not sent.
+- **It does not grow old.** The worker moves the demo's dates forward a whole number of days each day (`refresh_demo_workspace`), so what was due in two hours yesterday is due in two hours today.
+- There is one demo workspace. The live view on the landing page is a frame, which needs the landing page and the product to share a site (`www.example.com` and `app.example.com` do); "Open in a new tab" works regardless. Set `VITE_AGENT_DESK_URL` when building the landing page.
+
+Tested in `apps/api/test/demo.test.ts`. Not built: an employee-portal side for visitors, and a way to reset the demo if its own staff change it.
+
 ## Backups and recovery
 
 Release 5, part five. Two commands, and a target.

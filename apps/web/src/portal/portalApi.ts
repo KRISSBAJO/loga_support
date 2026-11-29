@@ -122,6 +122,11 @@ export const portalApi = {
     });
     if (session?.session_token) setSessionToken(session.session_token);
   },
+  /** In the public demo: come in as its sample customer, with no email. Fails anywhere else. */
+  enterDemo: async () => {
+    const session = await request<{ session_token: string } | undefined>("/v1/portal/demo-session", { method: "POST", body: { embedded } });
+    if (session?.session_token) setSessionToken(session.session_token);
+  },
   signOut: async () => {
     await request<void>("/v1/portal/session", { method: "DELETE" });
     setSessionToken(null);

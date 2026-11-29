@@ -24,10 +24,23 @@ function takeBillingReturn(): BillingReturn | null {
 }
 const billingReturn = takeBillingReturn();
 
+type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers";
+/** A link can open the desk on one of its pages: /?screen=reports. Read once and taken out of the address. */
+function takeOpeningScreen(): Screen | null {
+  const params = new URLSearchParams(window.location.search);
+  const asked = params.get("screen");
+  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers") return null;
+  params.delete("screen");
+  const rest = params.toString();
+  window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+  return asked;
+}
+const openingScreen = takeOpeningScreen();
+
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [screen, setScreen] = useState<"inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers">(billingReturn ? "settings" : "inbox");
+  const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : (openingScreen ?? "inbox"));
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
 
   const loadSession = useCallback(async () => {
@@ -48,48 +61,72 @@ export function App() {
   }
   if (me === null) return <SignIn onSignedIn={loadSession} />;
 
-  if (screen === "settings" && canOpenSettings(me)) {
+  const page = (() => {
+    if (screen === "settings" && canOpenSettings(me)) {
+      return (
+        <Settings
+          me={me}
+          initialSection={settingsSection}
+          billingReturn={billingReturn}
+          onBillingChanged={() => void loadSession()}
+          onBack={() => setScreen("inbox")}
+          onSessionExpired={() => setMe(null)}
+        />
+      );
+    }
+
+    if (screen === "customers" && me.desk === "customer") {
+      return <Customers me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+    }
+    if (screen === "incidents") {
+      return <Incidents me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+    }
+    if (screen === "knowledge") {
+      return <Knowledge me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+    }
+    if (screen === "reports") {
+      return <Reports me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+    }
+
     return (
-      <Settings
+      <Inbox
         me={me}
-        initialSection={settingsSection}
-        billingReturn={billingReturn}
-        onBillingChanged={() => void loadSession()}
-        onBack={() => setScreen("inbox")}
+        onOpenReports={() => setScreen("reports")}
+        onOpenKnowledge={() => setScreen("knowledge")}
+        onOpenIncidents={() => setScreen("incidents")}
+        onOpenCustomers={() => setScreen("customers")}
+        onOpenSettings={(section) => {
+          setSettingsSection(section);
+          setScreen("settings");
+        }}
+        onSignOut={async () => {
+          await api.signOut();
+          setMe(null);
+        }}
         onSessionExpired={() => setMe(null)}
       />
     );
-  }
+  })();
 
-  if (screen === "customers" && me.desk === "customer") {
-    return <Customers me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
-  }
-  if (screen === "incidents") {
-    return <Incidents me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
-  }
-  if (screen === "knowledge") {
-    return <Knowledge me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
-  }
-  if (screen === "reports") {
-    return <Reports me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
-  }
-
+  if (!me.demo) return page;
   return (
-    <Inbox
-      me={me}
-      onOpenReports={() => setScreen("reports")}
-      onOpenKnowledge={() => setScreen("knowledge")}
-      onOpenIncidents={() => setScreen("incidents")}
-      onOpenCustomers={() => setScreen("customers")}
-      onOpenSettings={(section) => {
-        setSettingsSection(section);
-        setScreen("settings");
-      }}
-      onSignOut={async () => {
-        await api.signOut();
-        setMe(null);
-      }}
-      onSessionExpired={() => setMe(null)}
-    />
+    <div className="flex h-full flex-col">
+      <DemoBar />
+      <div className="min-h-0 flex-1">{page}</div>
+    </div>
+  );
+}
+
+/** Shown above the desk to a visitor in the public demo, so it is never mistaken for their own workspace. */
+function DemoBar() {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-ink px-4 py-2 text-center text-[13px] text-white" role="status">
+      <span>
+        <strong className="font-semibold">You are in the demo.</strong> Look round as much as you like: nothing you do here is saved.
+      </span>
+      <a href="/signup" className="rounded-full bg-primary px-3.5 py-1 font-semibold text-on-primary transition-colors hover:bg-primary-hover">
+        Start free with your own data
+      </a>
+    </div>
   );
 }

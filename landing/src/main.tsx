@@ -5,6 +5,7 @@ import '@fontsource-variable/geist';
 import '@fontsource-variable/geist-mono';
 import './index.css';
 import { App } from './App';
+import { DemoPage } from './components/demo/DemoPage';
 
 const root = document.getElementById('root');
 if (!root) {
@@ -13,6 +14,7 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    {/* "View demo" is a page of its own; everything else is the home page. */}
+    {window.location.pathname.replace(/\/$/, '') === '/demo' ? <DemoPage /> : <App />}
   </StrictMode>,
 );

@@ -363,7 +363,16 @@ export function Conversation(props: Props) {
           <div className="shrink-0 px-6 pb-5">
             <p className="mx-auto flex max-w-3xl items-start gap-2.5 rounded-2xl border border-line bg-canvas px-5 py-4 leading-relaxed text-muted">
               <Lock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-              {props.readOnlyRole ? (
+              {props.me.demo ? (
+                <span>
+                  <span className="font-medium text-ink">This is where an agent replies.</span> In the demo you can read everything and nothing is
+                  sent or saved.{" "}
+                  <a href="/signup" className="font-medium text-ink underline underline-offset-2">
+                    Start free
+                  </a>{" "}
+                  to answer a request of your own.
+                </span>
+              ) : props.readOnlyRole ? (
                 <span>
                   <span className="font-medium text-ink">Your role is read-only.</span> You can read everything here. Replying and changing a
                   request are for people whose role allows it; a workspace administrator can change yours.

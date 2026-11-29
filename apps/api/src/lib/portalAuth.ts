@@ -116,6 +116,14 @@ export function requireCustomer(pool: Pool) {
     const token = portalSessionToken(request);
     if (!token) throw unauthorized();
 
+    // The demo's help center is open to anyone, so nobody writes in it.
+    if (request.method !== "GET" && request.routeOptions.url !== "/v1/portal/session") {
+      const demo = await withWorkspace(pool, portal.workspaceId, (tx) => tx.query<{ demo: boolean }>("SELECT workspace_is_demo() AS demo"));
+      if (demo.rows[0]?.demo) {
+        throw new DomainError(403, "demo_read_only", "This is the demo, so nothing is saved. Start a free workspace to try it for real.");
+      }
+    }
+
     const session = await withWorkspace(pool, portal.workspaceId, (tx) =>
       tx.query<{
         id: string;

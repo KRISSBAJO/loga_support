@@ -17,6 +17,8 @@ export async function notifyStaff(
     const { rows } = await tx.query<{
       notify_assigned: boolean;
       notify_customer_reply: boolean;
+      notify_due_soon: boolean;
+      waiting_on: string;
       email: string | null;
       reference: string;
       subject: string;
@@ -26,7 +28,7 @@ export async function notifyStaff(
       desk: string;
       can_see: boolean;
     }>(
-      `SELECT m.notify_assigned, m.notify_customer_reply, staff_email_for_membership(m.id) AS email,
+      `SELECT m.notify_assigned, m.notify_customer_reply, m.notify_due_soon, t.waiting_on, staff_email_for_membership(m.id) AS email,
               t.reference, t.subject, t.status, t.assignee_id, w.name AS workspace_name, t.desk,
               staff_can_see(m.id, t.desk, t.service_id, t.confidential) AS can_see
          FROM staff_memberships m
@@ -40,13 +42,19 @@ export async function notifyStaff(
     // Chosen off, or no longer true by the time the job ran.
     if (payload.kind === "assigned" && !row.notify_assigned) return null;
     if (payload.kind === "customer_reply" && !row.notify_customer_reply) return null;
+    // Answered in the meantime: nothing is late any more.
+    if (payload.kind === "due_soon" && (!row.notify_due_soon || row.waiting_on !== "team" || row.status !== "open")) return null;
     if (row.assignee_id !== payload.membershipId || row.status === "closed") return null;
     // Nobody is written to about a request they may not see, whatever queued this.
     if (!row.can_see) return null;
 
     const link = `${webOrigin}/?${row.desk === "employee" ? "desk=employee&" : ""}ticket=${payload.ticketId}`;
     const what =
-      payload.kind === "assigned" ? "A ticket was assigned to you" : "The customer replied on your ticket";
+      payload.kind === "assigned"
+        ? "A ticket was assigned to you"
+        : payload.kind === "due_soon"
+          ? "A reply on your ticket is due soon"
+          : "The customer replied on your ticket";
     return {
       to: row.email,
       fromName: `${row.workspace_name} on ${BRAND_NAME}`,

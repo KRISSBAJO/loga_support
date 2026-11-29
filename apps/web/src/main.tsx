@@ -7,6 +7,7 @@ import { Docs } from "./docs/Docs.tsx";
 import "./index.css";
 import { OpsApp } from "./ops/OpsApp.tsx";
 import { Toaster } from "./lib/toast.tsx";
+import { DemoEntry } from "./pages/DemoEntry.tsx";
 import { Invite } from "./pages/Invite.tsx";
 import { SignInLink } from "./pages/SignInLink.tsx";
 import { Signup } from "./signup/Signup.tsx";
@@ -24,6 +25,7 @@ const PortalApp = isPortal ? (await import("./portal/PortalApp.tsx")).PortalApp 
 // Registration lives on the app's own host, beside the agent desk.
 function screen() {
   if (PortalApp) return <PortalApp />;
+  if (window.location.pathname === "/demo") return <DemoEntry />;
   if (window.location.pathname === "/signup") return <Signup />;
   if (window.location.pathname === "/signup/verify") return <Verify />;
   if (window.location.pathname === "/sign-in") return <SignInLink />;

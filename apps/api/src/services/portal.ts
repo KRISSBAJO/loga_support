@@ -166,10 +166,10 @@ export async function addCustomerReply(tx: Tx, input: CustomerReplyInput): Promi
             resolved_at = NULL,
             reopen_until = NULL,
             resolution_reason = NULL,
-            next_response_due_at = add_business_minutes(now(), w.response_target_minutes),
+            next_response_due_at = add_business_minutes(now(), (SELECT rule.response_minutes FROM sla_target_for(t.team_id, t.priority) AS rule)),
             response_breached_at = NULL,
             resolution_due_at = CASE
-              WHEN t.status <> 'open' THEN add_business_minutes(now(), w.resolution_target_minutes)
+              WHEN t.status <> 'open' THEN add_business_minutes(now(), (SELECT rule.resolution_minutes FROM sla_target_for(t.team_id, t.priority) AS rule))
               WHEN t.resolution_due_at IS NOT NULL THEN t.resolution_due_at
               WHEN t.resolution_remaining_minutes IS NOT NULL THEN add_business_minutes(now(), greatest(t.resolution_remaining_minutes, 1))
               ELSE NULL END,

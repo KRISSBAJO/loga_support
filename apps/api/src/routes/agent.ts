@@ -26,6 +26,8 @@ import { removeStoredFiles } from "../services/attachments.ts";
 import { createSavedReply, deleteSavedReply, listMembers, listSavedReplies } from "../services/desk.ts";
 import {
   assignTicket,
+  PRIORITIES,
+  setPriority,
   getTicketForAgent,
   inboxCounts,
   listEvents,
@@ -45,7 +47,8 @@ const signInBody = z.object({
   password: z.string().min(1).max(500),
 });
 const signInLinkBody = z.object({ email: z.email().max(320) });
-const staffPreferencesBody = z.object({ notify_assigned: z.boolean(), notify_customer_reply: z.boolean() });
+const staffPreferencesBody = z.object({ notify_assigned: z.boolean(), notify_customer_reply: z.boolean(), notify_due_soon: z.boolean().optional() });
+const priorityBody = z.object({ priority: z.enum(PRIORITIES) });
 const linkSessionBody = z.object({
   token: z.string().min(20).max(200),
   workspace: z.string().trim().min(1).max(40).optional(),
@@ -147,6 +150,8 @@ export function registerAgentApi(
       // What this person may do, and the name of the role that says so.
       role_name: staff.roleName,
       permissions: staff.permissions,
+      // The public demo's visitor: the desk says so, and says that nothing is saved.
+      demo: staff.demoVisitor,
       // The desks this person has been given, and the one this answer is for.
       desks: staff.desks,
       desk: staff.desk,
@@ -166,8 +171,8 @@ export function registerAgentApi(
   app.get("/v1/staff/preferences", staffOnly, async (request) => {
     const staff = request.staff!;
     const found = await withWorkspace(pool, staff.workspaceId, (tx) =>
-      tx.query<{ notify_assigned: boolean; notify_customer_reply: boolean }>(
-        "SELECT notify_assigned, notify_customer_reply FROM staff_memberships WHERE id = $1",
+      tx.query<{ notify_assigned: boolean; notify_customer_reply: boolean; notify_due_soon: boolean }>(
+        "SELECT notify_assigned, notify_customer_reply, notify_due_soon FROM staff_memberships WHERE id = $1",
         [staff.membershipId],
       ),
     );
@@ -178,10 +183,11 @@ export function registerAgentApi(
     const staff = request.staff!;
     const body = staffPreferencesBody.parse(request.body);
     await withWorkspace(pool, staff.workspaceId, (tx) =>
-      tx.query("UPDATE staff_memberships SET notify_assigned = $2, notify_customer_reply = $3 WHERE id = $1", [
+      tx.query("UPDATE staff_memberships SET notify_assigned = $2, notify_customer_reply = $3, notify_due_soon = COALESCE($4, notify_due_soon) WHERE id = $1", [
         staff.membershipId,
         body.notify_assigned,
         body.notify_customer_reply,
+        body.notify_due_soon ?? null,
       ]),
     );
     return reply.code(204).send();
@@ -296,6 +302,17 @@ export function registerAgentApi(
         assigneeId: body.assignee_id,
         teamId: body.team_id,
       }),
+    );
+    return reply.code(204).send();
+  });
+
+  /** Say how pressing a request is. */
+  app.post("/v1/agent/tickets/:id/priority", workOnly, async (request, reply) => {
+    const staff = request.staff!;
+    const { id } = idParams.parse(request.params);
+    const { priority } = priorityBody.parse(request.body);
+    await withWorkspace(pool, staff.workspaceId, (tx) =>
+      setPriority(tx, { workspaceId: staff.workspaceId, ticketId: id, membershipId: staff.membershipId, priority }),
     );
     return reply.code(204).send();
   });

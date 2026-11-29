@@ -127,6 +127,9 @@ export async function resolveContact(
   return contactId;
 }
 
+export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
 export interface CreateTicketInput {
   workspaceId: string;
   applicationId: string;
@@ -137,6 +140,8 @@ export interface CreateTicketInput {
   body: string;
   /** What the request is about, as the connected app labels it. Drives routing. */
   category?: string | undefined;
+  /** How pressing it is. Normal unless the connected application says otherwise. */
+  priority?: Priority | undefined;
   /** Only ever populated from a signed token or an authenticated server call. */
   verifiedContext?: Record<string, ContextValue> | undefined;
   contextSource: "server_api" | "identity_token";
@@ -192,14 +197,18 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
       ? input.customer.contactId
       : await resolveContact(tx, input.workspaceId, input.applicationId, input.customer);
 
+  const category = input.category ?? null;
+  const priority = input.priority ?? "normal";
+  const teamId = await routeTicket(tx, input.applicationId, category);
+
+  // The targets are those of the request's priority or its queue, where the workspace has set any.
   const settings = await tx.query<{ ticket_prefix: string; response_target_minutes: number; resolution_target_minutes: number | null }>(
-    "SELECT ticket_prefix, response_target_minutes, resolution_target_minutes FROM workspaces",
+    `SELECT w.ticket_prefix, rule.response_minutes AS response_target_minutes, rule.resolution_minutes AS resolution_target_minutes
+       FROM workspaces w, sla_target_for($1, $2) AS rule`,
+    [teamId, priority],
   );
   const workspace = settings.rows[0];
   if (!workspace) throw new Error("Workspace row not visible inside its own transaction");
-
-  const category = input.category ?? null;
-  const teamId = await routeTicket(tx, input.applicationId, category);
 
   // References are random, so a collision is possible and simply retried.
   let ticket: { id: string; reference: string; created_at: Date; desk: string } | undefined;
@@ -208,8 +217,8 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
     const inserted = await tx.query<{ id: string; reference: string; created_at: Date; desk: string }>(
       `INSERT INTO tickets
          (workspace_id, reference, subject, application_id, environment_id, contact_id, next_response_due_at,
-          category, team_id, resolution_due_at)
-       VALUES ($1, $2, $3, $4, $5, $6, add_business_minutes(now(), $7), $8, $9, add_business_minutes(now(), $10))
+          category, team_id, resolution_due_at, priority)
+       VALUES ($1, $2, $3, $4, $5, $6, add_business_minutes(now(), $7), $8, $9, add_business_minutes(now(), $10), $11)
        ON CONFLICT (workspace_id, reference) DO NOTHING
        RETURNING id, reference, created_at, desk`,
       [
@@ -223,6 +232,7 @@ export async function createTicket(tx: Tx, input: CreateTicketInput): Promise<Cr
         category,
         teamId,
         workspace.resolution_target_minutes,
+        priority,
       ],
     );
     ticket = inserted.rows[0];
@@ -327,7 +337,7 @@ function filterClause(filter: TicketFilter): { where: string; params: unknown[];
 export async function listTickets(tx: Tx, filter: TicketFilter) {
   const { where, params, order } = filterClause(filter);
   const { rows } = await tx.query(
-    `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category,
+    `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.priority,
             t.assignee_id, sm.display_name AS assignee_name,
             t.team_id, tm.name AS team_name,
             t.next_response_due_at, t.created_at, t.updated_at,
@@ -378,7 +388,7 @@ export async function inboxCounts(tx: Tx, membershipId: string) {
 
 export async function getTicketForAgent(tx: Tx, ticketId: string) {
   const ticketResult = await tx.query(
-    `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category,
+    `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.priority,
             t.assignee_id, sm.display_name AS assignee_name,
             t.team_id, tm.name AS team_name,
             t.next_response_due_at, t.first_response_at, t.resolved_at, t.resolution_reason,
@@ -669,6 +679,26 @@ export async function assignTicket(tx: Tx, input: AssignInput): Promise<void> {
       ...(input.teamId !== undefined ? { team_id: input.teamId } : {}),
     },
   );
+}
+
+/**
+ * Says how pressing a request is. Raising it can bring its due times forward
+ * (the database does that, by the workspace's targets); nothing pushes them back.
+ */
+export async function setPriority(tx: Tx, input: { workspaceId: string; ticketId: string; membershipId: string; priority: Priority }): Promise<void> {
+  await lockTicket(tx, input.ticketId);
+  const changed = await tx.query<{ was: Priority }>(
+    `UPDATE tickets t SET priority = $2, version = version + 1, updated_at = now()
+       FROM (SELECT priority AS was FROM tickets WHERE id = $1) before
+      WHERE t.id = $1 AND t.priority <> $2
+  RETURNING before.was`,
+    [input.ticketId, input.priority],
+  );
+  if (!changed.rows[0]) return;
+  await recordEvent(tx, input.workspaceId, input.ticketId, "ticket.priority_changed", { type: "staff", id: input.membershipId }, {
+    from: changed.rows[0].was,
+    to: input.priority,
+  });
 }
 
 export async function resolveTicket(

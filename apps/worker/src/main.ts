@@ -1,4 +1,4 @@
-import { applyRetention, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads } from "@logaxp/db";
+import { applyRetention, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -97,7 +97,7 @@ const runner = await run({
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`, `7 * * * * ${JOBS.refreshDemo}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -134,7 +134,7 @@ const runner = await run({
         typeof job?.workspaceId !== "string" ||
         typeof job.membershipId !== "string" ||
         typeof job.ticketId !== "string" ||
-        (job.kind !== "assigned" && job.kind !== "customer_reply")
+        (job.kind !== "assigned" && job.kind !== "customer_reply" && job.kind !== "due_soon")
       ) {
         throw new Error("Malformed notify_staff payload");
       }
@@ -143,6 +143,10 @@ const runner = await run({
     [JOBS.recheckSendingDomains]: async (_payload, helpers) => {
       const lapsed = await recheckSendingDomains(appPool);
       if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
+    },
+    [JOBS.refreshDemo]: async (_payload, helpers) => {
+      const days = await refreshDemoWorkspace(appPool);
+      if (days > 0) helpers.logger.info(`the demo workspace's dates were moved forward ${days} day(s)`);
     },
     [JOBS.recheckCustomDomains]: async (_payload, helpers) => {
       const lapsed = await recheckCustomDomains(appPool);
@@ -163,6 +167,8 @@ const runner = await run({
       if (acted > 0) helpers.logger.info(`automation looked at ${acted} waiting request(s)`);
     },
     [JOBS.recordSlaBreaches]: async (_payload, helpers) => {
+      const warned = await warnOfDueResponses(appPool);
+      if (warned > 0) helpers.logger.info(`${warned} response(s) are due soon`);
       const missed = await recordSlaBreaches(appPool);
       if (missed > 0) helpers.logger.info(`recorded ${missed} missed service target(s)`);
     },

@@ -7,7 +7,7 @@ import { requireApiKey } from "../lib/auth.ts";
 import { DomainError } from "../lib/errors.ts";
 import { recordIntegrationFailure, recordIntegrationSuccess } from "../services/integration.ts";
 import { validateFieldValues, writeFieldValues } from "../services/fields.ts";
-import { createTicket, type CreatedTicket } from "../services/tickets.ts";
+import { createTicket, PRIORITIES, type CreatedTicket } from "../services/tickets.ts";
 
 // The server API: called by a company's backend with an environment API key.
 // Context sent here is treated as verified because the caller is authenticated.
@@ -23,6 +23,8 @@ const createTicketBody = z.object({
   subject: z.string().trim().min(1).max(300),
   body: z.string().trim().min(1).max(20_000),
   category: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).optional(),
+  // How pressing it is. Normal when left out.
+  priority: z.enum(PRIORITIES).optional(),
   context: z.record(z.string(), z.union([z.string().max(2_000), z.number(), z.boolean()])).optional(),
   // Custom fields the workspace has defined, such as a priority. Not verified context.
   fields: z.record(z.string().max(63), z.union([z.string().max(500), z.number(), z.boolean()])).optional(),
@@ -102,6 +104,7 @@ export function registerServerApi(app: FastifyInstance, pool: Pool, config: Conf
           subject: body.subject,
           body: body.body,
           category: body.category,
+          priority: body.priority,
           verifiedContext: body.context,
           contextSource: "server_api",
           channel: "api",

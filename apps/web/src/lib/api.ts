@@ -614,6 +614,8 @@ export interface WorkspaceChoices {
 }
 
 export interface Me {
+  /** True for a visitor to the public demo: they can look round, and nothing they do is saved. */
+  demo?: boolean;
   membership_id: string;
   display_name: string;
   role: "admin" | "agent";

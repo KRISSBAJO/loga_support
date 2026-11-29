@@ -35,6 +35,8 @@ export interface StaffContext {
   desks: Desk[];
   /** The desk this request is working in. */
   desk: Desk;
+  /** True for the public demo's visitor: someone with no account, who may look and not touch. */
+  demoVisitor: boolean;
 }
 
 export interface ApiClientContext {
@@ -59,9 +61,10 @@ const dummyHash = hashPassword(randomToken());
 export async function createStaffSession(
   db: Pool | Tx,
   account: { staffUserId: string; workspaceId: string; membershipId: string },
+  hours = STAFF_SESSION_HOURS,
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = randomToken();
-  const expiresAt = new Date(Date.now() + STAFF_SESSION_HOURS * 60 * 60 * 1000);
+  const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
   await db.query(
     `INSERT INTO staff_sessions (token_hash, staff_user_id, workspace_id, membership_id, expires_at)
      VALUES ($1, $2, $3, $4, $5)`,
@@ -200,8 +203,8 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
 
   // Re-read the membership on every request so deactivation takes effect at once.
   const membership = await withWorkspace(pool, row.workspace_id, (tx) =>
-    tx.query<{ role: "admin" | "agent"; display_name: string; desks: Desk[]; custom: string[] | null; custom_name: string | null }>(
-      `SELECT m.role, m.display_name, m.desks, r.permissions AS custom, r.name AS custom_name
+    tx.query<{ role: "admin" | "agent"; display_name: string; desks: Desk[]; custom: string[] | null; custom_name: string | null; demo_visitor: boolean }>(
+      `SELECT m.role, m.display_name, m.desks, r.permissions AS custom, r.name AS custom_name, m.demo_visitor
          FROM staff_memberships m LEFT JOIN roles r ON r.id = m.custom_role_id
         WHERE m.id = $1 AND m.deactivated_at IS NULL`,
       [row.membership_id],
@@ -220,8 +223,12 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
     displayName: member.display_name,
     desks: member.desks,
     desk: "customer",
+    demoVisitor: member.demo_visitor,
   };
 }
+
+/** The writes a demo visitor's browser makes on its own, which change nothing anyone else sees. */
+const OPEN_TO_DEMO_VISITOR = new Set(["/v1/agent/tickets/:id/presence"]);
 
 /** Guards agent-desk routes. Also rejects state-changing requests from another origin. */
 export function requireStaff(pool: Pool, config: Config) {
@@ -234,6 +241,12 @@ export function requireStaff(pool: Pool, config: Config) {
     const staff = token ? await loadStaffContext(pool, token) : null;
     if (!staff) throw unauthorized();
     request.staff = staff;
+
+    // The demo's visitor is anyone at all. They can read what an agent reads and change nothing,
+    // whatever the route: this is the one place every staff route passes through.
+    if (staff.demoVisitor && request.method !== "GET" && !OPEN_TO_DEMO_VISITOR.has(request.routeOptions.url ?? "")) {
+      throw new DomainError(403, "demo_read_only", "This is the demo, so nothing is saved. Start a free workspace to try it for real.");
+    }
 
     // A workspace with no plan can be read but not worked in. See lib/plan.ts.
     if (request.method !== "GET" && !OPEN_WHEN_PAUSED.has(request.routeOptions.url ?? "")) {

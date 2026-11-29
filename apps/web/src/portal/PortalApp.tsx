@@ -60,6 +60,12 @@ async function start(): Promise<{ state: State; path: string }> {
     window.history.replaceState(null, "", path);
   }
 
+  // The public demo's "see what your customers see" link: come in as its sample customer.
+  if (new URLSearchParams(window.location.search).has("demo")) {
+    window.history.replaceState(null, "", window.location.pathname);
+    await portalApi.enterDemo().catch(() => undefined);
+  }
+
   try {
     const me = await portalApi.me();
     // Sent here by the company's app with details for a request: open the form, where those details are shown.
