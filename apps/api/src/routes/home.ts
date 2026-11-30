@@ -61,7 +61,8 @@ export function registerHomeApi(app: FastifyInstance, pool: Pool, config: Config
       const onCall = await tx.query<{ schedule_id: string; schedule_name: string; membership_id: string | null; name: string | null; until: Date }>(
         `SELECT s.id AS schedule_id, s.name AS schedule_name, who.id AS membership_id, who.display_name AS name,
                 COALESCE((SELECT min(o.ends_at) FROM oncall_overrides o WHERE o.schedule_id = s.id AND now() >= o.starts_at AND now() < o.ends_at),
-                         s.starts_at + make_interval(days => s.shift_days * (floor(GREATEST(extract(epoch FROM now() - s.starts_at), 0) / (s.shift_days * 86400))::int + 1))) AS until
+                         LEAST(s.starts_at + make_interval(days => s.shift_days * (floor(GREATEST(extract(epoch FROM now() - s.starts_at), 0) / (s.shift_days * 86400))::int + 1)),
+                               oncall_hours_end(s.id, now()))) AS until
            FROM oncall_schedules s LEFT JOIN staff_memberships who ON who.id = oncall_at(s.id)
           ORDER BY lower(s.name) LIMIT 20`,
       );
