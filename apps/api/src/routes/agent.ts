@@ -263,6 +263,7 @@ export function registerAgentApi(
         visibility: body.visibility,
         attachmentIds: body.attachment_ids,
         replyToId: body.reply_to_id,
+        idempotencyKey: z.string().min(1).max(255).optional().parse(request.headers["idempotency-key"]),
       }),
     );
     return reply.code(201).send(message);

@@ -1,6 +1,6 @@
 import { organizationForRequest } from "./organizations.ts";
 import { queueWebhooksForEvent } from "./webhooks.ts";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { enqueueJob, JOBS, runAutomations, type DeliverNotificationPayload, type NotifyStaffPayload, type Tx } from "@logaxp/db";
 import { DomainError, notFound } from "../lib/errors.ts";
 import { attachmentsByMessage, deleteAttachments, linkAttachments, type Uploader } from "./attachments.ts";
@@ -497,6 +497,7 @@ async function lockTicket(tx: Tx, ticketId: string) {
 }
 
 export interface StaffMessageInput {
+  idempotencyKey?: string | undefined;
   workspaceId: string;
   ticketId: string;
   membershipId: string;
@@ -515,6 +516,23 @@ export interface StaffMessageInput {
  */
 export async function postStaffMessage(tx: Tx, input: StaffMessageInput): Promise<{ id: string; created_at: Date }> {
   const ticket = await lockTicket(tx, input.ticketId);
+  // lockTicket serializes concurrent sends and rechecks ticket visibility on every replay.
+  const scope = "agent-message:" + input.membershipId + ":" + input.ticketId;
+  const key = input.idempotencyKey;
+  const hash = key && createHash("sha256").update(JSON.stringify([
+    input.body, input.visibility, input.replyToId ?? null, input.attachmentIds ?? [],
+  ])).digest("hex");
+  if (key) {
+    const previous = await tx.query<{ request_hash: string; response: { id: string; created_at: string } }>(
+      "SELECT request_hash, response FROM idempotency_keys WHERE scope = $1 AND key = $2",
+      [scope, key],
+    );
+    const saved = previous.rows[0];
+    if (saved) {
+      if (saved.request_hash !== hash) throw new DomainError(422, "idempotency_key_reused", "This send already has a different message.");
+      return { id: saved.response.id, created_at: new Date(saved.response.created_at) };
+    }
+  }
   if (ticket.status === "closed") {
     throw new DomainError(409, "ticket_closed", "This ticket is closed. Open a linked ticket instead.");
   }
@@ -589,6 +607,12 @@ export async function postStaffMessage(tx: Tx, input: StaffMessageInput): Promis
     { type: "staff", id: input.membershipId },
     { message_id: message.id, visibility: input.visibility },
   );
+  if (key) {
+    await tx.query(
+      "INSERT INTO idempotency_keys (workspace_id, scope, key, request_hash, response) VALUES ($1, $2, $3, $4, $5)",
+      [input.workspaceId, scope, key, hash, message],
+    );
+  }
   return message;
 }
 
