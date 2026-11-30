@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "LogaSupport",
+    "owner": "gatherplus",
+    "slug": "logasupport-mobile",
+    "version": "0.1.0",
+    "ios": {
+      "bundleIdentifier": "com.logaxp.logasupport",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.logaxp.logasupport",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#E8D8F6"
+      }
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/b32eabdd-1131-4d59-83a0-7caa4c49f2c3"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b32eabdd-1131-4d59-83a0-7caa4c49f2c3"
+      }
+    },
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-mark.png",
+          "imageWidth": 108,
+          "backgroundColor": "#E8D8F6"
+        }
+      ]
+    ]
+  }
+}
