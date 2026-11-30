@@ -133,9 +133,27 @@ export function sayRange(first: string, last: string): string {
   return `${day(first)} ${month(first)} ${first.slice(0, 4)} – ${day(last)} ${month(last)} ${last.slice(0, 4)}`;
 }
 
-/** When the desk is open on a day, as minute spans. A holiday is closed; no hours set at all means round the clock. */
-export function openSpans(key: string, range: Pick<CalendarRange, "working_hours" | "holidays"> | null): [number, number][] {
+/**
+ * When the desk is open on a day, as minute spans of that day on the clock it is shown on.
+ * A holiday is closed; no hours set at all means round the clock. The desk keeps its hours on
+ * its own clock (`range.timezone`): shown on someone else's, the hours are moved across.
+ */
+export function openSpans(key: string, range: Pick<CalendarRange, "working_hours" | "holidays" | "timezone"> | null, shownIn?: string): [number, number][] {
   if (!range) return [[0, 1440]];
+  if (shownIn && range.timezone && shownIn !== range.timezone) {
+    // Each quarter hour of this day, wherever it is shown, asked of the desk's own clock.
+    const spans: [number, number][] = [];
+    for (let minute = 0; minute < 1440; minute += 15) {
+      const at = atMinute(key, minute, shownIn);
+      const deskDay = dayOf(at, range.timezone);
+      const deskOpen = openSpans(deskDay, range).some(([from, to]) => minuteOf(at, range.timezone) >= from && minuteOf(at, range.timezone) < to);
+      if (!deskOpen) continue;
+      const last = spans[spans.length - 1];
+      if (last && last[1] === minute) last[1] = minute + 15;
+      else spans.push([minute, minute + 15]);
+    }
+    return spans;
+  }
   if (range.holidays.some((holiday) => holiday.day === key)) return [];
   const hours = range.working_hours ?? {};
   if (Object.keys(hours).length === 0) return [[0, 1440]];
