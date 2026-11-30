@@ -1,6 +1,7 @@
 import { hashToken, randomToken, type Pool, type SendSignupEmailPayload } from "@logaxp/db";
 import { BRAND_NAME } from "./brand.ts";
 import type { EmailTransport } from "./email.ts";
+import { actionEmail } from "./emailLayout.ts";
 
 /**
  * Emails the link that verifies a new registration. The token is created here,
@@ -28,14 +29,14 @@ export async function sendSignupEmail(
     to: signup.email,
     fromName: BRAND_NAME,
     subject: "Confirm your email to finish setting up your workspace",
-    text: [
-      `Hi ${signup.first_name},`,
-      "",
-      `Confirm your email address to finish setting up ${signup.company_name}'s workspace:`,
+    ...actionEmail({
+      brand: { name: BRAND_NAME },
+      preview: `One step left to set up ${signup.company_name} on ${BRAND_NAME}.`,
+      heading: `Welcome, ${signup.first_name}`,
+      body: [`Confirm your email address and ${signup.company_name}'s workspace is ready to use.`],
       // The token rides in the fragment, which browsers never send to a server or log.
-      `${webOrigin}/signup/verify#token=${token}`,
-      "",
-      "The link works for 24 hours. If you did not ask for this, you can ignore this email.",
-    ].join("\n"),
+      action: { label: "Confirm my email", url: `${webOrigin}/signup/verify#token=${token}` },
+      note: "The link works for 24 hours. If you didn't ask for this, you can ignore this email.",
+    }),
   });
 }
