@@ -19,7 +19,10 @@ const rangeQuery = z.object({
   to: date.optional(),
   days: z.coerce.number().int().min(1).max(366).optional(),
 });
-const requestsQuery = rangeQuery.extend({ metric: z.enum(Object.keys(METRIC_EVENTS) as [Metric, ...Metric[]]) });
+const requestsQuery = rangeQuery.extend({
+  metric: z.enum(Object.keys(METRIC_EVENTS) as [Metric, ...Metric[]]),
+  before: z.string().regex(/^[1-9]\d{0,18}$/).refine(value => value.length < 19 || value <= "9223372036854775807").optional(),
+});
 
 const transactionsBody = z.object({ day: date, count: z.number().int().min(0).max(1_000_000_000_000) });
 
@@ -33,8 +36,8 @@ export function registerReportsApi(app: FastifyInstance, pool: Pool, config: Con
   });
 
   app.get("/v1/agent/reports/requests", staffOnly, async (request) => {
-    const { metric, ...range } = requestsQuery.parse(request.query);
-    return withWorkspace(pool, request.staff!.workspaceId, (tx) => reportRequests(tx, range, metric));
+    const { metric, before, ...range } = requestsQuery.parse(request.query);
+    return withWorkspace(pool, request.staff!.workspaceId, (tx) => reportRequests(tx, range, metric, before));
   });
 
   app.put(
