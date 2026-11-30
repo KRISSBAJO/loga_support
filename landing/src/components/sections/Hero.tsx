@@ -23,8 +23,8 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
   const [submission, setSubmission] = useState<{ message: string; visit: number }>({ message: scenario.customerMessage, visit: 0 });
   const scenes = [
     { label: 'Ada · Customer', text: scenario.customerMessage },
-    { label: 'LogaSupport · Verified context', text: 'Booking attached. Payment confirmed for Lagos Jazz Night.' },
-    { label: 'LogaSupport · Routing', text: 'Missing ticket delivery rule matched. Assigned to Bookings.' },
+    { label: 'LogaRelay · Verified context', text: 'Booking attached. Payment confirmed for Lagos Jazz Night.' },
+    { label: 'LogaRelay · Routing', text: 'Missing ticket delivery rule matched. Assigned to Bookings.' },
     { label: 'Tunde · Agent reply', text: 'Hi Ada, your payment went through. I sent both tickets again. Could you check your inbox?' },
   ];
   useEffect(() => {
@@ -99,7 +99,7 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
               Every conversation starts with the <span className="text-primary-ink">right context.</span>
             </h2>
             <p className="mx-auto mt-6 max-w-[72ch] text-pretty text-base leading-relaxed text-ink-2 sm:text-xl">
-              When a customer asks about missing tickets, LogaSupport attaches the booking and payment status, then routes the request to the team that can help.
+              When a customer asks about missing tickets, LogaRelay attaches the booking and payment status, then routes the request to the team that can help.
             </p>
             <a href="#ticket-demo" onClick={() => setView('routing')} className="mt-9 inline-flex rounded-2xl bg-primary px-6 py-3 font-semibold text-on-primary hover:bg-primary-hover">Explore the automation</a>
           </div>
