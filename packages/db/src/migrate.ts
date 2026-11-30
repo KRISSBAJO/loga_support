@@ -15,6 +15,11 @@ loadRootEnv();
 const forTests = process.argv.includes("--test");
 const connectionString = requireEnv(forTests ? "TEST_DATABASE_OWNER_URL" : "DATABASE_OWNER_URL");
 const migrationsDir = resolve(import.meta.dirname, "../migrations");
+// Managed databases assign cluster-unique login names. Apply the same narrow
+// grants to that login while keeping the local development role as the default.
+const roleName = forTests ? "logaxp_app" : process.env.DATABASE_APP_ROLE ?? "logaxp_app";
+if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(roleName)) throw new Error("Invalid DATABASE_APP_ROLE identifier.");
+const appRole = pg.escapeIdentifier(roleName);
 
 if (forTests) {
   const target = new URL(connectionString);
@@ -56,7 +61,7 @@ try {
     const sql = await readFile(resolve(migrationsDir, file), "utf8");
     await client.query("BEGIN");
     try {
-      await client.query(sql);
+      await client.query(sql.replace(/\b(TO|FROM) logaxp_app\b/gi, (_, direction: string) => direction + " " + appRole));
       await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [file]);
       await client.query("COMMIT");
       console.log(`applied ${file}`);
@@ -79,7 +84,7 @@ try {
     END
     $$;
     REVOKE ALL ON FUNCTION enqueue_job(text, json) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION enqueue_job(text, json) TO logaxp_app;
+    GRANT EXECUTE ON FUNCTION enqueue_job(text, json) TO ${appRole};
 
     -- The operations console's view of the queue. Job payloads are not
     -- returned: only which workspace a job belongs to, when it names one.
@@ -127,9 +132,9 @@ try {
     REVOKE ALL ON FUNCTION ops_queue_summary() FROM PUBLIC;
     REVOKE ALL ON FUNCTION ops_jobs(integer) FROM PUBLIC;
     REVOKE ALL ON FUNCTION ops_retry_job(bigint) FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION ops_queue_summary() TO logaxp_app;
-    GRANT EXECUTE ON FUNCTION ops_jobs(integer) TO logaxp_app;
-    GRANT EXECUTE ON FUNCTION ops_retry_job(bigint) TO logaxp_app;
+    GRANT EXECUTE ON FUNCTION ops_queue_summary() TO ${appRole};
+    GRANT EXECUTE ON FUNCTION ops_jobs(integer) TO ${appRole};
+    GRANT EXECUTE ON FUNCTION ops_retry_job(bigint) TO ${appRole};
   `);
   console.log("job queue schema ready");
 } finally {
