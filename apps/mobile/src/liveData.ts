@@ -4,9 +4,15 @@ import type { HomeSummary } from "./HomeScreen";
 
 export type Tab = "Home" | "Inbox" | "Channels" | "Activity" | "Account";
 export type ActivityFilter = "all" | "unread" | "mentions" | "assigned";
+export type InboxView = "mine" | "all" | "unassigned" | "waiting_on_customer" | "team";
+export type TeamQueue = {id:string; name:string; color?:string; open_count:number};
+export type InboxCounts = {all_open:number; mine:number; unassigned:number; waiting_on_customer:number; teams:TeamQueue[]};
+type SavedView = {id:string; name:string; record:"requests"|"alerts"|"incidents"; shared:boolean; mine:boolean};
+type ViewRow = {id:string; subject?:string; title?:string; reference?:string; desk?:string; status?:string};
 export type Route =
-    | { screen: Tab; view?: "mine" | "unassigned"; cursor?: string; query?: string; filter?: ActivityFilter; archived?: boolean }
+    | { screen: Tab; view?: InboxView; teamId?: string; cursor?: string; query?: string; filter?: ActivityFilter; archived?: boolean }
   | { screen: "Customer history"; contactId: string; desk: string; cursor?: string }
+  | { screen:"Saved views" } | { screen:"Saved view"; id:string }
   | { screen:"Reminders" }
   | { screen: "Alert" | "Incident"; id:string; desk?:string; activityId?:string }
   | { screen: "Search"; query: string; cursor?: string }
@@ -14,7 +20,7 @@ export type Route =
   | { screen: "Channel"; id: string; name: string; cursor?: string }
   | { screen: "Thread"; id: string; channel: string; focus?: string };
 
-type Ticket = { id: string; reference: string; subject: string; customer_name: string; team_name: string | null; team_color?: string | null; waiting_on: string; status: string };
+type Ticket = { id: string; reference: string; subject: string; customer_name: string; team_name: string | null; team_color?: string | null; team_id?: string | null; priority?:string; next_response_due_at?:string|null; waiting_on: string; status: string };
 type TicketDetail = Ticket & { contact_id: string; customer_email: string | null; customer_email_notifications: boolean; customer_email_undeliverable: boolean; assignee_id: string | null; assignee_name: string | null; resolution_reason: string | null; messages: Message[] };
 type Message = { id: string; author_name: string; visibility: "public" | "internal"; body: string | null; redacted: boolean; reply_to_id: string | null };
 export type Member = {id:string; display_name:string; role:string};
@@ -39,7 +45,9 @@ type Data =
   | {kind:"reminders";items:Reminder[]}
   | {kind:"record"; detail:RecordDetail}
   | { kind: "search"; tickets: Ticket[]; next_cursor?: string | null }
-  | { kind: "queue"; tickets: Ticket[]; next_cursor?: string | null }
+  | {kind:"views"; views:SavedView[]}
+  | {kind:"view"; view:SavedView; rows:ViewRow[]; total:number}
+  | { kind: "queue"; counts:InboxCounts; tickets: Ticket[]; next_cursor?: string | null }
   | { kind: "ticket"; ticket: TicketDetail }
   | { kind: "channels"; channels: Channel[] }
   | { kind: "posts"; posts: Post[]; channel:Channel; pinned:Post[]; next?:string|null; archived: boolean }
@@ -105,9 +113,20 @@ export async function loadPage(client: ReturnType<typeof agentClient>, route: Ro
       }};
     }
     case "Inbox": {
-      const path = "tickets?view=" + (route.view ?? "mine") + (route.cursor ? "&cursor=" + encodeURIComponent(route.cursor) : "");
-      return { kind: "queue", ...(await read<{ tickets: Ticket[]; next_cursor?: string | null }>(path)) };
+      const params = new URLSearchParams({view:route.view ?? "mine"});
+      if (route.view === "team") {
+        if (!route.teamId) throw new Error("Choose a team queue.");
+        params.set("team_id",route.teamId);
+      }
+      if (route.cursor) params.set("cursor",route.cursor);
+      const [page, counts] = await Promise.all([
+        read<{tickets:Ticket[]; next_cursor?:string|null}>("tickets?" + params),
+        read<InboxCounts>("inbox-counts"),
+      ]);
+      return {kind:"queue", ...page, counts};
     }
+    case "Saved views": return {kind:"views", ...(await read<{views:SavedView[]}>("views"))};
+    case "Saved view": return {kind:"view", ...(await read<{view:SavedView; rows:ViewRow[]; total:number}>("views/"+route.id+"/results"))};
     case "Ticket": return { kind: "ticket", ticket: await read<TicketDetail>("tickets/" + route.id) };
     case "Alert": case "Incident": return {kind:"record",detail:await read<RecordDetail>((route.screen==="Alert"?"alerts/":"incidents/")+route.id)};
     case "Channels": return { kind: "channels", ...(await read<{ channels: Channel[] }>("channels"+(route.archived?"?archived=true":""))) };

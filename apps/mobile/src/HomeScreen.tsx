@@ -18,6 +18,7 @@ export type HomeTicket = {
   desk: string;
   customer_name: string;
   team_name: string | null;
+  team_id?: string | null;
   team_color?: string | null;
   next_response_due_at: string | null;
   due: Due;
@@ -44,6 +45,7 @@ type Props = {
   busy: boolean;
   search: (query: string) => void;
   openTicket: (id: string, desk?: string) => void;
+  openQueue?: (ticketId:string, teamId?:string|null) => void;
   openInbox: (view: "mine" | "unassigned") => void;
   openActivity: () => void;
   openActivityItem: (item: Activity) => void;
@@ -373,12 +375,13 @@ export function HomeScreen(props: Props) {
               <Pressable accessibilityRole="button" onPress={() => props.openTicket(ticket.id, ticket.desk)} style={s.ticketLink}>
                 <View style={s.grow}>
                   <Text style={s.lineTitle} numberOfLines={2}>{ticket.subject}</Text>
-                  <View style={s.queueMeta}><Text style={s.lineBody}>{ticket.customer_name}</Text><QueueTag name={ticket.team_name} color={ticket.team_color}/></View>
+                  <Text style={s.lineBody}>{ticket.customer_name}</Text>
                   {ticket.priority === "urgent" && <Text style={s.urgent}>Urgent</Text>}
                   {ticket.due && !commonTime && <Text style={[s.deadline, { color: DUE_TONE[ticket.due].ink }]}>{dueLabel(ticket)}</Text>}
                 </View>
                 <Text accessible={false} style={s.chevron}>›</Text>
               </Pressable>
+              <QueueTag name={ticket.team_name} color={ticket.team_color} onPress={props.openQueue ? () => props.openQueue!(ticket.id,ticket.team_id) : undefined}/>
               {filter === "unassigned" && props.take && (
                 <Tap label={"Take " + ticket.subject} disabled={!canAct || busy} onPress={() => props.take!(ticket.id)} style={s.take}>
                   <Text style={s.takeText}>Take</Text>

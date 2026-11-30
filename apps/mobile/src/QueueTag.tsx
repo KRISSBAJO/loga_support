@@ -1,5 +1,5 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 const QUEUE_COLORS = {
   plum: { soft: "#F1E8F7", ink: "#5B3A78", dot: "#8B5FB0", label: "Plum" },
@@ -12,14 +12,15 @@ const QUEUE_COLORS = {
   slate: { soft: "#ECEEF1", ink: "#414956", dot: "#7A8494", label: "Grey" },
 } as const;
 
-export function QueueTag({ name, color }: { name?: string | null; color?: string | null }) {
+export function QueueTag({ name, color, onPress }: { onPress?: () => void; name?: string | null; color?: string | null }) {
   if (!name) return null;
   const tone = color && Object.prototype.hasOwnProperty.call(QUEUE_COLORS, color)
     ? QUEUE_COLORS[color as keyof typeof QUEUE_COLORS] : QUEUE_COLORS.slate;
-  return <View accessible accessibilityLabel={"Queue: " + name} style={[s.tag, { backgroundColor: tone.soft }]}>
+  const tag = <View accessible accessibilityLabel={"Queue: " + name} style={[s.tag, { backgroundColor: tone.soft }]}>
     <View style={[s.dot, { backgroundColor: tone.dot }]} />
     <Text numberOfLines={1} style={[s.name, { color: tone.ink }]}>{name}</Text>
   </View>;
+  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={"Open " + name + " queue"} onPress={onPress} style={{minHeight:44,justifyContent:"center",alignSelf:"flex-start"}}>{tag}</Pressable> : tag;
 }
 const s = StyleSheet.create({
   tag: { flexDirection: "row", alignSelf: "flex-start", alignItems: "center", maxWidth: "100%", paddingHorizontal: 7, paddingVertical: 3, gap: 5, borderRadius: 6 },

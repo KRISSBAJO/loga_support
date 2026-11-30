@@ -26,7 +26,7 @@ test("an agent signs in, opens a genuinely assigned ticket and follows a mention
     const fixture = await provisionWorkspace(owner,{
       name:"Mobile test",slug,ticketPrefix:"MOB",
       staff:[{email:agent,displayName:"Agent",role:"agent",password},{email:peer,displayName:"Peer",role:"admin",password}],
-      teams:[{name:"Support",isFallback:true,members:[agent,peer]}],
+      teams:[{name:"Support",isFallback:true,members:[agent,peer]},{name:"Events",members:[agent,peer]}],
       application:{name:"Mobile fixture",slug:"sample",contextFields:[]},
       sandboxApiKey:apiKey,secretsKey:config.secretsKey,
     });
@@ -59,6 +59,38 @@ test("an agent signs in, opens a genuinely assigned ticket and follows a mention
     assert.ok(home.kind==="home" && home.summary.counts.mine===1 && home.summary.counts.unread>=1 && home.summary.activity.length>=1);
     const queue=await loadPage(client,{screen:"Inbox",view:"mine"});
     assert.ok(queue.kind==="queue" && queue.tickets.some(t=>t.id===id));
+    // Use the same list, counts and move endpoints used by the desk and phone.
+    const source = queue.counts.teams.find(t=>t.name==="Support")!;
+    const events = queue.counts.teams.find(t=>t.name==="Events")!;
+    for(let n=0;n<6;n++) {
+      const extra=await nativeFetch(origin+"/v1/tickets",{method:"POST",headers:{"Content-Type":"application/json",authorization:"Bearer "+apiKey,"idempotency-key":randomUUID()},body:JSON.stringify({customer:{name:"Customer",external_user_id:"sample"},subject:"Assigned request "+n,body:"Please help."})});
+      assert.equal(extra.status,201);
+      const ticket=await extra.json();
+      await client.post("tickets/"+ticket.id+"/assign",{assignee_id:fixture.memberships[agent],team_id:source.id});
+    }
+    const saved=await client.post("views",{name:"My work",record:"requests",filters:{assignee:"me"}}) as {id:string};
+    const list=await loadPage(client,{screen:"Saved views"});
+    assert.ok(list.kind==="views" && list.views.some(v=>v.id===saved.id));
+    const results=await loadPage(client,{screen:"Saved view",id:saved.id});
+    assert.ok(results.kind==="view" && results.total===7);
+    for(const [target,expectedEvents] of [[events,1],[source,0],[events,1]] as const) {
+      await client.post("tickets/"+id+"/assign",{team_id:target.id});
+      const team=await loadPage(client,{screen:"Inbox",view:"team",teamId:events.id});
+      assert.ok(team.kind==="queue");
+      assert.equal(team.tickets.length,expectedEvents);
+      assert.equal(team.counts.mine,7);
+      assert.equal(team.counts.teams.find(q=>q.id===source.id)?.open_count,7-expectedEvents);
+      assert.equal(team.counts.teams.find(q=>q.id===events.id)?.open_count,expectedEvents);
+      const detail=await loadPage(client,{screen:"Ticket",id,desk:"customer"});
+      assert.ok(detail.kind==="ticket" && detail.ticket.assignee_id===fixture.memberships[agent]);
+    }
+    await client.post("tickets/"+id+"/priority",{priority:"urgent"});
+    const urgent=await loadPage(client,{screen:"Ticket",id,desk:"customer"});
+    assert.ok(urgent.kind==="ticket" && urgent.ticket.priority==="urgent");
+    const all=await loadPage(client,{screen:"Inbox",view:"all"});
+    const waiting=await loadPage(client,{screen:"Inbox",view:"waiting_on_customer"});
+    assert.ok(all.kind==="queue" && all.tickets.length===7);
+    assert.ok(waiting.kind==="queue" && waiting.tickets.length===0);
     const store = new Map<string, Composer>();
     const draft = composerFor(store, id);
     changeDraft(draft, "internal", "Checking with team");

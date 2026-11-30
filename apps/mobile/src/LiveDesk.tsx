@@ -17,7 +17,7 @@ import { AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable
 import { ApiError, request, type Profile } from "./agentApi";
 import { PageHeading, serif, styles as editorial } from "./Editorial";
 import { HomeScreen, HomeSkeleton } from "./HomeScreen";
-import { activityDestination, agentClient, loadPage, plain, type PageData, type Route, type Tab } from "./liveData";
+import { activityDestination, agentClient, loadPage, plain, type InboxCounts, type TeamQueue, type PageData, type Route, type Tab } from "./liveData";
 
 type Props = { origin: string; profile: Profile; expire: () => void; account: React.ReactNode };
 type Person = { id: string; display_name: string };
@@ -49,7 +49,7 @@ export function LiveDesk(props: Props) {
   const onSignal=useCallback((event:string)=>{
     const screen=currentScreen.current;
     if(event==="activity")refreshBadge();
-    if(screen==="Home"||(event==="activity"&&screen==="Activity")||(event==="channels"&&["Channel","Channels","Thread"].includes(screen))||(event==="alerts"&&screen==="Alert"))setStreamRevision(n=>n+1);
+    if(screen==="Home"||((screen==="Inbox"||screen==="Ticket"||screen==="Saved view")&&event==="changed")||(event==="activity"&&screen==="Activity")||(event==="channels"&&["Channel","Channels","Thread"].includes(screen))||(event==="alerts"&&screen==="Alert"))setStreamRevision(n=>n+1);
   },[refreshBadge]);
   useWorkspaceStream(props.origin,props.profile.desk,onSignal);
   useEffect(() => {
@@ -111,7 +111,8 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
   const [linked,setLinked] = useState<SharedRecord>();
   const [composing,compose] = useState(false);
   const [pins,showPins] = useState(false);
-  const [panel, setPanel] = useState<"details" | "assign" | "resolve" | "write">();
+  const [panel, setPanel] = useState<"details" | "queue" | "priority" | "assign" | "resolve" | "write">();
+  const [queues,setQueues] = useState<TeamQueue[]>([]);
   const [owners, setOwners] = useState<Person[]>([]);
   const [reason, setReason] = useState("");
   const desk = route.screen === "Ticket" || route.screen === "Customer history" || route.screen === "Incident" ? route.desk ?? profile.desk : profile.desk;
@@ -235,7 +236,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       setLinked(undefined);compose(false);setPanel(undefined);setDraft("");setParent(undefined);setMembers(undefined);refresh(n=>n+1);
     });
   }
-  function updateTicket(operation: "assign" | "resolve", body: object) {
+  function updateTicket(operation: "assign" | "resolve" | "priority", body: object) {
     if (route.screen !== "Ticket" || !writable || offline || data?.kind !== "ticket" || data.ticket.status !== "open") return;
     void perform(async client => {
       await client.post("tickets/" + route.id + "/" + operation, body);
@@ -265,7 +266,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
     }
   }
   return <View style={{flex:1}}><ScrollView ref={scroll} contentContainerStyle={route.screen==="Ticket" ? s.readingPage : s.page} keyboardShouldPersistTaps="handled"
-    refreshControl={route.screen==="Home" ? <RefreshControl refreshing={pulling} tintColor="#8B6AA5" colors={["#6C4A86"]} onRefresh={()=>{setPulling(true);refresh(n=>n+1);refreshBadge();}}/> : undefined}>
+    refreshControl={["Home","Inbox","Saved view"].includes(route.screen) ? <RefreshControl refreshing={pulling} tintColor="#8B6AA5" colors={["#6C4A86"]} onRefresh={()=>{setPulling(true);refresh(n=>n+1);refreshBadge();}}/> : undefined}>
     {!["Home","Ticket","Channels","Activity","Channel","Thread"].includes(route.screen) && <PageHeading title={route.screen==="Channel"?(data?.kind==="posts"?data.channel.name:route.name):route.screen==="Thread"?"Thread":route.screen}/>}
     {!!error && <><Text accessibilityRole="alert">{error}</Text><Button label="Refresh" press={()=>refresh(n=>n+1)}/></>}
     {!data && !error && (route.screen==="Home" ? <HomeSkeleton/> : <Text>Loading workspace…</Text>)}
@@ -280,6 +281,11 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
     {data?.kind==="home" && route.screen==="Home" && <HomeScreen summary={data.summary} canAct={controls.writable} busy={busy}
       search={query => open({screen:"Search", query})}
       openTicket={(id,ticketDesk)=>open({screen:"Ticket",id,desk:ticketDesk??desk})}
+      openQueue={(id,teamId)=>void perform(async client=>{
+        const target=teamId ?? (await client.read<{team_id:string|null}>("tickets/"+id)).team_id;
+        if (target) open({screen:"Inbox",view:"team",teamId:target});
+        else setError("This request no longer has a queue. Refresh Home.");
+      })}
       openInbox={view=>view==="mine"?select("Inbox"):open({screen:"Inbox",view})}
       openActivity={()=>select("Activity")}
       openActivityItem={item=>{const target=activityDestination(item);if(target)open(target);else select("Activity");}}
@@ -288,9 +294,17 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       acknowledge={id=>controls.run(async client=>{await client.post("alerts/"+id+"/acknowledge",{});})}
       take={id=>controls.run(async client=>{await client.post("tickets/"+id+"/assign",{assignee_id:profile.membership_id});})}
       resume={()=>controls.run(async()=>{await request(origin,"staff/notifications/settings",new AbortController().signal,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({dnd_minutes:0})});})}/>}
+    {data?.kind==="views" && <View>{data.views.length===0 && <Text style={s.meta}>No saved views for this desk yet.</Text>}
+      {data.views.map(v=><MenuRow key={v.id} label={v.name+" · "+(v.shared?"Shared":"Personal")} press={()=>open({screen:"Saved view",id:v.id})}/>)}</View>}
+    {data?.kind==="view" && <View><Text style={s.title}>{data.view.name}</Text><Text style={s.meta}>{data.rows.length} of {data.total} results</Text>
+      {data.rows.map(row=><MenuRow key={row.id} label={[row.reference,row.subject ?? row.title ?? row.id].filter(Boolean).join(" · ")} press={()=>{
+        if(data.view.record==="requests") open({screen:"Ticket",id:row.id,desk:row.desk??desk});
+        else open({screen:data.view.record==="alerts"?"Alert":"Incident",id:row.id,desk:row.desk??desk});
+      }}/>)}</View>}
     {data?.kind==="queue" && <InboxQueue view={route.screen==="Inbox" ? route.view ?? "mine" : "mine"} data={data} query={query} setQuery={setQuery}
-      openTicket={openTicket} switchQueue={view=>open({screen:"Inbox",view})}
-      nextPage={()=>open({screen:"Inbox",view:route.screen==="Inbox"?route.view:undefined,cursor:data.next_cursor!,query})}/>}
+      teamId={route.screen==="Inbox"?route.teamId:undefined} openViews={()=>open({screen:"Saved views"})}
+      searchWorkspace={q=>open({screen:"Search",query:q})} openTicket={openTicket} switchQueue={(view,teamId)=>open({screen:"Inbox",view,teamId})}
+      nextPage={()=>open({screen:"Inbox",view:route.screen==="Inbox"?route.view:undefined,teamId:route.screen==="Inbox"?route.teamId:undefined,cursor:data.next_cursor!,query})}/>}
     {data?.kind==="ticket" && <>
       <View style={s.ticketHeader}>
         <View style={s.referenceLine}><Text style={s.reference}>{data.ticket.reference}</Text>
@@ -347,7 +361,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==="ios"?"padding":undefined}>
         <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={dismiss}/>
         <View accessibilityViewIsModal style={s.sheet}>
-          <View style={s.sheetHeading}><Text accessibilityRole="header" style={s.sheetTitle}>{panel==="write"?(audience==="internal"?"Private note":"Customer reply"):panel==="assign"?"Assign ticket":panel==="resolve"?"Resolve ticket":"Ticket details"}</Text>
+          <View style={s.sheetHeading}><Text accessibilityRole="header" style={s.sheetTitle}>{panel==="write"?(audience==="internal"?"Private note":"Customer reply"):panel==="queue"?"Move to queue":panel==="priority"?"Change priority":panel==="assign"?"Change owner":panel==="resolve"?"Resolve ticket":"Ticket details"}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Close" disabled={busy} onPress={dismiss} style={s.close}><Text style={s.closeText}>×</Text></Pressable>
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.sheetBody}>
@@ -355,17 +369,24 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
           {panel==="write" ? (showEditor && editor) : <>
         <Text style={s.meta}>{data.ticket.status.toUpperCase()} · {data.ticket.team_name ?? "No team"}</Text>
         <Text style={s.title}>{data.ticket.assignee_name ?? "Unassigned"}</Text>
+        <Text style={s.meta}>Priority: {data.ticket.priority ?? "Unknown"}{data.ticket.next_response_due_at ? " · Response due "+new Date(data.ticket.next_response_due_at).toLocaleString() : ""}</Text>
         {!!data.ticket.resolution_reason && <Text>{data.ticket.resolution_reason}</Text>}
         {panel === "details" && <View style={s.menuList}>
           <MenuRow label="Customer history" press={()=>open({screen:"Customer history",contactId:data.ticket.contact_id,desk})}/>
           {writable && data.ticket.status === "open" && <>
-            <MenuRow label="Assign ticket" disabled={busy || offline} press={()=>void perform(async client=>{
+            <MenuRow label={"Queue: "+(data.ticket.team_name ?? "None")} disabled={busy || offline} press={()=>void perform(async client=>{
+              const counts=await client.read<InboxCounts>("inbox-counts"); setQueues(counts.teams); setPanel("queue");
+            })}/>
+            <MenuRow label="Change priority" disabled={busy || offline} press={()=>setPanel("priority")}/>
+            <MenuRow label={"Owner: "+(data.ticket.assignee_name ?? "Unassigned")} disabled={busy || offline} press={()=>void perform(async client=>{
               const result=await client.read<{members:Person[]}>("members");
               setOwners(result.members); setPanel("assign");
             })}/>
             <MenuRow label="Resolve ticket" disabled={busy || offline} press={()=>setPanel("resolve")}/>
           </>}
         </View>}
+        {writable && data.ticket.status==="open" && panel==="queue" && queues.map(q=><MenuRow key={q.id} label={q.name+" · "+q.open_count+" open"} disabled={busy||offline||q.id===data.ticket.team_id} press={()=>updateTicket("assign",{team_id:q.id})}/>)}
+        {writable && data.ticket.status==="open" && panel==="priority" && ["low","normal","high","urgent"].map(priority=><MenuRow key={priority} label={priority[0].toUpperCase()+priority.slice(1)} disabled={busy||offline||priority===data.ticket.priority} press={()=>updateTicket("priority",{priority})}/>)}
         {writable && data.ticket.status === "open" && (panel==="assign" || panel==="resolve") && <>
           {panel === "assign" ? <>
             <Text style={s.meta}>Assign to</Text>
