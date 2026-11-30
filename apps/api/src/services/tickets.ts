@@ -127,6 +127,8 @@ export async function resolveContact(
   return contactId;
 }
 
+import { mentionedPeople, withoutMentionMarkup } from "./channels.ts";
+
 export const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
@@ -413,7 +415,7 @@ export async function getTicketForAgent(tx: Tx, ticketId: string) {
   if (!ticket) throw notFound("Ticket");
 
   const messages = await tx.query<{ id: string } & Record<string, unknown>>(
-    `SELECT m.id, m.author_type, m.channel, m.visibility, m.body, m.created_at,
+    `SELECT m.id, m.author_type, m.channel, m.visibility, m.body, m.created_at, m.reply_to_id, m.author_membership_id AS author_id,
             (m.redacted_at IS NOT NULL) AS redacted,
             COALESCE(sm.display_name, c.display_name, c.email) AS author_name
        FROM messages m
@@ -502,6 +504,8 @@ export interface StaffMessageInput {
   visibility: "public" | "internal";
   /** Files this agent uploaded to send with the message. They take the message's visibility. */
   attachmentIds?: string[] | undefined;
+  /** For a team-only note: the note it answers. */
+  replyToId?: string | undefined;
 }
 
 /**
@@ -515,11 +519,26 @@ export async function postStaffMessage(tx: Tx, input: StaffMessageInput): Promis
     throw new DomainError(409, "ticket_closed", "This ticket is closed. Open a linked ticket instead.");
   }
 
+  const internal = input.visibility === "internal";
+  // A note can answer a note. Threads are one level deep: an answer to an answer joins the same thread.
+  let replyTo: string | null = null;
+  if (input.replyToId) {
+    if (!internal) throw new DomainError(422, "reply_is_internal", "Only a team-only note can answer a note.");
+    const parent = await tx.query<{ root: string }>(
+      "SELECT COALESCE(reply_to_id, id) AS root FROM messages WHERE id = $1 AND ticket_id = $2 AND visibility = 'internal'",
+      [input.replyToId, input.ticketId],
+    );
+    if (!parent.rows[0]) throw notFound("Note");
+    replyTo = parent.rows[0].root;
+  }
+  // The markup of a mention is for the team. A customer is sent the name alone.
+  const body = internal ? input.body : withoutMentionMarkup(input.body);
+
   const inserted = await tx.query<{ id: string; created_at: Date }>(
-    `INSERT INTO messages (workspace_id, ticket_id, author_type, author_membership_id, channel, visibility, body)
-     VALUES ($1, $2, 'staff', $3, 'desk', $4, $5)
+    `INSERT INTO messages (workspace_id, ticket_id, author_type, author_membership_id, channel, visibility, body, reply_to_id)
+     VALUES ($1, $2, 'staff', $3, 'desk', $4, $5, $6)
      RETURNING id, created_at`,
-    [input.workspaceId, input.ticketId, input.membershipId, input.visibility, input.body],
+    [input.workspaceId, input.ticketId, input.membershipId, input.visibility, body, replyTo],
   );
   const message = inserted.rows[0]!;
   await linkAttachments(tx, {
@@ -557,6 +576,7 @@ export async function postStaffMessage(tx: Tx, input: StaffMessageInput): Promis
     await enqueueJob(tx, JOBS.deliverNotification, payload);
   } else {
     await tx.query("UPDATE tickets SET version = version + 1, updated_at = now() WHERE id = $1", [input.ticketId]);
+    await tellAboutNote(tx, input, message.id);
   }
 
   // The event names the visibility so a customer-facing reader can filter
@@ -570,6 +590,45 @@ export async function postStaffMessage(tx: Tx, input: StaffMessageInput): Promis
     { message_id: message.id, visibility: input.visibility },
   );
   return message;
+}
+
+/**
+ * A team-only note was written. Tells, in their Activity inbox:
+ *   - whoever it mentions, if they may see this request;
+ *   - whoever is already part of the notes on it, and the request's owner.
+ * Asking a colleague for help changes nothing about who owns the request.
+ */
+async function tellAboutNote(tx: Tx, input: StaffMessageInput, messageId: string): Promise<void> {
+  const group = `notes:${input.ticketId}`;
+  const mentioned = await mentionedPeople(tx, input.body);
+  // Only people who may see the request. The check is the database's own rule for it.
+  const allowed = await tx.query<{ id: string; wants_email: boolean }>(
+    `SELECT m.id, m.notify_mentions AS wants_email
+       FROM staff_memberships m, tickets t
+      WHERE t.id = $2 AND m.id = ANY ($1::uuid[]) AND staff_can_see(m.id, t.desk, t.service_id, t.confidential)`,
+    [mentioned, input.ticketId],
+  );
+  for (const person of allowed.rows) {
+    await tx.query("SELECT add_activity($1, 'mention', $2, $3, $4, $5, NULL, NULL, NULL)", [person.id, input.membershipId, group, input.ticketId, messageId]);
+    if (person.wants_email && person.id !== input.membershipId) {
+      const payload: NotifyStaffPayload = { workspaceId: input.workspaceId, membershipId: person.id, ticketId: input.ticketId, kind: "mention" };
+      await enqueueJob(tx, JOBS.notifyStaff, payload);
+    }
+  }
+  // Mentioned once, they hear the rest of the conversation.
+  await tx.query(
+    `INSERT INTO thread_follows (workspace_id, membership_id, ticket_id, following)
+     SELECT $1, m, $2, true FROM unnest($3::uuid[]) AS m ON CONFLICT DO NOTHING`,
+    [input.workspaceId, input.ticketId, allowed.rows.map((person) => person.id)],
+  );
+  await tx.query(
+    `SELECT add_activity(who.membership_id, 'reply', $2, $3, $1, $4, NULL, NULL, NULL)
+       FROM (SELECT membership_id FROM note_followers($1)
+             UNION SELECT t.assignee_id FROM tickets t WHERE t.id = $1 AND t.assignee_id IS NOT NULL) AS who
+       JOIN tickets t ON t.id = $1
+      WHERE who.membership_id <> ALL ($5::uuid[]) AND staff_can_see(who.membership_id, t.desk, t.service_id, t.confidential)`,
+    [input.ticketId, input.membershipId, group, messageId, allowed.rows.map((person) => person.id)],
+  );
 }
 
 /**
@@ -597,6 +656,7 @@ export async function redactMessage(
   await tx.query("UPDATE inbound_emails SET body_text = NULL, subject = NULL WHERE message_id = $1", [input.messageId]);
 
   await tx.query("UPDATE tickets SET version = version + 1, updated_at = now() WHERE id = $1", [input.ticketId]);
+  await tx.query("SELECT clear_activity(NULL, $1)", [input.messageId]);
   const actor = { type: "staff" as const, id: input.membershipId };
   await recordEvent(tx, input.workspaceId, input.ticketId, "message.redacted", actor, { message_id: input.messageId });
   await tx.query(
@@ -659,6 +719,7 @@ export async function assignTicket(tx: Tx, input: AssignInput): Promise<void> {
   // Someone handed a ticket to a teammate: tell the teammate. Nobody is emailed
   // about a ticket they took themselves.
   if (input.assigneeId && input.assigneeId !== input.actorMembershipId) {
+    await tx.query("SELECT add_activity($1, 'assigned', $2, $3, $4, NULL, NULL, NULL, NULL)", [input.assigneeId, input.actorMembershipId, `assigned:${input.ticketId}`, input.ticketId]);
     const payload: NotifyStaffPayload = {
       workspaceId: input.workspaceId,
       membershipId: input.assigneeId,

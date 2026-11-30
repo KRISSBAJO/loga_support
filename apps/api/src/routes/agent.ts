@@ -47,7 +47,7 @@ const signInBody = z.object({
   password: z.string().min(1).max(500),
 });
 const signInLinkBody = z.object({ email: z.email().max(320) });
-const staffPreferencesBody = z.object({ notify_assigned: z.boolean(), notify_customer_reply: z.boolean(), notify_due_soon: z.boolean().optional() });
+const staffPreferencesBody = z.object({ notify_assigned: z.boolean(), notify_customer_reply: z.boolean(), notify_due_soon: z.boolean().optional(), notify_mentions: z.boolean().optional() });
 const priorityBody = z.object({ priority: z.enum(PRIORITIES) });
 const linkSessionBody = z.object({
   token: z.string().min(20).max(200),
@@ -64,6 +64,8 @@ const messageBody = z.object({
   body: z.string().trim().min(1).max(20_000),
   visibility: z.enum(["public", "internal"]),
   attachment_ids: z.array(z.uuid()).max(5).optional(),
+  // For a team-only note: the note it answers.
+  reply_to_id: z.uuid().optional(),
 });
 const assignBody = z
   .object({ assignee_id: z.uuid().nullable().optional(), team_id: z.uuid().nullable().optional() })
@@ -171,8 +173,8 @@ export function registerAgentApi(
   app.get("/v1/staff/preferences", staffOnly, async (request) => {
     const staff = request.staff!;
     const found = await withWorkspace(pool, staff.workspaceId, (tx) =>
-      tx.query<{ notify_assigned: boolean; notify_customer_reply: boolean; notify_due_soon: boolean }>(
-        "SELECT notify_assigned, notify_customer_reply, notify_due_soon FROM staff_memberships WHERE id = $1",
+      tx.query<{ notify_assigned: boolean; notify_customer_reply: boolean; notify_due_soon: boolean; notify_mentions: boolean }>(
+        "SELECT notify_assigned, notify_customer_reply, notify_due_soon, notify_mentions FROM staff_memberships WHERE id = $1",
         [staff.membershipId],
       ),
     );
@@ -183,11 +185,12 @@ export function registerAgentApi(
     const staff = request.staff!;
     const body = staffPreferencesBody.parse(request.body);
     await withWorkspace(pool, staff.workspaceId, (tx) =>
-      tx.query("UPDATE staff_memberships SET notify_assigned = $2, notify_customer_reply = $3, notify_due_soon = COALESCE($4, notify_due_soon) WHERE id = $1", [
+      tx.query("UPDATE staff_memberships SET notify_assigned = $2, notify_customer_reply = $3, notify_due_soon = COALESCE($4, notify_due_soon), notify_mentions = COALESCE($5, notify_mentions) WHERE id = $1", [
         staff.membershipId,
         body.notify_assigned,
         body.notify_customer_reply,
         body.notify_due_soon ?? null,
+        body.notify_mentions ?? null,
       ]),
     );
     return reply.code(204).send();
@@ -259,6 +262,7 @@ export function registerAgentApi(
         body: body.body,
         visibility: body.visibility,
         attachmentIds: body.attachment_ids,
+        replyToId: body.reply_to_id,
       }),
     );
     return reply.code(201).send(message);

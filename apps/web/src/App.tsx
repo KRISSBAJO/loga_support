@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
+import { Activity } from "./pages/Activity.tsx";
+import { Channels } from "./pages/Channels.tsx";
 import { Customers } from "./pages/Customers.tsx";
+import { Directory } from "./pages/Directory.tsx";
 import { Inbox } from "./pages/Inbox.tsx";
 import { Incidents } from "./pages/Incidents.tsx";
 import { Knowledge } from "./pages/Knowledge.tsx";
@@ -25,12 +28,17 @@ function takeBillingReturn(): BillingReturn | null {
 }
 const billingReturn = takeBillingReturn();
 
-type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers";
+type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory";
+
+/** Opens a request from somewhere that is not the inbox: on the desk it belongs to, at the note that was meant. */
+function openTicket(ticketId: string, desk: string, messageId?: string | null): void {
+  window.location.assign(`/?desk=${desk}&ticket=${ticketId}${messageId ? `#note-${messageId}` : ""}`);
+}
 /** A link can open the desk on one of its pages: /?screen=reports. Read once and taken out of the address. */
 function takeOpeningScreen(): Screen | null {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("screen");
-  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers") return null;
+  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory") return null;
   params.delete("screen");
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
@@ -56,6 +64,17 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : (openingScreen ?? "inbox"));
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
+  const [opening, setOpening] = useState<{ channelId: string; threadId?: string | null } | undefined>(undefined);
+  // How much is waiting in Activity, for the inbox's side panel. Asked now and then; nothing here is pushed.
+  const [waiting, setWaiting] = useState(0);
+  const loadWaiting = useCallback(() => api.unreadActivity().then((result) => setWaiting(result.unread), () => undefined), []);
+  const signedIn = me !== undefined && me !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    void loadWaiting();
+    const timer = window.setInterval(() => !document.hidden && void loadWaiting(), 20_000);
+    return () => window.clearInterval(timer);
+  }, [signedIn, loadWaiting]);
 
   const loadSession = useCallback(async () => {
     try {
@@ -106,14 +125,52 @@ export function App() {
     if (screen === "knowledge") {
       return <Knowledge me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
-    if (screen === "reports") {
+    if (screen === "channels") {
+    return <Channels me={me} opening={opening} onBack={() => setScreen("inbox")} onOpenTicket={openTicket} onSessionExpired={() => setMe(null)} />;
+  }
+  if (screen === "directory") {
+    return (
+      <Directory
+        me={me}
+        onBack={() => setScreen("inbox")}
+        onOpenChannel={(channelId) => {
+          setOpening({ channelId });
+          setScreen("channels");
+        }}
+        onSessionExpired={() => setMe(null)}
+      />
+    );
+  }
+  if (screen === "activity") {
+    return (
+      <Activity
+        me={me}
+        onBack={() => setScreen("inbox")}
+        onOpenTicket={openTicket}
+        onOpenThread={(channelId, threadId) => {
+          setOpening({ channelId, threadId });
+          setScreen("channels");
+        }}
+        onSessionExpired={() => setMe(null)}
+        onChanged={() => void loadWaiting()}
+      />
+    );
+  }
+  if (screen === "reports") {
       return <Reports me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
 
     return (
       <Inbox
         me={me}
-        onOpenReports={() => setScreen("reports")}
+        activityWaiting={waiting}
+      onOpenActivity={() => setScreen("activity")}
+      onOpenChannels={(channelId, threadId) => {
+        setOpening(channelId ? { channelId, threadId: threadId ?? null } : undefined);
+        setScreen("channels");
+      }}
+      onOpenDirectory={() => setScreen("directory")}
+      onOpenReports={() => setScreen("reports")}
         onOpenKnowledge={() => setScreen("knowledge")}
         onOpenIncidents={() => setScreen("incidents")}
         onOpenCustomers={() => setScreen("customers")}

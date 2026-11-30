@@ -710,6 +710,7 @@ export interface ArticleGap {
 export interface StaffPreferences {
   notify_assigned: boolean;
   notify_due_soon: boolean;
+  notify_mentions: boolean;
   notify_customer_reply: boolean;
 }
 
@@ -741,6 +742,9 @@ export interface InboxTicket {
 
 export interface Message {
   id: string;
+  /** For a team-only note: the note it answers. */
+  reply_to_id?: string | null;
+  author_id?: string | null;
   author_type: "contact" | "staff" | "system";
   author_name: string | null;
   channel: string;
@@ -789,6 +793,101 @@ export interface TicketDetail extends Omit<InboxTicket, "latest_message" | "late
     captured_at: string;
     fields: { key: string; label: string; value: string | number | boolean }[];
   } | null;
+}
+
+// ---- The directory ----
+
+export interface DirectoryPerson {
+  id: string;
+  display_name: string;
+  role_name: string;
+  desks: Desk[];
+  responsibilities: string | null;
+  /** Their last day away, while they are. */
+  away_until: string | null;
+  queues: string[];
+  services: string[];
+  /** What they can be asked about beyond everyday work: "Integrations", "Desk settings", "Billing". */
+  administers: string[];
+}
+export interface DirectoryTeam {
+  id: string;
+  name: string;
+  desk: Desk;
+  is_fallback: boolean;
+  description: string | null;
+  /** Who to go to when this queue's work is stuck. */
+  lead_id: string | null;
+  lead_name: string | null;
+  members: { id: string; name: string }[];
+  channel: { id: string; name: string } | null;
+}
+
+// ---- Channels, threads and the Activity inbox ----
+
+export interface Channel {
+  id: string;
+  name: string;
+  topic: string | null;
+  kind: "team" | "cross" | "incident";
+  visibility: "workspace" | "private";
+  archived_at: string | null;
+  /** Null when this person can read the channel and has not joined it. */
+  my_role: "owner" | "member" | null;
+  member_count: number;
+  unread: number;
+}
+export interface ChannelDetail extends Channel {
+  members: { id: string; display_name: string; role: "owner" | "member"; active: boolean }[];
+}
+/** A request or incident a post points at, as this reader may see it. */
+export type RecordPreview =
+  | { type: "ticket"; id: string; visible: true; reference: string; subject: string; status: string; desk: string }
+  | { type: "incident"; id: string; visible: true; title: string; status: string; desk: string }
+  | { type: "ticket" | "incident"; id: string; visible: false };
+export interface ChannelPost {
+  id: string;
+  channel_id: string;
+  parent_id: string | null;
+  author_id: string | null;
+  author_name: string | null;
+  body: string | null;
+  created_at: string;
+  edited_at: string | null;
+  deleted: boolean;
+  pinned_at: string | null;
+  reply_count: number;
+  last_reply_at: string | null;
+  following: boolean;
+  record: RecordPreview | null;
+}
+export interface Discussion {
+  id: string;
+  thread_id: string;
+  channel_id: string;
+  channel_name: string;
+  visibility: "workspace" | "private";
+  author_name: string | null;
+  excerpt: string | null;
+  created_at: string;
+  reply_count: number;
+}
+export type ActivityFilter = "all" | "unread" | "mentions" | "assigned";
+export interface ActivityItem {
+  id: string;
+  kind: "mention" | "reply" | "assigned" | "escalation";
+  events: number;
+  /** Most recent first. */
+  actors: string[];
+  read: boolean;
+  updated_at: string;
+  /** False when this person can no longer see what the line was about. */
+  accessible: boolean;
+  where:
+    | { type: "ticket"; ticket_id: string; reference: string; subject: string; desk: string; message_id: string | null }
+    | { type: "channel"; channel_id: string; channel_name: string; post_id: string | null; thread_id: string | null }
+    | null;
+  excerpt: string | null;
 }
 
 export interface Counts {
@@ -911,10 +1010,37 @@ export const api = {
   members: () => request<{ members: Member[] }>("/v1/agent/members"),
   ticket: (id: string) => request<TicketDetail>(`/v1/agent/tickets/${id}`),
 
-  postMessage: (id: string, body: string, visibility: Visibility, attachmentIds: string[] = []) =>
+  directory: () => request<{ people: DirectoryPerson[]; teams: DirectoryTeam[] }>("/v1/agent/directory"),
+  saveProfile: (profile: { responsibilities?: string | null; away_until?: string | null }) => request<void>("/v1/staff/profile", { method: "PUT", body: profile }),
+  setQueueLead: (queueId: string, membershipId: string | null) => request<void>(`/v1/admin/queues/${queueId}/lead`, { method: "PUT", body: { membership_id: membershipId } }),
+  channels: () => request<{ channels: Channel[] }>("/v1/agent/channels"),
+  channel: (id: string) => request<ChannelDetail>(`/v1/agent/channels/${id}`),
+  createChannel: (channel: { name: string; topic?: string | null; visibility?: "workspace" | "private"; member_ids?: string[] }) =>
+    request<ChannelDetail>("/v1/agent/channels", { method: "POST", body: channel }),
+  updateChannel: (id: string, change: { name?: string; topic?: string | null; archived?: boolean }) => request<ChannelDetail>(`/v1/agent/channels/${id}`, { method: "PATCH", body: change }),
+  joinChannel: (id: string) => request<void>(`/v1/agent/channels/${id}/join`, { method: "POST", body: {} }),
+  leaveChannel: (id: string) => request<void>(`/v1/agent/channels/${id}/leave`, { method: "POST", body: {} }),
+  setChannelMember: (id: string, change: { membership_id: string; role?: "owner" | "member"; remove?: boolean }) =>
+    request<ChannelDetail>(`/v1/agent/channels/${id}/members`, { method: "POST", body: change }),
+  readChannel: (id: string) => request<void>(`/v1/agent/channels/${id}/read`, { method: "POST", body: {} }),
+  channelPosts: (id: string, before?: string) =>
+    request<{ posts: ChannelPost[]; pinned: ChannelPost[]; next: string | null }>(`/v1/agent/channels/${id}/posts${before ? `?before=${before}` : ""}`),
+  createPost: (channelId: string, post: { body: string; parent_id?: string; ticket_id?: string; incident_id?: string }) =>
+    request<{ id: string }>(`/v1/agent/channels/${channelId}/posts`, { method: "POST", body: post }),
+  thread: (postId: string) => request<{ post: ChannelPost; replies: ChannelPost[] }>(`/v1/agent/posts/${postId}`),
+  deletePost: (postId: string) => request<void>(`/v1/agent/posts/${postId}`, { method: "DELETE" }),
+  pinPost: (postId: string, pinned: boolean) => request<void>(`/v1/agent/posts/${postId}/pin`, { method: "POST", body: { pinned } }),
+  followThread: (postId: string, following: boolean) => request<void>(`/v1/agent/posts/${postId}/follow`, { method: "POST", body: { following } }),
+  discussions: (ticketId: string) => request<{ discussions: Discussion[] }>(`/v1/agent/tickets/${ticketId}/discussions`),
+  activity: (filter: ActivityFilter = "unread") => request<{ items: ActivityItem[]; next: string | null }>(`/v1/agent/activity?filter=${filter}`),
+  unreadActivity: () => request<{ unread: number }>("/v1/agent/activity/unread"),
+  readActivity: (what: { ids?: string[]; all?: boolean; ticket_id?: string; thread_id?: string; unread?: boolean }) =>
+    request<{ changed: number }>("/v1/agent/activity/read", { method: "POST", body: what }),
+
+  postMessage: (id: string, body: string, visibility: Visibility, attachmentIds: string[] = [], replyToId?: string) =>
     request<{ id: string }>(`/v1/agent/tickets/${id}/messages`, {
       method: "POST",
-      body: { body, visibility, attachment_ids: attachmentIds },
+      body: { body, visibility, attachment_ids: attachmentIds, ...(replyToId ? { reply_to_id: replyToId } : {}) },
     }),
   upload: (file: File) => uploadFile("/v1/agent/attachments", file, deskHeaders()),
   attachmentLink: (id: string) => request<{ url: string }>(`/v1/agent/attachments/${id}/link`),

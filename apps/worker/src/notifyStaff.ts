@@ -18,6 +18,7 @@ export async function notifyStaff(
       notify_assigned: boolean;
       notify_customer_reply: boolean;
       notify_due_soon: boolean;
+      notify_mentions: boolean;
       waiting_on: string;
       email: string | null;
       reference: string;
@@ -28,7 +29,7 @@ export async function notifyStaff(
       desk: string;
       can_see: boolean;
     }>(
-      `SELECT m.notify_assigned, m.notify_customer_reply, m.notify_due_soon, t.waiting_on, staff_email_for_membership(m.id) AS email,
+      `SELECT m.notify_assigned, m.notify_customer_reply, m.notify_due_soon, m.notify_mentions, t.waiting_on, staff_email_for_membership(m.id) AS email,
               t.reference, t.subject, t.status, t.assignee_id, w.name AS workspace_name, t.desk,
               staff_can_see(m.id, t.desk, t.service_id, t.confidential) AS can_see
          FROM staff_memberships m
@@ -44,7 +45,9 @@ export async function notifyStaff(
     if (payload.kind === "customer_reply" && !row.notify_customer_reply) return null;
     // Answered in the meantime: nothing is late any more.
     if (payload.kind === "due_soon" && (!row.notify_due_soon || row.waiting_on !== "team" || row.status !== "open")) return null;
-    if (row.assignee_id !== payload.membershipId || row.status === "closed") return null;
+    if (payload.kind === "mention" && !row.notify_mentions) return null;
+    // Everything but a mention is about a request that is theirs.
+    if ((payload.kind !== "mention" && row.assignee_id !== payload.membershipId) || row.status === "closed") return null;
     // Nobody is written to about a request they may not see, whatever queued this.
     if (!row.can_see) return null;
 
@@ -54,6 +57,8 @@ export async function notifyStaff(
         ? "A ticket was assigned to you"
         : payload.kind === "due_soon"
           ? "A reply on your ticket is due soon"
+          : payload.kind === "mention"
+            ? "A teammate mentioned you on a ticket"
           : "The customer replied on your ticket";
     return {
       to: row.email,

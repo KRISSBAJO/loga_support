@@ -173,6 +173,8 @@ export async function warnOfDueResponses(pool: Pool): Promise<number> {
       );
       for (const ticket of soon.rows) {
         if (!ticket.assignee_id) continue;
+        // In their Activity inbox whatever they chose about email.
+        await tx.query("SELECT add_activity($1, 'escalation', NULL, $2, $3, NULL, NULL, NULL, NULL)", [ticket.assignee_id, `due:${ticket.id}`, ticket.id]);
         const payload: NotifyStaffPayload = { workspaceId: id, membershipId: ticket.assignee_id, ticketId: ticket.id, kind: "due_soon" };
         await enqueueJob(tx, JOBS.notifyStaff, payload);
       }
@@ -423,7 +425,7 @@ export interface NotifyStaffPayload {
   workspaceId: string;
   membershipId: string;
   ticketId: string;
-  kind: "assigned" | "customer_reply" | "due_soon";
+  kind: "assigned" | "customer_reply" | "due_soon" | "mention";
 }
 
 export interface SendStaffSignInLinkPayload {

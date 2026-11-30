@@ -282,6 +282,23 @@ The last piece of Release 3. Under Settings, **Email sending**, a workspace can 
 
 Tested in `apps/api/test/sending-domain.test.ts` with a stand-in for DNS: the message as it would go on the wire carries the company's From and a `DKIM-Signature` naming its domain and selector, and the signing key matches the published one. Not yet proven: delivery through a real email provider and a real receiving server's verdict on the signature, and a real DNS record being found. Some providers refuse a From address at a domain they have not themselves verified, which would need that provider's own domain setup as well. Not built: rotating a key without a gap, and receiving mail at the company's address.
 
+## Channels, threads, mentions and Activity
+
+Collaboration, phase 1. Staff can talk to each other outside a single request, and each person has one place for what needs them. The API contract for other clients (the mobile app in `apps/mobile`) is `docs/api/agent-api.md`, kept in step with the routes.
+
+- **Channels** (Team, **Channels** in the desk). A channel is open to the whole team or private to its members. It has an owner, a topic, pins, unread counts and can be archived. Posts have threads one level deep. Its owner or an administrator can remove any post; the words are deleted, not hidden.
+- **Threads on team-only notes.** A note on a request can answer another note. Customer replies and team notes stay visibly apart, and a note can never hang from a customer's message or the other way round.
+- **Mentions.** Typing `@` in a note or a channel offers people and queues. A mention is stored as `@[Name](member:<id>)` or `@[Team](team:<id>)`, so a name that merely follows an `@` is never one. A queue can be mentioned as a whole unless it has more than fifty members. In a reply to a customer the markup is stripped and nobody is told.
+- **Activity** (Team, **Activity**). Mentions, answers in conversations a person is part of, requests handed to them, and replies about to be late. A busy thread is one line that counts, not one line per reply. Read state is kept on the server, so it follows the person across devices. A mention on a request also sends an email unless turned off under Preferences.
+- **Sharing a request in a channel.** From a request's details, "Discuss in a channel". The request shows where it is being discussed. Sharing never changes its owner or queue.
+- **Directory** (Team, **Directory**). Who is on the team, what each person looks after, who works each queue, and each queue's escalation contact. Names and responsibilities, never email addresses.
+
+**Access is decided at the record, not at the link.** A post holds only a pointer to a request. What a reader sees of it is worked out for that reader each time: someone who may not see the request gets a closed door, with no title, reference or customer. The same holds for Activity: a line stores no text, and if the person later loses access to the channel or the request, the line says so and shows nothing of it. A private channel does not exist for non-members at the database level (`0037_channels_activity.sql`).
+
+**Asking for help does not move the request.** Mentioning a colleague, being answered, or sharing in a channel leaves the owner and queue as they were. Tests assert it.
+
+Updates are polled (a channel every six seconds while open, the Activity count every twenty), not pushed. Tested in `apps/api/test/collaboration.test.ts`. Not built yet: reactions, direct messages, editing a post in the desk, email for channel mentions, push to a phone, and incident channels (phase 2).
+
 ## Public demo
 
 "View demo" on the landing page opens `/demo` there: one question (customers, employees or both), then a list of things to look at beside a live view of each. The view is the product itself, not a recording, signed in to one demo workspace that anyone may walk round. On a small screen each topic opens in its own tab instead.

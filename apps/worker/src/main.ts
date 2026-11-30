@@ -134,7 +134,7 @@ const runner = await run({
         typeof job?.workspaceId !== "string" ||
         typeof job.membershipId !== "string" ||
         typeof job.ticketId !== "string" ||
-        (job.kind !== "assigned" && job.kind !== "customer_reply" && job.kind !== "due_soon")
+        (job.kind !== "assigned" && job.kind !== "customer_reply" && job.kind !== "due_soon" && job.kind !== "mention")
       ) {
         throw new Error("Malformed notify_staff payload");
       }

@@ -1,5 +1,9 @@
 import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
+import { plainMentions } from "../lib/mentions.tsx";
 import {
+  AtSign,
+  Contact,
+  Hash,
   ChartColumn,
   BookOpen,
   Building2,
@@ -70,13 +74,18 @@ interface Props {
   onSignOut: () => Promise<void>;
   onSessionExpired: () => void;
   onOpenSettings: (section?: SettingsSection) => void;
+  /** How many things are waiting in this person's Activity inbox. */
+  activityWaiting: number;
+  onOpenActivity: () => void;
+  onOpenChannels: (channelId?: string, threadId?: string) => void;
+  onOpenDirectory: () => void;
   onOpenReports: () => void;
   onOpenKnowledge: () => void;
   onOpenIncidents: () => void;
   onOpenCustomers: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
@@ -271,6 +280,13 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
             </>
           )}
 
+          <NavHeading collapsed={collapsed}>Team</NavHeading>
+          <div className="space-y-1">
+            <NavItem collapsed={collapsed} icon={AtSign} label="Activity" count={activityWaiting > 0 ? activityWaiting : null} active={false} onClick={onOpenActivity} />
+            <NavItem collapsed={collapsed} icon={Hash} label="Channels" count={null} active={false} onClick={() => onOpenChannels()} />
+            <NavItem collapsed={collapsed} icon={Contact} label="Directory" count={null} active={false} onClick={onOpenDirectory} />
+          </div>
+
           <NavHeading collapsed={collapsed}>Workspace</NavHeading>
           <div className="space-y-1">
             {me.desk === "customer" && (
@@ -367,9 +383,10 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, onOpenR
               setSelectedId(null);
               setDetail(null);
             }}
-            onSend={(body, visibility, files) =>
+            onOpenChannel={(channelId, threadId) => onOpenChannels(channelId, threadId)}
+            onSend={(body, visibility, files, replyToId) =>
               act(
-                () => api.postMessage(detail.id, body, visibility, files),
+                () => api.postMessage(detail.id, body, visibility, files, replyToId),
                 visibility === "public"
                   ? { title: "Reply sent", detail: `To ${detail.customer_name ?? detail.customer_email ?? "the customer"}` }
                   : { title: "Note added", detail: "Only your team can see it" },
@@ -644,7 +661,8 @@ function TicketRow({ ticket, selected, onSelect }: { ticket: InboxTicket; select
           <p className="mt-0.5 truncate">{ticket.subject}</p>
           <p className="mt-0.5 truncate text-xs text-muted">
             {ticket.latest_visibility === "internal" && <span className="font-medium text-note-ink">Team only · </span>}
-            {ticket.latest_message ?? "Message removed"}
+            {/* A note's mentions read as names here, not as the markup they are stored in. */}
+            {ticket.latest_message ? plainMentions(ticket.latest_message) : "Message removed"}
           </p>
           <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
             <span className={`size-1.5 shrink-0 rounded-full ${open ? WAITING_DOT[ticket.waiting_on] : "bg-verified"}`} aria-hidden="true" />

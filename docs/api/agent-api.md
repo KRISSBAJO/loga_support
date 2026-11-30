@@ -1,0 +1,498 @@
+# LogaSupport agent API: contract for clients
+
+The contract the web desk and the mobile agent app (`apps/mobile`) both build against. It covers what an agent's client needs: signing in, working requests, and the collaboration features of phase 1 (channels, threads, mentions, Activity, directory).
+
+It is updated in the same change as the routes it describes. If a route here behaves differently from what is written, the document is wrong: say so and it will be fixed.
+
+**Status of this version:** everything below is built and covered by automated tests (`apps/api/test`). The web desk uses all of it. Nothing here has been exercised from a native app yet.
+
+## Contents
+
+1. [Conventions](#1-conventions)
+2. [Signing in](#2-signing-in)
+3. [Errors](#3-errors)
+4. [Who am I](#4-who-am-i)
+5. [Requests: list, read, note, reply](#5-requests)
+6. [Mentions](#6-mentions)
+7. [Activity inbox](#7-activity-inbox)
+8. [Channels and threads](#8-channels-and-threads)
+9. [Directory](#9-directory)
+10. [Keeping up to date](#10-keeping-up-to-date)
+11. [Not available yet](#11-not-available-yet)
+
+## 1. Conventions
+
+- **Base address:** the product's own origin, for example `https://app.example.com`. Every path below starts with `/v1`. In development the API listens on `http://localhost:4300` and the web app proxies `/v1` from `http://localhost:4301`.
+- **Bodies** are JSON (`content-type: application/json`), except file uploads.
+- **Times** are ISO 8601 strings in UTC. **Identifiers** are UUID strings, except channel posts and Activity items, whose ids are strings of digits (they are 64-bit numbers: keep them as strings).
+- **A missing value is `null`**, not an absent key, unless a field is marked optional.
+- **`204`** means done with nothing to return.
+- **Desks.** A workspace has a customer desk and, if switched on, an employee desk. Requests belong to one desk. Send the header `x-desk: customer` or `x-desk: employee` on every agent request to say which desk the person is working in; without it the server picks the person's default. Asking for a desk the person has not been given is `403 desk_not_allowed`. Channels, Activity and the directory are workspace-wide and ignore the desk.
+
+## 2. Signing in
+
+Agents sign in to a session held in a cookie. There is no API key or bearer token for staff.
+
+| | |
+|---|---|
+| Cookie | `lxp_staff`, `HttpOnly`, `SameSite=Lax`, `Secure` in production, path `/` |
+| Lifetime | 12 hours from sign-in. There is no refresh: after that the next call is `401` and the person signs in again. |
+| Sending it | Every `/v1/staff/*`, `/v1/agent/*` and `/v1/admin/*` call must carry the cookie. |
+
+**For a native app:** use the platform's cookie store (`credentials: "include"` with React Native's `fetch` keeps and sends it). Two rules the server enforces:
+
+- A request that changes something (anything but `GET`) is refused with `403 forbidden_origin` if it carries an `Origin` header that is not the product's own origin. A native request sends no `Origin`, which is accepted. Do not add one.
+- Treat the cookie as a credential: store it only in the platform's secure cookie store, never in app storage you manage.
+
+### Sign in with email and password
+
+```http
+POST /v1/staff/sessions
+{ "email": "tunde@acme.example", "password": "…", "workspace": "acme" }
+```
+
+`workspace` (the workspace's address, such as `acme`) is optional. Leave it out first.
+
+- `204` with `Set-Cookie: lxp_staff=…`: signed in.
+- `200` with a list, when the person belongs to more than one workspace and none was named. Ask which, then send again with `workspace`:
+
+```json
+{ "workspaces": [{ "slug": "acme", "name": "Acme" }, { "slug": "acme-eu", "name": "Acme Europe" }] }
+```
+
+- `401 unauthorized`: wrong email or password. The same answer whichever was wrong.
+- `403 sso_required`: this workspace makes agents sign in through its identity provider. See below.
+- `429 rate_limited`: ten attempts a minute from one address.
+
+### Sign in with an emailed link
+
+```http
+POST /v1/staff/sign-in-link
+{ "email": "tunde@acme.example" }
+```
+
+Always `204`, whether or not the address has an account. The email holds a link to `<origin>/sign-in#token=<token>`, valid 15 minutes, usable once. To finish from the app, send the token:
+
+```http
+POST /v1/staff/sessions/link
+{ "token": "<token>", "workspace": "acme" }
+```
+
+Same answers as the password sign-in (`204` with the cookie, or `200` with workspaces to choose from; choosing does not spend the link).
+
+### Single sign-on
+
+`GET /v1/staff/sso/start?workspace=<slug>` (or `?email=<address>`) redirects to the workspace's identity provider and comes back to the product's origin with the cookie set. It is a browser flow. A native app needs a system browser session (for example `ASWebAuthenticationSession` or Custom Tabs) that shares cookies with the app's requests, or a server-side hand-off that does not exist yet. **Not verified from a native app.**
+
+### Sign out
+
+```http
+DELETE /v1/staff/sessions
+```
+
+`204`. The session is revoked on the server and the cookie cleared.
+
+## 3. Errors
+
+Every error is JSON in one shape:
+
+```json
+{ "error": { "code": "permission_required", "message": "Your role does not allow this. Ask a workspace administrator.", "details": null } }
+```
+
+Decide on `code`, show `message`. `details` is present for some codes (a list of `{ "path", "message" }` for `invalid_request`).
+
+| Status | `code` | Meaning |
+|---|---|---|
+| 400 | `invalid_request` | The body or query is malformed. `details` lists the fields. |
+| 401 | `unauthorized` | No session, or it has ended. Sign in again. |
+| 402 | `plan_required` | The workspace has no plan. Everything can be read; nothing can be changed. |
+| 403 | `permission_required` | The person's role does not allow this. |
+| 403 | `demo_read_only` | This is the public demo's visitor: reads only. |
+| 403 | `desk_not_allowed` | The `x-desk` asked for is not one of theirs. |
+| 403 | `not_allowed` | Not theirs to do (for example, only a channel's owner). |
+| 404 | `not_found` | It does not exist, **or this person may not see it.** The two are deliberately the same answer. |
+| 409 | various | A conflict: `ticket_closed`, `ticket_not_open`, `name_taken`, `archived`. |
+| 422 | various | Understood and refused, with a reason in `message`. |
+| 429 | `rate_limited` | Too many requests. |
+
+## 4. Who am I
+
+```http
+GET /v1/staff/me
+```
+
+```json
+{
+  "membership_id": "5f0c…",
+  "display_name": "Tunde",
+  "role": "agent",
+  "role_name": "Agent",
+  "permissions": ["requests.work", "knowledge.write", "incidents.manage", "customers.manage", "reports.view"],
+  "demo": false,
+  "desks": ["customer"],
+  "desk": "customer",
+  "ai": { "available": true, "enabled": true },
+  "billing": { "state": "trialing", "trial_days_left": 9, "paused": false },
+  "workspace": { "name": "Acme", "slug": "acme", "employee_desk": false },
+  "help_center_url": "https://acme.help.example.com",
+  "employee_portal_url": null
+}
+```
+
+- `membership_id` is this person's id everywhere else in the API (owner of a request, author of a note, a mention).
+- `permissions` decides what to offer. Writing a note or a reply, assigning, resolving, posting in a channel all need `requests.work`. Without it the person can read and nothing more.
+- `billing.paused: true` means every change will be `402`.
+
+`GET /v1/agent/members` lists the people on the current desk, for assignment and mentions: `{ "members": [{ "id", "display_name", "role" }] }`.
+
+`GET /v1/agent/inbox-counts`: `{ "all_open": 12, "mine": 3, "unassigned": 5, "waiting_on_customer": 2, "teams": [{ "id", "name", "is_fallback", "open_count" }] }`.
+
+## 5. Requests
+
+### List
+
+```http
+GET /v1/agent/tickets?view=mine
+```
+
+`view` is `all` (default), `mine`, `unassigned`, `waiting_on_customer`, or `team` with `team_id=<uuid>`. Open requests are sorted by what is due next. `GET /v1/agent/search?q=<text>` returns the same shape.
+
+```json
+{
+  "tickets": [
+    {
+      "id": "0b7e…",
+      "reference": "ACM-K2E6Q",
+      "subject": "Export fails on 4.2.1",
+      "status": "open",
+      "waiting_on": "team",
+      "category": null,
+      "priority": "normal",
+      "assignee_id": "5f0c…",
+      "assignee_name": "Tunde",
+      "team_id": "91aa…",
+      "team_name": "General",
+      "next_response_due_at": "2026-12-01T14:30:00.000Z",
+      "created_at": "2026-12-01T10:30:00.000Z",
+      "updated_at": "2026-12-01T10:41:12.000Z",
+      "customer_name": "Ada Customer",
+      "customer_email": "ada@example.com",
+      "application_name": "Acme app",
+      "latest_message": "The export fails on release 4.2.1.",
+      "latest_visibility": "public"
+    }
+  ]
+}
+```
+
+- `status`: `open`, `resolved`, `closed`. `waiting_on`: `team`, `customer`, `third_party`. `priority`: `low`, `normal`, `high`, `urgent`.
+- `latest_visibility: "internal"` means the latest message is a team-only note: label it so.
+- `latest_message` can hold mention markup (section 6). Show it as plain names in a preview.
+
+### Read one
+
+```http
+GET /v1/agent/tickets/0b7e…
+```
+
+Returns everything in the list entry, plus (the parts a first client needs):
+
+```json
+{
+  "version": 7,
+  "customer_status": "request_received",
+  "first_response_at": null,
+  "resolved_at": null,
+  "resolution_reason": null,
+  "environment_name": "production",
+  "messages": [
+    {
+      "id": "c1d2…",
+      "author_type": "contact",
+      "author_id": null,
+      "author_name": "Ada Customer",
+      "channel": "api",
+      "visibility": "public",
+      "body": "The export fails on release 4.2.1.",
+      "redacted": false,
+      "reply_to_id": null,
+      "created_at": "2026-12-01T10:30:00.000Z",
+      "attachments": [],
+      "delivery": null
+    }
+  ],
+  "verified_context": { "source": "server_api", "captured_at": "…", "fields": [{ "key": "release", "label": "Release", "value": "4.2.1" }] },
+  "fields": [],
+  "sla": { "timezone": "UTC", "working_hours": false, "response_target_minutes": 240, "resolution_target_minutes": null },
+  "organization": null,
+  "incident": null,
+  "employee": null
+}
+```
+
+- `customer_status` is what the customer is shown: `request_received`, `team_working`, `needs_your_reply` or `resolved`.
+- `messages` is the whole conversation, oldest first. `author_type` is `contact` (the customer or employee), `staff` or `system`.
+- **`visibility` is the line between the customer and the team.** `public` messages are seen by the customer. `internal` ones never are. Show the two unmistakably differently.
+- `reply_to_id` is set on a team-only note that answers another note: it names the first note of that thread. Threads are one level deep.
+- `redacted: true` means the text was removed for good: `body` is `null`.
+- `delivery` (public staff replies only) says whether the customer was emailed: `{ "status": "sent" | "pending" | "failed" | "suppressed", "error", "created_at" }`.
+- `verified_context` is what the workspace's own application vouched for when the request was made. `null` when there is none.
+- A request this person may not see is `404`, the same as one that does not exist.
+
+### Add a team-only note, or reply to the customer
+
+One endpoint; `visibility` decides who sees it.
+
+```http
+POST /v1/agent/tickets/0b7e…/messages
+{ "body": "Is this the timeout from last week?", "visibility": "internal" }
+```
+
+```http
+POST /v1/agent/tickets/0b7e…/messages
+{ "body": "Please update to 4.2.2, which fixes this.", "visibility": "public" }
+```
+
+`201`: `{ "id": "e5f6…", "created_at": "2026-12-01T10:52:00.000Z" }`
+
+| Field | |
+|---|---|
+| `body` | Required, 1 to 20,000 characters. |
+| `visibility` | Required: `internal` (team only) or `public` (sent to the customer, who is emailed). |
+| `reply_to_id` | Optional, `internal` only: the note being answered. `422 reply_is_internal` on a public reply; `404` if it is not a note on this request. |
+| `attachment_ids` | Optional, up to five ids from `POST /v1/agent/attachments`. |
+
+What the server does: a `public` reply sets `waiting_on` to `customer` and stops the response clock; an `internal` note changes neither. **Neither changes who owns the request.** A closed request is `409 ticket_closed`.
+
+Make the audience explicit before sending a public reply: the customer receives it by email at once and it cannot be unsent.
+
+### Other actions
+
+All need `requests.work`, all answer `204`.
+
+| Call | Body | |
+|---|---|---|
+| `POST /v1/agent/tickets/:id/claim` | none | Makes the caller the owner. |
+| `POST /v1/agent/tickets/:id/assign` | `{ "assignee_id": "<uuid or null>", "team_id": "<uuid or null>" }` (either or both) | Hands it to a teammate, moves it to a queue, or both. |
+| `POST /v1/agent/tickets/:id/priority` | `{ "priority": "urgent" }` | Raising it can bring due times forward. |
+| `POST /v1/agent/tickets/:id/resolve` | `{ "resolution_reason": "Fixed in 4.2.2" }` | Only an open request: `409 ticket_not_open` otherwise. |
+
+## 6. Mentions
+
+A mention is stored in the text itself:
+
+```
+@[Tunde](member:5f0c2a7e-…)     a person, by membership id
+@[Engineering](team:91aa04c1-…) a queue, which tells every member of it
+```
+
+- **Writing:** send the markup in `body`. The names come from `GET /v1/agent/members` (people) and `inbox-counts.teams` (queues). A plain `@Tunde` with no markup is just text and tells nobody.
+- **Showing:** replace `@\[([^\]\n]{1,80})\]\((member|team):([0-9a-f-]{36})\)` with `@$1`, styled as a mention. Highlight it when the id is the reader's own `membership_id`.
+- Mentions work in team-only notes and in channel posts. In a `public` reply the server strips the markup to plain `@Name` before the customer sees it, and nobody is told.
+- Someone mentioned on a request they may not see is not told, and learns nothing. Someone mentioned in a private channel they are not in is not told.
+
+## 7. Activity inbox
+
+What needs this person's attention: a mention, an answer in a conversation they are part of, a request handed to them, a reply about to be late. Alerts from connected systems are a separate thing (phase 2).
+
+```http
+GET /v1/agent/activity?filter=unread
+```
+
+`filter` is `all` (default), `unread`, `mentions`, or `assigned` (assignments and replies due soon). `before=<id>` and `limit` (up to 100) page backwards.
+
+```json
+{
+  "items": [
+    {
+      "id": "481",
+      "kind": "reply",
+      "events": 3,
+      "actors": ["Kemi", "Eng"],
+      "read": false,
+      "updated_at": "2026-12-01T11:04:00.000Z",
+      "accessible": true,
+      "where": { "type": "ticket", "ticket_id": "0b7e…", "reference": "ACM-K2E6Q", "subject": "Export fails on 4.2.1", "desk": "customer", "message_id": "e5f6…" },
+      "excerpt": "Yes. Fixed in 4.2.2: ask them to update."
+    },
+    {
+      "id": "479",
+      "kind": "mention",
+      "events": 1,
+      "actors": ["Tunde"],
+      "read": true,
+      "updated_at": "2026-12-01T10:40:00.000Z",
+      "accessible": true,
+      "where": { "type": "channel", "channel_id": "77ab…", "channel_name": "fulfilment", "post_id": "1203", "thread_id": "1198" },
+      "excerpt": "@Kemi can you look at the carrier portal?"
+    }
+  ],
+  "next": null
+}
+```
+
+- `kind`: `mention`, `reply`, `assigned`, `escalation` (a reply on their request is due soon).
+- **One line per conversation.** A busy thread is one unread line whose `events` counts what happened and whose `actors` lists who, most recent first. It points at the newest thing. Render "Kemi and Eng added 3 replies", not three rows.
+- `where` says where to go: a request (open it and scroll to `message_id` when present) or a channel thread (open `thread_id`).
+- **`accessible: false`** means this person can no longer see what the line was about. `where` and `excerpt` are then `null`. Show that the item is no longer available; there is nothing else to show.
+- `excerpt` has mention markup already turned into plain names.
+
+```http
+GET /v1/agent/activity/unread        →  { "unread": 4 }
+POST /v1/agent/activity/read         →  { "changed": 2 }
+```
+
+The body of `read` is one of:
+
+| Body | Marks read |
+|---|---|
+| `{ "ids": ["481", "479"] }` | Those lines. Add `"unread": true` to mark them unread instead. |
+| `{ "all": true }` | Everything. |
+| `{ "ticket_id": "0b7e…" }` | Everything about that request. **Send this when a request is opened.** |
+| `{ "thread_id": "1198" }` | Everything about that channel thread. **Send this when a thread is opened.** |
+
+Read state lives on the server: read on one device is read on all of them.
+
+## 8. Channels and threads
+
+A channel is `workspace` (everyone on the team can read it and join) or `private` (only its members; for everyone else it is `404` and absent from lists).
+
+```http
+GET /v1/agent/channels
+```
+
+```json
+{
+  "channels": [
+    { "id": "77ab…", "name": "fulfilment", "topic": "Orders that are stuck", "kind": "team", "visibility": "workspace",
+      "team_id": null, "incident_id": null, "archived_at": null, "created_at": "…", "my_role": "member", "member_count": 6, "unread": 2 }
+  ]
+}
+```
+
+`my_role` is `owner`, `member`, or `null` (readable, not joined). Channels the person is in come first. `unread` counts posts since they last read it.
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /v1/agent/channels` | `{ "name": "Fulfilment Help", "topic": "…", "visibility": "workspace" \| "private", "member_ids": ["…"] }` | `201`, the channel with `members`. The name is cleaned to `fulfilment-help`. `409 name_taken`. |
+| `GET /v1/agent/channels/:id` | | The channel plus `"members": [{ "id", "display_name", "role", "active" }]`. |
+| `PATCH /v1/agent/channels/:id` | any of `name`, `topic`, `visibility`, `archived` | Owner or administrator only (`403 not_allowed`). |
+| `POST /v1/agent/channels/:id/join` | `{}` | `204`. Workspace channels only. |
+| `POST /v1/agent/channels/:id/leave` | `{}` | `204`. If the owner leaves, the longest-standing member becomes owner. |
+| `POST /v1/agent/channels/:id/members` | `{ "membership_id": "…" }`, or with `"role"`, or with `"remove": true` | The updated channel. |
+| `POST /v1/agent/channels/:id/read` | `{}` or `{ "post_id": "1203" }` | `204`. Call when the channel is on screen. |
+
+### Posts
+
+```http
+GET /v1/agent/channels/77ab…/posts?before=1198&limit=40
+```
+
+```json
+{
+  "posts": [
+    {
+      "id": "1198", "channel_id": "77ab…", "parent_id": null,
+      "author_id": "5f0c…", "author_name": "Tunde",
+      "body": "Can someone in finance look at this one?",
+      "created_at": "…", "edited_at": null, "deleted": false, "pinned_at": null,
+      "reply_count": 2, "last_reply_at": "…", "following": true,
+      "record": { "type": "ticket", "id": "0b7e…", "visible": true, "reference": "ACM-K2E6Q", "subject": "Export fails on 4.2.1", "status": "open", "desk": "customer" }
+    }
+  ],
+  "pinned": [],
+  "next": null
+}
+```
+
+- `posts` are the channel's top-level posts, **newest first**; `next` is the `before` value for the next page. Replies are read with their thread.
+- `deleted: true` is a removed post that still has a thread hanging from it: `body` is `null`.
+- **`record`** is a request or incident the post points at, as *this reader* may see it. For someone who may not see it:
+
+```json
+"record": { "type": "ticket", "id": "0b7e…", "visible": false }
+```
+
+Show a closed door ("a request you do not have access to"). Nothing else about the record is sent, by design. Do not cache a visible `record` across users or beyond the screen it was loaded for: access can be taken away.
+
+```http
+POST /v1/agent/channels/77ab…/posts
+{ "body": "Chasing the carrier now.", "parent_id": "1198" }
+```
+
+`201 { "id": "1203" }`. Fields: `body` (required, up to 10,000 characters, may hold mentions), `parent_id` (optional: answers a post; an answer to an answer joins the same thread), `ticket_id` or `incident_id` (optional: points the post at a record the poster can see themselves, else `404`).
+
+Posting in a workspace channel joins it. Posting in a private channel one is not in is `404`. An archived channel is `409 archived`.
+
+**Sharing a request in a channel never changes the request**: its owner and queue stay as they are.
+
+| Call | Body | |
+|---|---|---|
+| `GET /v1/agent/posts/:id` | | `{ "post": <the thread's first post>, "replies": [oldest first] }`. Works with the id of any post in the thread. |
+| `PATCH /v1/agent/posts/:id` | `{ "body": "…" }` | Its author only. |
+| `DELETE /v1/agent/posts/:id` | | Its author, the channel's owner, or an administrator. The words are removed for good. |
+| `POST /v1/agent/posts/:id/pin` | `{ "pinned": true }` | Any member. |
+| `POST /v1/agent/posts/:id/follow` | `{ "following": false }` | Stop, or start, being told about replies. Taking part follows a thread automatically. |
+
+### Where a request is being discussed
+
+```http
+GET /v1/agent/tickets/0b7e…/discussions
+```
+
+```json
+{ "discussions": [{ "id": "1198", "thread_id": "1198", "channel_id": "77ab…", "channel_name": "fulfilment", "visibility": "workspace",
+                    "author_name": "Tunde", "excerpt": "Can someone in finance look at this one?", "created_at": "…", "reply_count": 2 }] }
+```
+
+Only discussions in channels this person can read are listed. `GET /v1/agent/incidents/:id/discussions` is the same for an incident.
+
+## 9. Directory
+
+```http
+GET /v1/agent/directory
+```
+
+```json
+{
+  "people": [
+    { "id": "5f0c…", "display_name": "Tunde", "role": "agent", "role_name": "Agent", "desks": ["customer"],
+      "responsibilities": "Refunds and chargebacks", "away_until": null,
+      "queues": ["General", "Payments"], "services": [], "administers": [] }
+  ],
+  "teams": [
+    { "id": "91aa…", "name": "Payments", "desk": "customer", "is_fallback": false, "description": null,
+      "lead_id": "5f0c…", "lead_name": "Tunde",
+      "members": [{ "id": "5f0c…", "name": "Tunde" }],
+      "channel": { "id": "77ab…", "name": "payments-help" } }
+  ]
+}
+```
+
+No email addresses are included. `lead_*` is who to go to when a queue's work is stuck. `administers` lists what a person can be asked about beyond everyday work (`Integrations`, `Desk settings`, `Billing`).
+
+`PUT /v1/staff/profile` with `{ "responsibilities": "…" | null, "away_until": "2026-12-20" | null }` sets the caller's own (`204`).
+
+## 10. Keeping up to date
+
+Nothing in phase 1 is pushed. Ask again:
+
+| What | How often the web desk asks |
+|---|---|
+| `GET /v1/agent/activity/unread` | every 20 seconds while visible |
+| An open channel's posts, an open thread | every 6 seconds while visible |
+| The request list | `GET /v1/agent/events?after=<cursor>` returns request events since a cursor; the web desk also holds `GET /v1/agent/stream` (server-sent events) open. Either works; start with the list call on a timer. |
+
+Stop asking while the app is in the background.
+
+## 11. Not available yet
+
+So nobody builds against something that is not there:
+
+- **Push notifications.** There is no device registration and nothing is sent to a phone. Activity must be polled.
+- **A bearer token for staff.** Sign-in is the cookie described above.
+- **Single sign-on from a native app** has not been tried.
+- **Alerts and their acknowledgement, incident channels, Slack** are phase 2. This document will gain a section for each as it lands.
+- **Editing a channel post's record link, reactions, direct messages** are not built.
+- **Searching channels and discussions** is phase 3. `GET /v1/agent/search` covers requests only.

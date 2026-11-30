@@ -1,7 +1,9 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, can, PRIORITIES, PRIORITY_LABEL, type Priority, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "../lib/toast.tsx";
+import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
+import { api, ApiError, can, type Channel, type Discussion, type Message, PRIORITIES, PRIORITY_LABEL, type Priority, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
 import { clockTime } from "../lib/time.ts";
 import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
@@ -77,7 +79,9 @@ interface Props {
   /** Other agents on this ticket right now. */
   others: Viewer[];
   onBack: () => void;
-  onSend: (body: string, visibility: Visibility, attachmentIds: string[]) => Promise<void>;
+  onSend: (body: string, visibility: Visibility, attachmentIds: string[], replyToId?: string) => Promise<void>;
+  /** Opens a channel, at one thread, where this request is being talked about. */
+  onOpenChannel: (channelId: string, threadId: string) => void;
   onClaim: () => Promise<void>;
   onAssign: (change: { assignee_id?: string | null; team_id?: string | null }) => Promise<void>;
   onResolve: (reason: string) => Promise<void>;
@@ -100,6 +104,16 @@ export function Conversation(props: Props) {
   const articleBase = ((me.desk === "employee" ? me.employee_portal_url : me.help_center_url) ?? "").replace(/\/$/, "") || null;
   const [mode, setMode] = useState<Visibility>("public");
   const [draft, setDraft] = useState("");
+  // Who the note being written mentions, and the note it answers, if any.
+  const [picked, setPicked] = useState<Mentionable[]>([]);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const mentionable = useMemo<Mentionable[]>(
+    () => [
+      ...props.members.filter((member) => member.id !== me.membership_id).map((member) => ({ kind: "member" as const, id: member.id, name: member.display_name })),
+      ...props.teams.map((team) => ({ kind: "team" as const, id: team.id, name: team.name })),
+    ],
+    [props.members, props.teams, me.membership_id],
+  );
   const [sending, setSending] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [reason, setReason] = useState("");
@@ -152,8 +166,16 @@ export function Conversation(props: Props) {
   const internal = mode === "internal";
 
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
+    // A link from Activity names the note it is about: go there. Otherwise, the latest.
+    const named = window.location.hash.startsWith("#note-") ? document.getElementById(window.location.hash.slice(1)) : null;
+    if (named) named.scrollIntoView({ block: "center" });
+    else end.current?.scrollIntoView({ block: "end" });
   }, [ticket.messages.length]);
+
+  // Opening a request reads what Activity said about it.
+  useEffect(() => {
+    api.readActivity({ ticket_id: ticket.id }).catch(() => undefined);
+  }, [ticket.id, ticket.messages.length]);
 
   // Tell teammates this ticket is open here, and whether a reply is being written.
   useEffect(() => {
@@ -176,8 +198,12 @@ export function Conversation(props: Props) {
     event.preventDefault();
     if (!draft.trim()) return;
     setSending(true);
-    await props.onSend(draft.trim(), mode, uploads.files.map((file) => file.id));
+    // Only a team-only note carries mentions and answers another note.
+    const note = mode === "internal";
+    await props.onSend(note ? withMentions(draft.trim(), picked) : draft.trim(), mode, uploads.files.map((file) => file.id), note ? replyTo?.id : undefined);
     setDraft("");
+    setPicked([]);
+    setReplyTo(null);
     setAiDraft(null);
     uploads.clear();
     setSending(false);
@@ -315,7 +341,11 @@ export function Conversation(props: Props) {
               const author = message.author_name ?? (fromCustomer ? who : message.channel === "automation" ? "Automation" : "System");
               const delivery = deliveryNote(message, ticket.customer_email_undeliverable, ticket.customer_email_notifications);
               return (
-                <article key={message.id} className="flex items-start gap-3">
+                <article
+                  key={message.id}
+                  id={`note-${message.id}`}
+                  className={`flex items-start gap-3 ${message.reply_to_id ? "ml-10" : ""} ${window.location.hash === `#note-${message.id}` ? "rounded-2xl ring-2 ring-primary ring-offset-4" : ""}`}
+                >
                   <Avatar name={author} tone={note ? "note" : fromCustomer ? "plain" : "primary"} />
                   <div
                     className={`min-w-0 flex-1 rounded-2xl border px-4 py-3.5 ${
@@ -341,6 +371,18 @@ export function Conversation(props: Props) {
                       <time dateTime={message.created_at} className="ml-auto tabular-nums">
                         {clockTime(message.created_at)}
                       </time>
+                      {note && !message.redacted && !props.paused && ticket.status !== "closed" && (
+                        <button
+                          type="button"
+                          className="font-medium text-note-ink underline-offset-2 hover:underline"
+                          onClick={() => {
+                            setReplyTo(message);
+                            setMode("internal");
+                          }}
+                        >
+                          Reply
+                        </button>
+                      )}
                       {!message.redacted && (
                         <ConfirmButton label="Redact" question="Remove this text for good?" onConfirm={() => props.onRedact(message.id)} />
                       )}
@@ -348,7 +390,7 @@ export function Conversation(props: Props) {
                     {message.redacted ? (
                       <p className="italic text-muted">This message was redacted.</p>
                     ) : (
-                      <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.body}</p>
+                      <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{note ? <MentionText text={message.body ?? ""} me={me.membership_id} /> : message.body}</p>
                     )}
                     <AttachmentList attachments={message.attachments} labels={FILE_LABELS} getLink={api.attachmentLink} />
                     {delivery && <p className={`mt-2.5 text-xs ${delivery.tone}`}>{delivery.text}</p>}
@@ -492,12 +534,26 @@ export function Conversation(props: Props) {
                 )}
               </div>
 
-              <textarea
+              {internal && replyTo && (
+                <p className="mx-3 mt-2 flex items-center gap-2 rounded-lg bg-note-line/40 px-3 py-1.5 text-xs text-note-ink">
+                  <span className="min-w-0 flex-1 truncate">
+                    Answering {replyTo.author_name ?? "a note"}: {plainMentions(replyTo.body ?? "").slice(0, 80)}
+                  </span>
+                  <button type="button" className="shrink-0 font-semibold underline underline-offset-2" onClick={() => setReplyTo(null)}>
+                    Cancel
+                  </button>
+                </p>
+              )}
+              {/* Typing @ offers people and teams only in a note for the team. A reply to the customer mentions nobody. */}
+              <MentionArea
                 value={draft}
-                onChange={(event) => setDraft(event.target.value)}
+                onChange={setDraft}
+                people={internal ? mentionable : []}
+                picked={picked}
+                onPicked={setPicked}
                 rows={3}
-                aria-label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
-                placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see…"}
+                label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
+                placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see. Type @ to ask a colleague or a team."}
                 className="bare block max-h-64 min-h-20 w-full resize-y bg-transparent px-4 py-3 text-[15px] leading-relaxed outline-none placeholder:text-muted"
               />
 
@@ -765,6 +821,8 @@ export function Conversation(props: Props) {
           </Panel>
         )}
 
+        <DiscussionsPanel ticketId={ticket.id} reference={ticket.reference} canShare={!props.paused} onOpenChannel={props.onOpenChannel} />
+
         <Panel title="Ticket">
           <label className="mb-3 flex items-center justify-between gap-3">
             <span className="text-muted">Priority</span>
@@ -796,6 +854,100 @@ export function Conversation(props: Props) {
         </Panel>
       </aside>
     </>
+  );
+}
+
+/**
+ * Where this request is being talked about, and a way to start. Sharing a
+ * request in a channel changes nothing about the request: its owner and its
+ * queue stay as they are, and only people who may see it see what it is.
+ */
+function DiscussionsPanel(props: { ticketId: string; reference: string; canShare: boolean; onOpenChannel: (channelId: string, threadId: string) => void }) {
+  const [discussions, setDiscussions] = useState<Discussion[] | null>(null);
+  const [channels, setChannels] = useState<Channel[] | null>(null);
+  const [channelId, setChannelId] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api.discussions(props.ticketId).then((result) => setDiscussions(result.discussions), () => setDiscussions([])), [props.ticketId]);
+  useEffect(() => {
+    setChannels(null);
+    void load();
+  }, [load]);
+
+  async function share(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api.createPost(channelId, { body: text.trim() || `Can someone look at ${props.reference}?`, ticket_id: props.ticketId });
+      toast.success("Shared", { detail: "The request's owner and queue are unchanged" });
+      setChannels(null);
+      setText("");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "Could not share it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="Discussed in">
+      {discussions === null && <p className="text-muted">Loading…</p>}
+      {discussions?.length === 0 && channels === null && <p className="text-muted">Not shared in a channel.</p>}
+      <ul className="space-y-2">
+        {discussions?.map((entry) => (
+          <li key={entry.id}>
+            <button type="button" onClick={() => props.onOpenChannel(entry.channel_id, entry.thread_id)} className="block w-full rounded-xl border border-line bg-surface px-3 py-2 text-left hover:border-line-strong">
+              <span className="flex items-center justify-between gap-2 text-xs text-muted">
+                <span className="truncate font-medium text-ink">#{entry.channel_name}</span>
+                <span className="shrink-0">{entry.reply_count === 0 ? "No replies" : `${entry.reply_count} ${entry.reply_count === 1 ? "reply" : "replies"}`}</span>
+              </span>
+              <span className="mt-0.5 block truncate text-muted">
+                {entry.author_name}: {plainMentions(entry.excerpt ?? "")}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {props.canShare &&
+        (channels === null ? (
+          <button
+            type="button"
+            className={`${quietButton} mt-2 -ml-2`}
+            onClick={() =>
+              void api.channels().then((result) => {
+                const joined = result.channels.filter((channel) => channel.my_role);
+                setChannels(joined);
+                setChannelId(joined[0]?.id ?? "");
+              }, () => setChannels([]))
+            }
+          >
+            Discuss in a channel
+          </button>
+        ) : channels.length === 0 ? (
+          <p className="mt-2 text-muted">Join a channel first, under Channels.</p>
+        ) : (
+          <form onSubmit={share} className="mt-3 space-y-2">
+            <select aria-label="Channel" className={`${fieldClass} h-9`} value={channelId} onChange={(event) => setChannelId(event.target.value)}>
+              {channels.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  #{channel.name}
+                </option>
+              ))}
+            </select>
+            <textarea aria-label="What to say" rows={2} className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 placeholder:text-muted" value={text} onChange={(event) => setText(event.target.value)} placeholder="What do you need from them?" maxLength={2000} />
+            <p className="text-xs leading-relaxed text-muted">Only people who may see this request will see what it is. Its owner and queue do not change.</p>
+            <div className="flex gap-2">
+              <button type="submit" disabled={busy || !channelId} className={primaryPill}>
+                Share
+              </button>
+              <button type="button" className={pillButton} onClick={() => setChannels(null)}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        ))}
+    </Panel>
   );
 }
 
