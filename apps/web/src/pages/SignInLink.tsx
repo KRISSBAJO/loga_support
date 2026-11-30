@@ -29,7 +29,7 @@ export function SignInLink() {
   const enter = (result: WorkspaceChoices | undefined) => {
     if (result?.workspaces) setWorkspaces(result.workspaces);
     // Signed in: load the desk.
-    else window.location.assign("/");
+    else window.location.replace("/desk/");
   };
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function SignInLink() {
         <p className="mt-3 text-[15px] leading-relaxed text-muted">
           It has expired or was already used. Sign-in links work once, for 15 minutes.
         </p>
-        <a href="/" className={`${primaryButton} mt-8`}>
+        <a href="/desk/" className={`${primaryButton} mt-8`}>
           Back to sign in
         </a>
       </Shell>
