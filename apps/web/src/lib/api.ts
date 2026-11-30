@@ -1367,6 +1367,8 @@ export const api = {
   removeDevice: (id: string) => request<void>(`/v1/staff/devices/${id}`, { method: "DELETE" }),
   testNotification: () => request<{ sent: number; deliveries: { route: string; status: string; reason: string | null }[] }>("/v1/staff/notifications/test", { method: "POST", body: {} }),
   setChannelNotify: (id: string, notify: ChannelNotify) => request<void>(`/v1/agent/channels/${id}/notify`, { method: "PUT", body: { notify } }),
+  passwordState: () => request<{ needs_current: boolean }>("/v1/staff/password"),
+  changePassword: (next: string, current?: string) => request<void>("/v1/staff/password", { method: "PUT", body: { new_password: next, ...(current ? { current_password: current } : {}) } }),
   preferences: () => request<StaffPreferences>("/v1/staff/preferences"),
   savePreferences: (preferences: StaffPreferences) => request<void>("/v1/staff/preferences", { method: "PUT", body: preferences }),
 
