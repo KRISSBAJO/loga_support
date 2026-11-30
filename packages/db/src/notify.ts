@@ -1,5 +1,7 @@
 import { withWorkspace, type Pool, type Tx } from "./index.ts";
 import { EXPO_PUSH_URL, sendExpoPush, sendWebPush, type PushMessage, type PushOutcome, type VapidKeys } from "./push.ts";
+import { sendSms, sendTeams, sendWhatsApp, type TextConfig } from "./text.ts";
+import { decryptSecret } from "./webhooks.ts";
 
 // Telling one person about one thing, by every way they have asked to be told.
 //
@@ -29,6 +31,10 @@ export interface NotifyOptions {
   expoAccessToken?: string | null;
   sendEmail?: SendEmail | undefined;
   brandName?: string;
+  /** SMS and WhatsApp, as set up on this server. Absent: no text is sent. */
+  text?: TextConfig | null;
+  /** To read a workspace's Teams address. Absent: nothing is posted to Teams. */
+  secretsKey?: string | null;
 }
 
 interface Item {
@@ -62,6 +68,16 @@ interface Item {
   dnd: boolean;
   quiet: boolean;
   already: boolean;
+  person_name: string;
+  phone: string | null;
+  phone_verified: boolean;
+  text_route: "off" | "sms" | "whatsapp";
+  text_kinds: string[];
+  // What the workspace insists on.
+  mandatory_kinds: string[];
+  urgent_always_breaks: boolean;
+  text_allowed: boolean;
+  teams_webhook: string | null;
 }
 
 /** What happened, in one line, with no customer's words in it. */
@@ -150,7 +166,10 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
               (m.quiet_from IS NOT NULL AND CASE WHEN m.quiet_from <= m.quiet_to
                  THEN (now() AT TIME ZONE w.timezone)::time >= m.quiet_from AND (now() AT TIME ZONE w.timezone)::time < m.quiet_to
                  ELSE (now() AT TIME ZONE w.timezone)::time >= m.quiet_from OR (now() AT TIME ZONE w.timezone)::time < m.quiet_to END) AS quiet,
-              EXISTS (SELECT 1 FROM staff_notifications n WHERE n.activity_id = a.id AND n.created_at >= a.updated_at) AS already
+              EXISTS (SELECT 1 FROM staff_notifications n WHERE n.activity_id = a.id AND n.created_at >= a.updated_at) AS already,
+              m.display_name AS person_name, m.phone, m.phone_verified_at IS NOT NULL AS phone_verified, m.text_route, m.text_kinds,
+              COALESCE(np.mandatory_kinds, '{}') AS mandatory_kinds, COALESCE(np.urgent_always_breaks, false) AS urgent_always_breaks,
+              COALESCE(np.text_allowed, true) AS text_allowed, np.teams_webhook_ciphertext AS teams_webhook
          FROM activity_items a
          JOIN staff_memberships m ON m.id = a.membership_id AND m.deactivated_at IS NULL
          JOIN workspaces w ON w.id = a.workspace_id
@@ -161,6 +180,7 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
          LEFT JOIN channel_posts p ON p.id = a.post_id
          LEFT JOIN alerts al ON al.id = a.alert_id
          LEFT JOIN incidents i ON i.id = a.incident_id
+         LEFT JOIN notification_policies np ON np.workspace_id = a.workspace_id
         WHERE a.id = $1 FOR UPDATE OF a`,
       [payload.activityId],
     );
@@ -184,20 +204,55 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
     // What the channel's own setting says, for things that happened in a channel.
     const muted = item.channel_id !== null && (item.channel_notify === "none" || (item.channel_notify === "mentions" && item.kind !== "mention"));
 
+    // What the workspace insists on comes before what the person chose.
+    const mandatory = item.mandatory_kinds.includes(item.kind);
+    const breaksQuiet = urgent && (item.urgent_breaks_quiet || item.urgent_always_breaks);
+    const quietNow = (item.dnd || item.quiet) && !breaksQuiet;
+
     // ---- Push ----
     let outcome: "sent" | "held" | "skipped";
     if (muted) {
       await record(tx, payload.workspaceId, id, "push_web", "skipped", item.channel_notify === "none" ? `You have muted #${item.channel_name}.` : `#${item.channel_name} is set to mentions only.`);
       outcome = "skipped";
-    } else if (!item.push_kinds.includes(item.kind)) {
+    } else if (!item.push_kinds.includes(item.kind) && !mandatory) {
       await record(tx, payload.workspaceId, id, "push_web", "skipped", "You have turned this kind of notification off.");
       outcome = "skipped";
-    } else if ((item.dnd || item.quiet) && !(urgent && item.urgent_breaks_quiet)) {
+    } else if (quietNow) {
       await record(tx, payload.workspaceId, id, "push_web", "held", item.dnd ? "Do not disturb is on." : "It is within your quiet hours.");
       outcome = "held";
     } else {
       const sent = await pushToDevices(tx, options, payload.workspaceId, item.membership_id, id, { title, url, tag: `activity-${item.id}`, urgent });
       outcome = sent > 0 ? "sent" : "skipped";
+    }
+
+    // ---- A text message, for the kinds the person asked to be texted about ----
+    if (item.text_route !== "off" && (item.text_kinds.includes(item.kind) || (mandatory && urgent))) {
+      const route = item.text_route;
+      if (!item.text_allowed) await record(tx, payload.workspaceId, id, route, "skipped", "Your workspace has turned text messages off.");
+      else if (!item.phone || !item.phone_verified) await record(tx, payload.workspaceId, id, route, "skipped", "Your phone number has not been confirmed.");
+      else if (muted) await record(tx, payload.workspaceId, id, route, "skipped", `#${item.channel_name} is muted or set to mentions only.`);
+      else if (quietNow) await record(tx, payload.workspaceId, id, route, "held", item.dnd ? "Do not disturb is on." : "It is within your quiet hours.");
+      else if (!options.text) await record(tx, payload.workspaceId, id, route, "skipped", "Text messages are not set up on this server.");
+      else {
+        const sent =
+          route === "sms"
+            ? await sendSms(options.fetch ?? fetch, options.text, item.phone, `${options.brandName ?? "LogaRelay"}: ${title}. ${url}`)
+            : await sendWhatsApp(options.fetch ?? fetch, options.text, item.phone, title, url);
+        await record(tx, payload.workspaceId, id, route, sent.ok ? "sent" : "failed", sent.ok ? null : sent.error, sent.provider);
+        if (sent.ok) outcome = "sent";
+      }
+    }
+
+    // ---- Microsoft Teams hears every page about an alert ----
+    if (urgent && item.alert_id && item.teams_webhook && options.secretsKey) {
+      let posted: { ok: boolean; error?: string };
+      try {
+        posted = await sendTeams(options.fetch ?? fetch, decryptSecret(item.teams_webhook, options.secretsKey), `Paging ${item.person_name}: ${item.alert_title}`, url, "Nobody has acknowledged this alert yet.");
+      } catch {
+        posted = { ok: false, error: "The Teams address could not be read. Save it again." };
+      }
+      await record(tx, payload.workspaceId, id, "teams", posted.ok ? "sent" : "failed", posted.ok ? null : (posted.error ?? null));
+      await tx.query("UPDATE notification_policies SET teams_ok_at = CASE WHEN $2 THEN now() ELSE teams_ok_at END, teams_error = $3 WHERE workspace_id = $1", [payload.workspaceId, posted.ok, posted.ok ? null : (posted.error ?? null)]);
     }
 
     // ---- Email, for a mention in a channel. (Mentions on a request, and the other emails, have their own job.) ----

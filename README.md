@@ -355,7 +355,50 @@ Set up: `pnpm push:keys` prints `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAP
 
 Migration `0047_notifications.sql`. Code in `packages/db/src/push.ts` and `notify.ts`, `apps/api/src/routes/notifications.ts`, the worker's `notify_person` and `send_digests` jobs, and `apps/web/public/sw.js`. Tested in `apps/api/test/notifications.test.ts`. The contract for the mobile app is section 14 of `docs/api/agent-api.md`.
 
-**Limits worth knowing.** Push has been tested against stand-ins for the push services, not delivered to a real browser or phone. Only what reaches Activity is pushed. A notification held for quiet is not sent later: it waits in Activity and in the digest. Email for a mention is not held by a pause. On-call schedules, escalation chains, workspace-wide policy, SMS, WhatsApp, Teams and an administrator's delivery log are phase 2.
+**Limits worth knowing.** Push has been tested against stand-ins for the push services, not delivered to a real browser or phone. Only what reaches Activity is pushed. A notification held for quiet is not sent later: it waits in Activity and in the digest. Email for a mention is not held by a pause.
+
+## On call, paging and more ways to reach people
+
+Phase 2 of two.
+
+- **Rotas** (Settings, **On call**). People in an order, each on for so many days. Who is on call follows from that, so there is no table of shifts to go stale. Someone can cover for a while; afterwards the rota carries on. Anyone on the team can see who is on call (`GET /v1/agent/oncall`).
+- **Chains.** "Page whoever is on call at once; if nobody has acknowledged in ten minutes, page the next person; then the next." A connected app is given a chain under Apps and alerts, in place of its single "escalate to". Each step pages once per firing, acknowledging stops it, an alert that comes back starts again, and a step with nobody on call says so in the alert instead of failing quietly. The worker takes steps once a minute, so "at once" means within a minute.
+- **Text messages**, by SMS or WhatsApp, to a number its owner has proved is theirs with a code. A person chooses which kinds are texted (by default only pages). Nigerian numbers (+234) go by Termii when it is set up and the rest by Twilio; either stands in for the other. WhatsApp goes through Meta's Cloud API with a template Meta has approved.
+- **Microsoft Teams** (Settings, **Notifications**). A Teams channel hears every page about an alert, with a link back. The webhook address is stored encrypted, never shown again and never written to the audit log.
+- **What the workspace insists on.** Kinds nobody can turn off; escalations that always get through a pause or quiet hours; whether texts may be sent at all. Each person is shown what has been decided for them.
+- **The record, for an administrator.** Every notification to every person, by each way it went or was held back, with the reason, and seven-day totals. It shows what happened and where, never what was written, and only to an administrator of that workspace.
+
+Set up, all optional, the same values for the API and the worker:
+
+| For | Variables |
+|---|---|
+| SMS by Twilio | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID` |
+| SMS by Termii | `TERMII_API_KEY`, `TERMII_SENDER_ID`; optionally `TERMII_BASE_URL`, `TERMII_CHANNEL` (`dnd` by default) |
+| WhatsApp by Meta | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`; optionally `WHATSAPP_TEMPLATE_LANGUAGE` (`en`) |
+
+The WhatsApp template's body needs two blanks: `{{1}}` for what happened and `{{2}}` for the link, for example `{{1}} Open it: {{2}}`. Teams needs nothing on the server: an administrator pastes the webhook address.
+
+Migration `0048_oncall_reach.sql`. Code in `packages/db/src/text.ts`, the paging block of `tendAlerts` in `packages/db/src/alerts.ts`, `apps/api/src/routes/oncall.ts`. Tested in `apps/api/test/oncall.test.ts`.
+
+**Limits worth knowing.** Twilio, Termii, Meta and Teams have been tested against stand-ins, not the real services: send yourself a code and a test page before relying on them. Rotas turn at a fixed number of days; there are no weekday-and-weekend or follow-the-sun patterns. A chain does not repeat once its last step has paged. Only alerts from connected apps follow a chain; requests about to miss their target still escalate the old way. There is no voice call.
+
+## Mobile home
+
+The mobile app's first screen is the day at a glance, from one call (`GET /v1/agent/home`, `apps/api/src/routes/home.ts`, tested in `apps/api/test/home.test.ts`):
+
+- a greeting with the date and how many things need the person;
+- **On call**: "You're on call for Production until Monday 09:00", or who is;
+- **Alerts on fire**: shown only when something is firing with nobody on it, with one-tap **Acknowledge**;
+- **Three numbers**: assigned to me, due within the hour, waiting for an owner, each opening that list;
+- **Needs you**: the most pressing request of mine, with how soon it is due, and a way to step through the rest;
+- **For you**: the newest unread mentions, replies and handovers, each opening the exact thread;
+- **Channels** with something unread, busiest first;
+- **Up next** and **Needs an owner** (with **Take**), each row carrying a due chip coloured by urgency;
+- a line saying why the phone is quiet, with **Resume**.
+
+It refreshes on every live signal and on pull to refresh, shows the page's own shape while loading, and has a caught-up state. The screen is `apps/mobile/src/HomeScreen.tsx`.
+
+**Limits worth knowing.** It has been checked in a browser preview with sample data and through the app's live test, not on a phone. No new native modules were added, so it can go out as an over-the-air update to the current build; that is also why there are no haptics, no swipe gestures and no icon library yet (each needs a new store build). The app is light only (`userInterfaceStyle: light`), so there is no dark mode.
 
 ## Site admin
 

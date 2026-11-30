@@ -890,6 +890,8 @@ export interface Integration {
   default_channel_id: string | null;
   escalate_after_minutes: number | null;
   escalate_to: string | null;
+  /** A chain of people to page. When set, it is followed in place of the two above. */
+  escalation_policy_id: string | null;
   enabled: boolean;
   last_success_at: string | null;
   last_failure_at: string | null;
@@ -915,6 +917,7 @@ export interface IntegrationInput {
   allowed_fields?: string[];
   escalate_after_minutes?: number | null;
   escalate_to?: string | null;
+  escalation_policy_id?: string | null;
   enabled?: boolean;
 }
 export interface IntegrationTemplate {
@@ -1010,6 +1013,62 @@ export interface NotificationSettings {
   devices: { id: string; kind: "web" | "expo"; label: string | null; created_at: string; last_sent_at: string | null }[];
   /** Null when browser notifications are not set up on this server. */
   push: { web_public_key: string | null };
+  /** In international form, or null. Texts go to it only once it is confirmed. */
+  phone: string | null;
+  phone_verified: boolean;
+  text_route: TextRoute;
+  text_kinds: PushKind[];
+  /** Which ways of texting this server can use at all. */
+  text_available: { sms: boolean; whatsapp: boolean };
+  /** What the workspace has decided for everyone. */
+  workspace: { mandatory_kinds: PushKind[]; urgent_always_breaks: boolean; text_allowed: boolean };
+}
+export type TextRoute = "off" | "sms" | "whatsapp";
+export interface OncallSchedule {
+  id: string;
+  name: string;
+  shift_days: number;
+  starts_at: string;
+  members: { id: string; name: string; active: boolean }[];
+  on_call: { id: string; name: string } | null;
+  /** When whoever is on call now hands over. */
+  until: string;
+  next: { id: string; name: string } | null;
+  overrides: { id: string; membership_id: string; name: string; starts_at: string; ends_at: string; reason: string | null }[];
+}
+export interface EscalationPolicy {
+  id: string;
+  name: string;
+  steps: { position: number; after_minutes: number; schedule_id: string | null; schedule_name: string | null; membership_id: string | null; member_name: string | null }[];
+  used_by: { id: string; name: string }[];
+}
+export interface EscalationPolicyInput {
+  name: string;
+  steps: { after_minutes: number; schedule_id?: string; membership_id?: string }[];
+}
+export interface NotificationPolicy {
+  mandatory_kinds: PushKind[];
+  urgent_always_breaks: boolean;
+  text_allowed: boolean;
+  teams_connected: boolean;
+  teams_ok_at: string | null;
+  teams_error: string | null;
+  available: { sms: boolean; whatsapp: boolean; sms_services: string[] };
+}
+export interface AdminDelivery {
+  id: string;
+  membership_id: string;
+  person: string;
+  kind: string;
+  title: string;
+  urgent: boolean;
+  route: string;
+  status: "sent" | "failed" | "held" | "skipped";
+  reason: string | null;
+  /** The device, or the service that carried a text. */
+  via: string | null;
+  created_at: string;
+  opened_at: string | null;
 }
 export type NewDevice =
   | { kind: "web"; subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; label?: string }
@@ -1283,8 +1342,27 @@ export const api = {
   aiSummary: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/summary`, { method: "POST", body: {} }),
   aiDraft: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/draft`, { method: "POST", body: {} }),
   notificationSettings: () => request<NotificationSettings>("/v1/staff/notifications/settings"),
-  saveNotificationSettings: (change: Partial<Pick<NotificationSettings, "quiet_from" | "quiet_to" | "urgent_breaks_quiet" | "push_kinds" | "digest">> & { dnd_minutes?: number }) =>
+  saveNotificationSettings: (change: Partial<Pick<NotificationSettings, "quiet_from" | "quiet_to" | "urgent_breaks_quiet" | "push_kinds" | "digest" | "text_route" | "text_kinds">> & { dnd_minutes?: number }) =>
     request<NotificationSettings>("/v1/staff/notifications/settings", { method: "PUT", body: change }),
+  sendPhoneCode: (phone: string) => request<{ phone: string; sent_by: "sms" | "whatsapp" }>("/v1/staff/notifications/phone", { method: "POST", body: { phone } }),
+  confirmPhone: (code: string) => request<NotificationSettings>("/v1/staff/notifications/phone/verify", { method: "POST", body: { code } }),
+  removePhone: () => request<NotificationSettings>("/v1/staff/notifications/phone", { method: "DELETE" }),
+  oncall: () => request<{ schedules: OncallSchedule[] }>("/v1/agent/oncall"),
+  createOncallSchedule: (body: { name: string; shift_days: number; member_ids: string[] }) => request<OncallSchedule>("/v1/admin/oncall/schedules", { method: "POST", body }),
+  saveOncallSchedule: (id: string, body: { name: string; shift_days: number; member_ids: string[] }) => request<OncallSchedule>(`/v1/admin/oncall/schedules/${id}`, { method: "PUT", body }),
+  removeOncallSchedule: (id: string) => request<void>(`/v1/admin/oncall/schedules/${id}`, { method: "DELETE" }),
+  addOncallCover: (id: string, body: { membership_id: string; starts_at: string; ends_at: string; reason?: string }) => request<{ id: string }>(`/v1/admin/oncall/schedules/${id}/overrides`, { method: "POST", body }),
+  removeOncallCover: (id: string, coverId: string) => request<void>(`/v1/admin/oncall/schedules/${id}/overrides/${coverId}`, { method: "DELETE" }),
+  escalationPolicies: () => request<{ policies: EscalationPolicy[] }>("/v1/admin/escalation-policies"),
+  createEscalationPolicy: (body: EscalationPolicyInput) => request<EscalationPolicy>("/v1/admin/escalation-policies", { method: "POST", body }),
+  saveEscalationPolicy: (id: string, body: EscalationPolicyInput) => request<EscalationPolicy>(`/v1/admin/escalation-policies/${id}`, { method: "PUT", body }),
+  removeEscalationPolicy: (id: string) => request<void>(`/v1/admin/escalation-policies/${id}`, { method: "DELETE" }),
+  notificationPolicy: () => request<NotificationPolicy>("/v1/admin/notification-policy"),
+  saveNotificationPolicy: (change: Partial<Pick<NotificationPolicy, "mandatory_kinds" | "urgent_always_breaks" | "text_allowed">> & { teams_webhook_url?: string | null }) =>
+    request<NotificationPolicy>("/v1/admin/notification-policy", { method: "PUT", body: change }),
+  testTeams: () => request<{ ok: boolean; error: string | null }>("/v1/admin/notification-policy/teams-test", { method: "POST", body: {} }),
+  adminDeliveries: (filter: { status?: string; route?: string; member_id?: string; before?: string }) =>
+    request<{ deliveries: AdminDelivery[]; summary: { route: string; status: string; total: number }[] }>(`/v1/admin/notifications/deliveries?${new URLSearchParams(filter).toString()}`),
   addDevice: (device: NewDevice) => request<{ id: string }>("/v1/staff/devices", { method: "POST", body: device }),
   removeDevice: (id: string) => request<void>(`/v1/staff/devices/${id}`, { method: "DELETE" }),
   testNotification: () => request<{ sent: number; deliveries: { route: string; status: string; reason: string | null }[] }>("/v1/staff/notifications/test", { method: "POST", body: {} }),

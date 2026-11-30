@@ -408,6 +408,7 @@ export * from "./slack.ts";
 export * from "./reminders.ts";
 export * from "./push.ts";
 export * from "./notify.ts";
+export * from "./text.ts";
 
 /** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */
 export async function withTransaction<T>(pool: Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {

@@ -25,7 +25,7 @@ const STATES: { id: AlertState; label: string; icon: typeof Siren }[] = [
 /** What a line of an alert's history says, in words. */
 function told(entry: AlertDetail["history"][number]): string {
   const by = entry.actor ? ` by ${entry.actor}` : "";
-  const data = entry.data as { to?: string | null; status?: string; after_minutes?: number; title?: string; via?: string; suppressed?: boolean };
+  const data = entry.data as { to?: string | null; status?: string; after_minutes?: number; title?: string; via?: string; suppressed?: boolean; step?: number; on_call_for?: string | null };
   switch (entry.kind) {
     case "fired":
       return data.suppressed ? "Fired during planned work. Nobody was told." : "Fired";
@@ -44,6 +44,11 @@ function told(entry: AlertDetail["history"][number]): string {
     case "assigned":
       return data.to ? `Given to ${data.to}${by}` : `Owner removed${by}`;
     case "escalated":
+      // A step of a chain: someone was paged, or there was nobody to page.
+      if (data.step) {
+        const whom = data.to ? `Paged ${data.to}${data.on_call_for ? `, on call for ${data.on_call_for}` : ""}` : `Nobody is on call${data.on_call_for ? ` for ${data.on_call_for}` : ""}, so nobody was paged`;
+        return Number(data.after_minutes) > 0 ? `${whom}: nobody acknowledged it in ${data.after_minutes} minutes` : whom;
+      }
       return `Escalated${data.to ? ` to ${data.to}` : ""}: nobody acknowledged it in ${data.after_minutes} minutes`;
     case "incident":
       return `Made part of the incident "${data.title}"${by}`;
