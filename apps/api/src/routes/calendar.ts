@@ -38,7 +38,7 @@ interface Turn {
   reason?: string | null;
 }
 
-/** Who is on call when, for every rota, between two times: turns from the rota's order, then cover laid over them. */
+/** Who is on call when, for every rota, between two times: turns from the rota's order, cut to the rota's hours where it has them, then cover laid over them. */
 async function onCallTurns(tx: Tx, from: Date, to: Date, only?: string): Promise<Turn[]> {
   const schedules = await tx.query<{ id: string; name: string; starts_at: Date; shift_days: number; members: { id: string; name: string }[] }>(
     `SELECT s.id, s.name, s.starts_at, s.shift_days,
@@ -53,7 +53,32 @@ async function onCallTurns(tx: Tx, from: Date, to: Date, only?: string): Promise
       WHERE o.ends_at > $1 AND o.starts_at < $2 ORDER BY o.starts_at`,
     [from, to],
   );
+  // Follow the sun: each day's hours, for rotas that cover only part of the day, worked out on the rota's own clock.
+  const windows = await tx.query<{ schedule_id: string; starts: Date; ends: Date }>(
+    `SELECT s.id AS schedule_id, (d.day::date + s.hours_from) AT TIME ZONE s.hours_timezone AS starts,
+            ((d.day::date + CASE WHEN s.hours_from > s.hours_to THEN 1 ELSE 0 END) + s.hours_to) AT TIME ZONE s.hours_timezone AS ends
+       FROM oncall_schedules s
+      CROSS JOIN LATERAL generate_series((($1::timestamptz AT TIME ZONE s.hours_timezone)::date - 1)::timestamp, (($2::timestamptz AT TIME ZONE s.hours_timezone)::date)::timestamp, interval '1 day') d(day)
+      WHERE s.hours_from IS NOT NULL
+      ORDER BY 2`,
+    [from, to],
+  );
+  const hoursOf = new Map<string, { starts: number; ends: number }[]>();
+  for (const row of windows.rows) {
+    const list = hoursOf.get(row.schedule_id) ?? [];
+    list.push({ starts: new Date(row.starts).getTime(), ends: new Date(row.ends).getTime() });
+    hoursOf.set(row.schedule_id, list);
+  }
   const turns: Turn[] = [];
+  const push = (turn: Turn) => {
+    const hours = turn.cover ? undefined : hoursOf.get(turn.schedule_id);
+    if (!hours) return void turns.push(turn);
+    for (const window of hours) {
+      const start = Math.max(window.starts, turn.from.getTime());
+      const end = Math.min(window.ends, turn.to.getTime());
+      if (end > start && end > from.getTime() && start < to.getTime()) turns.push({ ...turn, from: new Date(start), to: new Date(end) });
+    }
+  };
   for (const schedule of schedules.rows) {
     const length = schedule.shift_days * DAY;
     const begin = new Date(schedule.starts_at).getTime();
@@ -61,7 +86,7 @@ async function onCallTurns(tx: Tx, from: Date, to: Date, only?: string): Promise
       const first = Math.max(0, Math.floor((from.getTime() - begin) / length));
       for (let turn = first; begin + turn * length < to.getTime() && turns.length < 2000; turn++) {
         const person = schedule.members[turn % schedule.members.length]!;
-        turns.push({ schedule_id: schedule.id, schedule_name: schedule.name, membership_id: person.id, name: person.name, from: new Date(begin + turn * length), to: new Date(begin + (turn + 1) * length), cover: false });
+        push({ schedule_id: schedule.id, schedule_name: schedule.name, membership_id: person.id, name: person.name, from: new Date(begin + turn * length), to: new Date(begin + (turn + 1) * length), cover: false });
       }
     }
     for (const cover of covers.rows.filter((row) => row.schedule_id === schedule.id)) {
