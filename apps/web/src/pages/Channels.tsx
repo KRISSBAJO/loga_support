@@ -1,12 +1,12 @@
-import { ArrowLeft, Bell, BellOff, Hash, Lock, MessageSquare, Pin, Plus, SendHorizontal, Trash2, UsersRound, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Lock, MessageSquare, Pin, PinOff, Plus, Siren, Trash2, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
 import { NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
-import { clockTime, timeAgo } from "../lib/time.ts";
+import { clockTime, dayLabel, hourTime, sameDay, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
-import { Avatar, darkPill, fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
+import { darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
 
 // Channels: where a team talks. A list of channels, the posts of the one that
 // is open, and a thread beside them. On a small screen these are one at a
@@ -75,9 +75,9 @@ function Composer(props: { people: Mentionable[]; placeholder: string; label: st
         event.preventDefault();
         void send();
       }}
-      className="flex items-end gap-2 rounded-2xl border border-line bg-surface p-2 shadow-card"
+      className="rounded-2xl border border-line-strong bg-surface shadow-card transition-shadow focus-within:border-ink/30 focus-within:ring-4 focus-within:ring-primary/25"
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 px-1.5 pt-1.5">
         <MentionArea
           label={props.label}
           value={text}
@@ -92,11 +92,74 @@ function Composer(props: { people: Mentionable[]; placeholder: string; label: st
           className="bare block w-full resize-none bg-transparent px-2 py-1.5 leading-relaxed outline-none placeholder:text-muted disabled:opacity-60"
         />
       </div>
-      <button type="submit" disabled={busy || props.disabled || !text.trim()} className={primaryPill} aria-label="Send">
-        <SendHorizontal size={15} aria-hidden="true" />
-        <span className="hidden sm:inline">Send</span>
-      </button>
+      <div className="flex items-center gap-2 px-3 pb-2 pt-0.5">
+        <p className="min-w-0 flex-1 truncate text-[11px] text-muted">
+          <kbd className="rounded border border-line bg-canvas px-1 font-sans">@</kbd> to mention
+          <span className="hidden sm:inline">
+            {" · "}
+            <kbd className="rounded border border-line bg-canvas px-1 font-sans">Ctrl</kbd> <kbd className="rounded border border-line bg-canvas px-1 font-sans">Enter</kbd> to send
+          </span>
+        </p>
+        <button
+          type="submit"
+          disabled={busy || props.disabled || !text.trim()}
+          aria-label="Send"
+          title="Send"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-ink text-white transition-all hover:scale-105 disabled:scale-100 disabled:bg-sunken disabled:text-muted"
+        >
+          <ArrowUp size={16} strokeWidth={2.5} aria-hidden="true" />
+        </button>
+      </div>
     </form>
+  );
+}
+
+// A person's initials on a colour of their own, so who is speaking can be told at a glance.
+const HUES: [string, string][] = [
+  ["#ede9fe", "#5b21b6"],
+  ["#dbeafe", "#1e40af"],
+  ["#dcfce7", "#166534"],
+  ["#fef3c7", "#92400e"],
+  ["#fce7f3", "#9d174d"],
+  ["#cffafe", "#155e75"],
+  ["#ffedd5", "#9a3412"],
+];
+function PersonAvatar({ name, small }: { name: string | null; small?: boolean }) {
+  let sum = 0;
+  for (const letter of name ?? "") sum = (sum * 31 + letter.charCodeAt(0)) % 997;
+  const [background, color] = HUES[sum % HUES.length]!;
+  return (
+    <span aria-hidden="true" style={{ background, color }} className={`grid shrink-0 place-items-center font-semibold tracking-tight ${small ? "size-6 rounded-lg text-[10px]" : "size-9 rounded-[11px] text-xs"}`}>
+      {initialsOf(name)}
+    </span>
+  );
+}
+
+/** Something that happened to an alert, said in its thread: a small line, not a message. */
+const HAPPENED: Record<string, { icon: LucideIcon; tone: string }> = {
+  resolved: { icon: CheckCircle2, tone: "bg-verified-soft text-verified" },
+  reopened: { icon: Siren, tone: "bg-danger-soft text-danger" },
+  fired: { icon: Siren, tone: "bg-danger-soft text-danger" },
+  acknowledged: { icon: Eye, tone: "bg-primary-soft text-primary-ink" },
+  assigned: { icon: UserRound, tone: "bg-primary-soft text-primary-ink" },
+  escalated: { icon: TriangleAlert, tone: "bg-note text-note-ink" },
+  incident: { icon: Siren, tone: "bg-sunken text-ink" },
+};
+
+/** Whether a post reads as a continuation of the one before it: same person, minutes apart, nothing special about either. */
+function follows(post: ChannelPost, before: ChannelPost | undefined): boolean {
+  if (!before || post.alert || before.alert || post.deleted || before.deleted || post.app_event || before.app_event) return false;
+  if (post.author_id === null || post.author_id !== before.author_id) return false;
+  return Date.parse(post.created_at) - Date.parse(before.created_at) < 5 * 60_000;
+}
+
+function DayDivider({ iso }: { iso: string }) {
+  return (
+    <div className="sticky top-0 z-10 my-2 flex items-center gap-3 px-2" role="separator" aria-label={dayLabel(iso)}>
+      <span className="h-px flex-1 bg-line" />
+      <span className="rounded-full border border-line bg-surface px-3 py-1 text-[11px] font-semibold text-ink shadow-sm">{dayLabel(iso)}</span>
+      <span className="h-px flex-1 bg-line" />
+    </div>
   );
 }
 
@@ -104,6 +167,8 @@ function Post(props: {
   post: ChannelPost;
   me: Me;
   inThread?: boolean;
+  /** Carries on from the post above: the name and picture are not repeated. */
+  grouped?: boolean;
   canModerate: boolean;
   onOpenThread?: () => void;
   onOpenTicket: Props["onOpenTicket"];
@@ -111,48 +176,79 @@ function Post(props: {
   onChanged: () => void;
   onFail: (error: unknown) => void;
 }) {
-  const { post, me } = props;
+  const { post, me, grouped } = props;
   // Sent by a connected app: its own name and picture, and a badge that says so.
   const fromApp = post.app !== null && post.author_id === null;
   const mine = post.author_id === me.membership_id;
+  const who = fromApp ? post.app!.name : (post.author_name ?? "Someone");
   const act = (work: Promise<unknown>, said?: string) =>
     work.then(() => {
       if (said) toast.success(said);
       props.onChanged();
     }, props.onFail);
-  return (
-    <article id={`post-${post.id}`} className="group flex items-start gap-3 rounded-2xl px-2 py-2.5 hover:bg-canvas">
-      {fromApp ? <AppAvatar app={post.app!} /> : <Avatar name={post.author_name} tone={mine ? "primary" : "plain"} />}
-      <div className="min-w-0 flex-1">
-        <header className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
-          <span className="text-sm font-semibold text-ink">{fromApp ? post.app!.name : (post.author_name ?? "Someone")}</span>
-          {fromApp && <AppBadge />}
-          {post.via_slack && <span className="rounded bg-sunken px-1.5 py-px text-[10px] font-semibold text-muted">from Slack</span>}
-          <time dateTime={post.created_at} title={clockTime(post.created_at)}>
-            {timeAgo(post.created_at)}
-          </time>
-          {post.edited_at && <span>edited</span>}
-          {post.pinned_at && (
-            <span className="inline-flex items-center gap-1 font-medium text-note-ink">
-              <Pin size={11} aria-hidden="true" />
-              Pinned
+
+  // "Resolved.", "Acknowledged.", "Assigned to Kemi.": what happened, as one quiet line.
+  const happened = !post.deleted && !post.alert && post.app_event ? HAPPENED[post.app_event] : undefined;
+  if (happened) {
+    return (
+      <div id={`post-${post.id}`} className="px-2 py-1.5">
+        <p className="flex items-center gap-3 text-[13px] text-muted">
+          <span className="grid w-9 shrink-0 place-items-center">
+            <span className={`grid size-6 place-items-center rounded-full ${happened.tone}`}>
+              <happened.icon size={12} aria-hidden="true" />
             </span>
-          )}
-          <span className="ml-auto flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-            {!post.deleted && can(me, "requests.work") && (
-              <button type="button" className={quietButton} onClick={() => void act(api.pinPost(post.id, !post.pinned_at), post.pinned_at ? "Unpinned" : "Pinned")}>
-                <Pin size={13} aria-hidden="true" />
-                {post.pinned_at ? "Unpin" : "Pin"}
-              </button>
-            )}
-            {!post.deleted && (mine || props.canModerate) && (
-              <button type="button" className={quietButton} onClick={() => void act(api.deletePost(post.id), "Removed")}>
-                <Trash2 size={13} aria-hidden="true" />
-                Remove
-              </button>
-            )}
           </span>
-        </header>
+          <span className="min-w-0">
+            <span className="font-semibold text-ink">{who}</span> <span>{(post.body ?? "").replace(/\.$/, "")}</span>
+            {post.via_slack && <span> · from Slack</span>}
+            <span className="text-xs">
+              {" · "}
+              <time dateTime={post.created_at} title={clockTime(post.created_at)}>
+                {hourTime(post.created_at)}
+              </time>
+            </span>
+          </span>
+        </p>
+        {post.record && (
+          <div className="ml-12">
+            <RecordCard record={post.record} onOpenTicket={props.onOpenTicket} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const tool = "grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-canvas hover:text-ink";
+  return (
+    <article id={`post-${post.id}`} className={`group relative flex items-start gap-3 rounded-xl px-2 transition-colors hover:bg-canvas ${grouped ? "py-0.5" : "pb-1 pt-2"}`}>
+      {grouped ? (
+        <time dateTime={post.created_at} className="w-9 shrink-0 pt-1 text-right text-[10px] tabular-nums text-muted opacity-0 group-hover:opacity-100">
+          {hourTime(post.created_at).replace(/\s?[AP]M$/i, "")}
+        </time>
+      ) : fromApp ? (
+        <AppAvatar app={post.app!} />
+      ) : (
+        <PersonAvatar name={post.author_name} />
+      )}
+      <div className="min-w-0 flex-1">
+        {!grouped && (
+          <header className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+            <span className="text-[15px] font-semibold leading-tight text-ink">{who}</span>
+            {mine && <span className="text-[11px]">you</span>}
+            {fromApp && <AppBadge />}
+            {post.via_slack && <span className="rounded-[5px] border border-line-strong px-1 py-px text-[9.5px] font-bold uppercase tracking-[0.06em]">Slack</span>}
+            <time dateTime={post.created_at} title={clockTime(post.created_at)}>
+              {hourTime(post.created_at)}
+            </time>
+            {post.edited_at && <span>edited</span>}
+          </header>
+        )}
+        {post.pinned_at && (
+          <p className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-note px-1.5 py-0.5 text-[11px] font-medium text-note-ink">
+            <Pin size={11} aria-hidden="true" />
+            Pinned
+          </p>
+        )}
         {post.deleted ? (
           <p className="italic text-muted">This post was removed.</p>
         ) : post.alert ? (
@@ -162,19 +258,54 @@ function Post(props: {
             onAcknowledge={can(me, "incidents.manage") ? () => void act(api.acknowledgeAlert(post.alert!.id), "Acknowledged") : undefined}
           />
         ) : (
-          <p className={`whitespace-pre-wrap break-words text-[15px] leading-relaxed ${post.app_event && post.app_event !== "message" ? "text-muted" : ""}`}>
+          <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55]">
             <MentionText text={post.body ?? ""} me={me.membership_id} />
           </p>
         )}
         {post.record && <RecordCard record={post.record} onOpenTicket={props.onOpenTicket} />}
-        {!props.inThread && props.onOpenThread && (
-          <button type="button" onClick={props.onOpenThread} className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-xs font-medium text-primary-ink hover:bg-primary-soft">
-            <MessageSquare size={13} aria-hidden="true" />
-            {post.reply_count === 0 ? "Reply" : `${post.reply_count} ${post.reply_count === 1 ? "reply" : "replies"}`}
-            {post.last_reply_at && <span className="font-normal text-muted">· last {timeAgo(post.last_reply_at)}</span>}
+        {!props.inThread && props.onOpenThread && post.reply_count > 0 && (
+          <button type="button" onClick={props.onOpenThread} className="group/thread -ml-1.5 mt-1.5 inline-flex max-w-full items-center gap-2 rounded-lg border border-transparent px-1.5 py-1 text-xs transition-colors hover:border-line hover:bg-surface">
+            <MessageSquare size={13} className="shrink-0 text-primary-ink" aria-hidden="true" />
+            <span className="font-semibold text-primary-ink">
+              {post.reply_count} {post.reply_count === 1 ? "reply" : "replies"}
+            </span>
+            {post.last_reply_at && <span className="truncate text-muted">last {timeAgo(post.last_reply_at)}</span>}
+            <span className="hidden items-center text-muted group-hover/thread:inline-flex">
+              View thread
+              <ChevronRight size={12} aria-hidden="true" />
+            </span>
           </button>
         )}
       </div>
+
+      {/* What can be done with a post, kept out of the way until it is pointed at or reached by keyboard. */}
+      {!post.deleted && (
+        <div className="absolute -top-3.5 right-3 z-10 flex rounded-xl border border-line bg-surface p-0.5 opacity-0 shadow-card transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          {!props.inThread && props.onOpenThread && (
+            <button type="button" className={tool} aria-label="Reply in thread" title="Reply in thread" onClick={props.onOpenThread}>
+              <MessageSquare size={15} aria-hidden="true" />
+            </button>
+          )}
+          {can(me, "requests.work") && (
+            <button type="button" className={tool} aria-label={post.pinned_at ? "Unpin" : "Pin"} title={post.pinned_at ? "Unpin" : "Pin to the channel"} onClick={() => void act(api.pinPost(post.id, !post.pinned_at), post.pinned_at ? "Unpinned" : "Pinned")}>
+              {post.pinned_at ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
+            </button>
+          )}
+          {(mine || props.canModerate) && (
+            <button
+              type="button"
+              className={`${tool} hover:bg-danger-soft hover:text-danger`}
+              aria-label="Remove"
+              title="Remove"
+              onClick={() => {
+                if (window.confirm("Remove this post? Its words are deleted for everyone.")) void act(api.deletePost(post.id), "Removed");
+              }}
+            >
+              <Trash2 size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -346,17 +477,20 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
       ) : (
         <>
           <section aria-label={detail ? `#${detail.name}` : "Channel"} className={`${PANEL} min-w-0 flex-1 flex-col ${threadId ? "hidden lg:flex" : "flex"}`}>
-            <header className="flex shrink-0 items-start gap-3 border-b border-line px-5 py-4">
+            <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3.5">
               <button type="button" onClick={() => setOpenId(null)} className={`${quietButton} -ml-2 md:hidden`} aria-label="Back to channels">
                 <ArrowLeft size={16} aria-hidden="true" />
               </button>
+              <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-ink sm:grid" aria-hidden="true">
+                {detail?.visibility === "private" ? <Lock size={17} /> : <Hash size={18} />}
+              </span>
               <div className="min-w-0 flex-1">
-                <h1 className="flex items-center gap-1.5 text-lg font-medium tracking-tight">
-                  {detail?.visibility === "private" ? <Lock size={15} aria-hidden="true" /> : <Hash size={16} aria-hidden="true" />}
+                <h1 className="flex items-center gap-1.5 text-[17px] font-semibold tracking-tight">
                   <span className="truncate">{detail?.name ?? "…"}</span>
+                  {detail?.visibility === "private" && <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-muted">Private</span>}
                   {detail?.archived_at && <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-muted">Archived</span>}
                 </h1>
-                {detail?.topic && <p className="mt-0.5 truncate text-muted">{detail.topic}</p>}
+                <p className="truncate text-[13px] text-muted">{detail?.topic || (detail ? `${detail.member_count} ${detail.member_count === 1 ? "member" : "members"}` : "")}</p>
               </div>
               {detail && (
                 <button type="button" onClick={() => setShowMembers(!showMembers)} className={pillButton} aria-expanded={showMembers}>
@@ -411,9 +545,16 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
             <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
               {posts === null && <p className="px-2 text-muted">Loading…</p>}
               {posts !== null && ordered.length === 0 && <p className="px-2 py-8 text-center leading-relaxed text-muted">Nothing here yet. Say what this channel is for.</p>}
-              {ordered.map((post) => (
-                <Post key={post.id} post={post} me={me} canModerate={canModerate} onOpenThread={() => setThreadId(post.id)} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
-              ))}
+              {ordered.map((post, index) => {
+                const before = ordered[index - 1];
+                const newDay = !before || !sameDay(before.created_at, post.created_at);
+                return (
+                  <div key={post.id}>
+                    {newDay && <DayDivider iso={post.created_at} />}
+                    <Post post={post} me={me} grouped={!newDay && follows(post, before)} canModerate={canModerate} onOpenThread={() => setThreadId(post.id)} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
+                  </div>
+                );
+              })}
               <div ref={end} />
             </div>
 
@@ -473,11 +614,12 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 {thread && (
                   <>
                     <Post post={thread.post} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
-                    <p className="my-2 border-t border-line px-2 pt-2 text-xs text-muted">
+                    <p className="my-2 flex items-center gap-3 px-2 text-xs font-medium text-muted">
                       {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
+                      <span className="h-px flex-1 bg-line" />
                     </p>
-                    {thread.replies.map((reply) => (
-                      <Post key={reply.id} post={reply} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
+                    {thread.replies.map((reply, index) => (
+                      <Post key={reply.id} post={reply} grouped={follows(reply, thread.replies[index - 1])} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
                     ))}
                   </>
                 )}
