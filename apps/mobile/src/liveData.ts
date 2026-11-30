@@ -15,14 +15,34 @@ export type Route =
   | { screen:"Saved views" } | { screen:"Saved view"; id:string }
   | { screen:"Reminders" }
   | { screen: "Alert" | "Incident"; id:string; desk?:string; activityId?:string }
-  | { screen: "Search"; query: string; cursor?: string }
+  | {screen:"Article"; id:string}
+  | { screen: "Search"; type?:string; query: string; cursor?: string }
   | { screen: "Ticket"; id: string; desk: string; focus?: string }
   | { screen: "Channel"; id: string; name: string; cursor?: string }
   | { screen: "Thread"; id: string; channel: string; focus?: string };
 
 type Ticket = { id: string; reference: string; subject: string; customer_name: string; team_name: string | null; team_color?: string | null; team_id?: string | null; priority?:string; next_response_due_at?:string|null; waiting_on: string; status: string };
-type TicketDetail = Ticket & { contact_id: string; customer_email: string | null; customer_email_notifications: boolean; customer_email_undeliverable: boolean; assignee_id: string | null; assignee_name: string | null; resolution_reason: string | null; messages: Message[] };
-type Message = { id: string; author_name: string; visibility: "public" | "internal"; body: string | null; redacted: boolean; reply_to_id: string | null };
+export type FileInfo = {id:string; filename:string; scan_status:"pending"|"clean"|"quarantined"};
+export type Article = {id:string;title:string;body:string;status:string};
+export type SearchHit = {id:string;type:string;title:string;context:string;snippet:string|null;open:
+  | {kind:"request";ticket_id:string;desk:string;message_id?:string}
+  | {kind:"thread";channel_id:string;thread_id:string;post_id:string}
+  | {kind:"alert";alert_id:string} | {kind:"incident";incident_id:string} | {kind:"article";article_id:string}};
+export function hitRoute(hit:SearchHit):Route {
+  const o=hit.open;
+  switch(o.kind) {
+    case "request": return {screen:"Ticket",id:o.ticket_id,desk:o.desk,focus:o.message_id};
+    case "thread": return {screen:"Thread",id:o.thread_id,channel:o.channel_id,focus:o.post_id};
+    case "alert": return {screen:"Alert",id:o.alert_id};
+    case "incident": return {screen:"Incident",id:o.incident_id};
+    case "article": return {screen:"Article",id:o.article_id};
+  }
+}
+export type TicketDetail = Ticket & { organization?:{name:string;notes:string|null;other_open:number}|null;
+  verified_context?:{source:string;captured_at:string;fields:{key:string;label:string;value:string|number|boolean}[]}|null;
+  employee?:{service:{name:string};answers:{label:string;value:string|boolean}[];approval:{status:string;approver:string|null}|null;tasks:{id:string;title:string;done_at:string|null}[]}|null;
+  application_name?:string; contact_id: string; customer_email: string | null; customer_email_notifications: boolean; customer_email_undeliverable: boolean; assignee_id: string | null; assignee_name: string | null; resolution_reason: string | null; messages: Message[] };
+type Message = {attachments?:FileInfo[]; delivery?:{status:string}|null; id: string; author_name: string; visibility: "public" | "internal"; body: string | null; redacted: boolean; reply_to_id: string | null };
 export type Member = {id:string; display_name:string; role:string};
 export type Channel = {visibility:"workspace"|"private"; my_notify:"all"|"mentions"|"none"|null; my_role:"owner"|"member"|null; member_count:number; members?:Member[]; id: string; name: string; topic: string | null; unread: number; archived_at: string | null };
 export type Post = {parent_id?:string|null;author_id:string|null; pinned_at:string|null; following:boolean; created_at:string; edited_at:string|null; id: string; channel_id: string; body: string | null; author_name: string; deleted: boolean; reply_count: number; record: { visible: boolean; type: string; subject?: string; reference?: string; desk?: string; id: string } | null };
@@ -45,6 +65,8 @@ type Data =
   | {kind:"reminders";items:Reminder[]}
   | {kind:"record"; detail:RecordDetail}
   | { kind: "search"; tickets: Ticket[]; next_cursor?: string | null }
+  | {kind:"article";article:Article}
+  | {kind:"workspaceSearch";results:SearchHit[];counts:Record<string,number>}
   | {kind:"views"; views:SavedView[]}
   | {kind:"view"; view:SavedView; rows:ViewRow[]; total:number}
   | { kind: "queue"; counts:InboxCounts; tickets: Ticket[]; next_cursor?: string | null }
@@ -79,10 +101,11 @@ export async function loadPage(client: ReturnType<typeof agentClient>, route: Ro
       const query = route.cursor ? "?cursor=" + encodeURIComponent(route.cursor) : "";
       return { kind: "search", ...(await read<{ tickets: Ticket[]; next_cursor: string | null }>("contacts/" + route.contactId + "/tickets" + query)) };
     }
+    case "Article": return {kind:"article",article:await read<Article>("articles/"+route.id)};
     case "Search": {
       const params = new URLSearchParams({ q: route.query });
-      if (route.cursor) params.set("cursor", route.cursor);
-      return { kind: "search", ...(await read<{ tickets: Ticket[]; next_cursor?: string | null }>("search?" + params)) };
+      if (route.type) params.set("type",route.type);
+      return {kind:"workspaceSearch", ...(await read<{results:SearchHit[];counts:Record<string,number>}>("workspace-search?" + params))};
     }
     // One call says what the home screen shows: counts, what is next, alerts, on call, Activity, channels.
     case "Home": {

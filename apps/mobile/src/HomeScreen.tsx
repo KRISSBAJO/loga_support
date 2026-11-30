@@ -224,8 +224,8 @@ export function HomeScreen(props: Props) {
         </Pressable>
         <TextInput
           ref={input}
-          accessibilityLabel="Ticket search"
-          placeholder="Search requests and customers"
+          accessibilityLabel="Search workspace"
+          placeholder="Search your workspace"
           placeholderTextColor="#8A8190"
           value={query}
           onChangeText={(value) => {

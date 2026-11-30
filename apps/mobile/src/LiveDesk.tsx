@@ -1,3 +1,4 @@
+import {ReplyTools, TicketContext, Tool, scanLabel} from "./TicketWork";
 import { QueueTag } from "./QueueTag";
 import {FeedHeader,Sheet,s as feed} from "./FeedChrome";
 import {ChannelSearch} from "./ChannelSearch";
@@ -9,15 +10,15 @@ import { ChannelSettings, ChannelPost } from "./ChannelControls";
 import { listenForPush } from "./mobilePush";
 import { NotificationBell } from "./NotificationBell";
 import { InboxQueue } from "./InboxQueue";
-import { composerFor, changeDraft, type Composer, type Audience } from "./drafts";
+import { composerFor, changeFiles, changeDraft, type Composer, type Audience } from "./drafts";
 import { BottomNav } from "./BottomNav";
 import { Brand } from "./Brand";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AppState, BackHandler, KeyboardAvoidingView, Modal, Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { ApiError, request, type Profile } from "./agentApi";
 import { PageHeading, serif, styles as editorial } from "./Editorial";
 import { HomeScreen, HomeSkeleton } from "./HomeScreen";
-import { activityDestination, agentClient, loadPage, plain, type InboxCounts, type TeamQueue, type PageData, type Route, type Tab } from "./liveData";
+import { hitRoute, activityDestination, agentClient, loadPage, plain, type InboxCounts, type TeamQueue, type PageData, type Route, type Tab } from "./liveData";
 
 type Props = { origin: string; profile: Profile; expire: () => void; account: React.ReactNode };
 type Person = { id: string; display_name: string };
@@ -30,15 +31,16 @@ function MenuRow({label,press,disabled=false}:{label:string;press:()=>void;disab
 }
 
 export function LiveDesk(props: Props) {
+  const [activeDesk,setActiveDesk]=useState(props.profile.desk);
   const draftStore = useRef(new Map<string, Composer>()).current;
   const [stack, setStack] = useState<Route[]>([{ screen: "Home" }]);
   useEffect(() => {
     const controller = new AbortController();
-    void listenForPush(props.origin,props.profile,controller.signal,target=>{
+    void listenForPush(props.origin,{...props.profile,desk:activeDesk},controller.signal,target=>{
       setStack([{screen:"Home"},target]);
     }).catch(() => { /* Activity stays available when native notifications are unavailable. */ });
     return () => controller.abort();
-  },[props.origin,props.profile]);
+  },[props.origin,props.profile,activeDesk]);
   const route = stack[stack.length - 1];
   const [streamRevision,setStreamRevision] = useState(0);
   const currentScreen = useRef(route.screen);
@@ -51,7 +53,7 @@ export function LiveDesk(props: Props) {
     if(event==="activity")refreshBadge();
     if(screen==="Home"||((screen==="Inbox"||screen==="Ticket"||screen==="Saved view")&&event==="changed")||(event==="activity"&&screen==="Activity")||(event==="channels"&&["Channel","Channels","Thread"].includes(screen))||(event==="alerts"&&screen==="Alert"))setStreamRevision(n=>n+1);
   },[refreshBadge]);
-  useWorkspaceStream(props.origin,props.profile.desk,onSignal);
+  useWorkspaceStream(props.origin,activeDesk,onSignal);
   useEffect(() => {
     let stopped = false;
     let requestInFlight: AbortController | undefined;
@@ -60,7 +62,7 @@ export function LiveDesk(props: Props) {
       const controller = new AbortController();
       requestInFlight = controller;
       try {
-        const count = await agentClient(props.origin, props.profile.desk, controller.signal).read<{unread:number}>("activity/unread");
+        const count = await agentClient(props.origin, activeDesk, controller.signal).read<{unread:number}>("activity/unread");
         if (!stopped) {
           setUnread(count.unread);
           if (Platform.OS === "ios") {
@@ -75,7 +77,7 @@ export function LiveDesk(props: Props) {
     const timer = setInterval(poll, 20000);
     const sub = AppState.addEventListener("change", state => { if (state === "active") void poll(); });
     return () => { stopped = true; clearInterval(timer); sub.remove(); requestInFlight?.abort(); };
-  }, [props.origin,props.profile.desk,route,badgeRevision]);
+  }, [props.origin,activeDesk,route,badgeRevision]);
   const bell = <NotificationBell unread={unread} open={()=>setStack(old => old[old.length-1].screen === "Activity" ? old : [...old,{screen:"Activity"}])}/>;
   const back = () => setStack(old => old.length > 1 ? old.slice(0,-1) : old);
   useEffect(() => {
@@ -92,11 +94,13 @@ export function LiveDesk(props: Props) {
         <View style={s.backChevron}/><Text style={s.backText}>{stack[stack.length-2].screen}</Text>
       </Pressable><Brand/>{bell}
     </View> : <>
-      <View style={s.brand}><Brand />{bell}</View>
+      <View style={s.brand}><Brand />{route.screen==="Home" && (props.profile.desks?.length??0)>1 && <View style={s.actions}>
+        {props.profile.desks!.map(d=><Pressable accessibilityRole="button" accessibilityState={{selected:d===activeDesk}} key={d} onPress={()=>{setActiveDesk(d);setStack([{screen:"Home"}]);}} style={s.close}><Text style={d===activeDesk?s.backText:s.meta}>{d==="employee"?"Employee":"Customer"}</Text></Pressable>)}
+      </View>}{bell}</View>
       {stack.length > 1 && <Pressable accessibilityRole="button" accessibilityLabel={"Back to "+stack[stack.length-2].screen} onPress={back} style={[s.backLink,{alignSelf:"flex-start",paddingHorizontal:20,minHeight:44}]}><View style={s.backChevron}/><Text style={s.backText}>{stack[stack.length-2].screen}</Text></Pressable>}
     </>}
     {route.screen === "Account" ? <ScrollView contentContainerStyle={s.page}>{props.account}</ScrollView> :
-      <Page streamRevision={streamRevision} refreshBadge={refreshBadge} unread={unread} draftStore={draftStore} key={JSON.stringify(route)} {...props} route={route} open={target => setStack(old => (target.screen==="Activity" || target.screen==="Channels") && target.screen===route.screen && !target.cursor ? [...old.slice(0,-1),target] : target.screen === "Inbox" && route.screen === "Inbox" && !target.cursor ? [{...target}] : [...old,target])} select={select}/>}
+      <Page streamRevision={streamRevision} refreshBadge={refreshBadge} unread={unread} draftStore={draftStore} key={JSON.stringify([activeDesk,route])} {...props} profile={{...props.profile,desk:activeDesk}} route={route} open={target => setStack(old => (target.screen==="Activity" || target.screen==="Channels") && target.screen===route.screen && !target.cursor ? [...old.slice(0,-1),target] : target.screen === "Inbox" && route.screen === "Inbox" && !target.cursor ? [{...target}] : [...old,target])} select={select}/>}
     {route.screen !== "Ticket" && <BottomNav active={stack[0].screen} select={select}/>}
   </KeyboardAvoidingView>;
 }
@@ -128,6 +132,9 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
   const [pulling,setPulling] = useState(false);
   const key = audience + (parent ?? "");
   const draft = composer.drafts[key]?.text ?? "";
+  const files = composer.files?.[key] ?? [];
+  const blocked = files.some(f=>f.scan_status!=="clean");
+  const ai = !!(profile.ai?.available && profile.ai?.enabled);
   const setDraft = (text: string) => {
     changeDraft(composer, key, text);
     setConfirm(false);
@@ -164,11 +171,11 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       const current = new AbortController(); pending = current;
       const client = agentClient(origin,desk,current.signal);
       try {
-        const me = await request<Profile>(origin,"staff/me",current.signal);
+        const me = await request<Profile>(origin,"staff/me",current.signal,{headers:{"x-desk":desk}});
         if (me?.membership_id !== profile.membership_id) { if (!current.signal.aborted) expiration.current(); return; }
         const result = await loadPage(client,route,me);
         if (current.signal.aborted) return;
-        setData(result); setOffline(false); setError(""); setWritable((route.screen==="Activity" || route.screen==="Reminders" || me.permissions.includes("requests.work")) && !me.demo && !me.billing.paused);
+        setData(result); setOffline(false); setError(""); setWritable((route.screen==="Activity" || route.screen==="Reminders" || me.permissions.includes("requests.work")) && !me.demo && !me.support && !me.billing.paused);
         // Only acknowledge content actually displayed by this reader.
         const readTarget = route.screen === "Ticket" ? {ticket_id:route.id} : route.screen === "Thread" ? {thread_id:route.id} : undefined;
         const newest = result.kind === "posts" && result.posts[0]?.id;
@@ -223,17 +230,17 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
     refreshBadge();
   })};
   function send() {
-    if(!draft.trim() || !writable || offline)return;
+    if(!draft.trim() || !writable || offline || blocked)return;
     const recordLink = linked ? {[linked.type==="ticket"?"ticket_id":"incident_id"]:linked.id} : {};
     if(route.screen==="Ticket" && audience==="public" && !confirm){setConfirm(true);return;}
     void perform(async client=>{
-      if(route.screen==="Ticket")await client.post("tickets/"+route.id+"/messages",{body:draft.trim(),visibility:audience,...(parent && audience==="internal"?{reply_to_id:parent}:{})},composer.drafts[key]?.sendKey);
+      if(route.screen==="Ticket")await client.post("tickets/"+route.id+"/messages",{body:draft.trim(),visibility:audience,attachment_ids:files.map(f=>f.id),...(parent && audience==="internal"?{reply_to_id:parent}:{})},composer.drafts[key]?.sendKey);
       else if(route.screen==="Channel")await client.post("channels/"+route.id+"/posts",{body:draft.trim(),...recordLink});
       else if(route.screen==="Thread" && data?.kind==="posts") {
         const first=data.posts[0]; if(!first.channel_id)throw new Error("Channel unavailable.");
         await client.post("channels/"+first.channel_id+"/posts",{body:draft.trim(),parent_id:route.id,...recordLink});
       } else return;
-      setLinked(undefined);compose(false);setPanel(undefined);setDraft("");setParent(undefined);setMembers(undefined);refresh(n=>n+1);
+      changeFiles(composer,key,[]);setLinked(undefined);compose(false);setPanel(undefined);setDraft("");setParent(undefined);setMembers(undefined);refresh(n=>n+1);
     });
   }
   function updateTicket(operation: "assign" | "resolve" | "priority", body: object) {
@@ -255,9 +262,13 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
   const editor = <View style={route.screen==="Ticket" ? s.sheetBody : ui.group}>
       <Text style={s.meta}>{route.screen==="Ticket" && audience==="public" && data?.kind==="ticket"?(canEmail ? "To: "+data.ticket.customer_email : "Visible in the customer portal. No email will be sent."):parent?"Thread reply · Team only":"Team only"}</Text>
       {confirm && route.screen==="Ticket" ? <View style={s.review}><Text style={s.bodyText}>{draft.trim()}</Text><MenuRow label="Edit reply" disabled={busy} press={()=>setConfirm(false)}/></View> : <TextInput accessibilityLabel="Message" multiline editable={!busy} maxLength={route.screen==="Ticket"?20000:10000} style={s.field} placeholder="Write a message" value={draft} onChangeText={setDraft}/>}
+      {route.screen==="Ticket" && !confirm && <ReplyTools key={key} id={route.id} origin={origin} desk={desk} ai={ai} publicReply={audience==="public"} files={files} busy={busy||offline}
+        run={fn=>void perform(fn)} signal={()=>action.current!.signal} insert={text=>setDraft([composer.drafts[key]?.text,text].filter(Boolean).join("\n\n").slice(0,20000))}
+        onFiles={next=>{changeFiles(composer,key,next);setConfirm(false);redraw(n=>n+1);}}/>}
+      {confirm && route.screen==="Ticket" && files.map(f=><Text key={f.id}>{f.filename} · {scanLabel(f)}</Text>)}
       {audience==="internal" && <ComposerButton label="Mention a teammate" disabled={busy} press={()=>void perform(async client=>{const result=await client.read<{members:Person[]}>("members");setMembers(result.members);})}/>}
       {members?.map(m=><ComposerButton disabled={busy} key={m.id} label={"@"+m.display_name} press={()=>{setDraft(draft+" @["+m.display_name+"](member:"+m.id+") ");setMembers(undefined);}}/>)}
-      <ComposerButton disabled={busy||offline||!draft.trim()} label={audience==="public"?(confirm?(canEmail?"Send reply and email":"Post customer reply"):"Review customer reply"):route.screen==="Ticket"?"Add internal note":"Post to team"} press={send}/>
+      <ComposerButton disabled={busy||offline||blocked||!draft.trim()} label={audience==="public"?(confirm?(canEmail?"Send reply and email":"Post customer reply"):"Review customer reply"):route.screen==="Ticket"?"Add internal note":"Post to team"} press={send}/>
     </View>;
   function focusMessage(id: string, y: number) {
     if ((route.screen === "Thread" || route.screen === "Ticket") && route.focus === id && !focused.current && scroll.current) {
@@ -270,8 +281,8 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
     {!["Home","Ticket","Channels","Activity","Channel","Thread"].includes(route.screen) && <PageHeading title={route.screen==="Channel"?(data?.kind==="posts"?data.channel.name:route.name):route.screen==="Thread"?"Thread":route.screen}/>}
     {!!error && <><Text accessibilityRole="alert">{error}</Text><Button label="Refresh" press={()=>refresh(n=>n+1)}/></>}
     {!data && !error && (route.screen==="Home" ? <HomeSkeleton/> : <Text>Loading workspace…</Text>)}
-    {data?.kind === "search" && (route.screen === "Search" || route.screen === "Customer history") && <>
-      {route.screen === "Search" && <Text style={s.meta}>Results for {route.query}</Text>}
+    {data?.kind === "search" && route.screen === "Customer history" && <>
+
       {!data.tickets.length && <Text>No matching tickets.</Text>}
       {data.tickets.map(ticket => <Pressable key={ticket.id} accessibilityRole="button" style={s.row} onPress={() => openTicket(ticket.id)}>
         <Text style={s.meta}>{ticket.reference} · {ticket.status}</Text><Text style={s.title}>{ticket.subject}</Text><Text>{ticket.customer_name}</Text><QueueTag name={ticket.team_name} color={ticket.team_color}/>
@@ -294,6 +305,20 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       acknowledge={id=>controls.run(async client=>{await client.post("alerts/"+id+"/acknowledge",{});})}
       take={id=>controls.run(async client=>{await client.post("tickets/"+id+"/assign",{assignee_id:profile.membership_id});})}
       resume={()=>controls.run(async()=>{await request(origin,"staff/notifications/settings",new AbortController().signal,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({dnd_minutes:0})});})}/>}
+    {data?.kind==="article" && <View style={s.message}><Text style={s.title}>{data.article.title}</Text><Text style={s.meta}>{data.article.status}</Text><Text selectable>{data.article.body}</Text></View>}
+    {data?.kind==="workspaceSearch" && route.screen==="Search" && <View style={s.sheetBody}>
+      <Text style={s.meta}>Results for {route.query}</Text>
+      {!data.results.length && <Text>No matching records.</Text>}
+      {["requests","conversations","channels","incidents","alerts","articles","files"].map(type=>{
+        const hits=data.results.filter(h=>h.type===type);
+        if(!hits.length) return null;
+        return <View key={type}><Text style={s.menuText}>{type==="conversations"?"Replies and notes":type[0].toUpperCase()+type.slice(1)} · {data.counts[type]??hits.length}</Text>
+          {hits.map(h=><Pressable key={h.id} accessibilityRole="button" style={s.row} onPress={()=>open(hitRoute(h))}><Text style={s.menuText}>{h.title}</Text>
+            {!!h.context && <Text style={s.meta}>{h.context}</Text>}{!!h.snippet && <Text numberOfLines={2}>{h.snippet.replace(/[«»]/g,"")}</Text>}</Pressable>)}
+          {!route.type && data.counts[type]>hits.length && <Tool label={"More "+type} press={()=>open({...route,type})}/>}
+        </View>;
+      })}
+    </View>}
     {data?.kind==="views" && <View>{data.views.length===0 && <Text style={s.meta}>No saved views for this desk yet.</Text>}
       {data.views.map(v=><MenuRow key={v.id} label={v.name+" · "+(v.shared?"Shared":"Personal")} press={()=>open({screen:"Saved view",id:v.id})}/>)}</View>}
     {data?.kind==="view" && <View><Text style={s.title}>{data.view.name}</Text><Text style={s.meta}>{data.rows.length} of {data.total} results</Text>
@@ -320,6 +345,12 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
           {m.visibility==="internal" && <Text style={s.privateLabel}>Private note</Text>}</View>
         {m.reply_to_id && <Text style={s.meta}>Thread reply</Text>}
         <Text selectable style={s.bodyText}>{m.redacted?"Message removed":plain(m.body??"")}</Text>
+        {m.attachments?.map(f=><Tool key={f.id} label={f.filename+" · "+scanLabel(f)} disabled={busy||f.scan_status!=="clean"} press={()=>void perform(async client=>{
+          const link=await client.read<{url:string}>("attachments/"+f.id+"/link");
+          if (!link.url.startsWith("https://")) throw new ApiError(422,"The download address must use HTTPS.");
+          await Linking.openURL(link.url);
+        })}/>)}
+        {m.visibility==="public" && m.delivery && <Text style={s.meta}>Email: {m.delivery.status}</Text>}
         {showEditor && m.visibility==="internal" && <Pressable accessibilityRole="button" style={s.threadLink} onPress={()=>{setParent(m.reply_to_id??m.id);setAudience("internal");setConfirm(false);setPanel("write");}}><Text style={s.backText}>Reply in thread</Text></Pressable>}
       </View>)}
     </>}
@@ -370,6 +401,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
         <Text style={s.meta}>{data.ticket.status.toUpperCase()} · {data.ticket.team_name ?? "No team"}</Text>
         <Text style={s.title}>{data.ticket.assignee_name ?? "Unassigned"}</Text>
         <Text style={s.meta}>Priority: {data.ticket.priority ?? "Unknown"}{data.ticket.next_response_due_at ? " · Response due "+new Date(data.ticket.next_response_due_at).toLocaleString() : ""}</Text>
+        {panel==="details" && <TicketContext ticket={data.ticket} ai={ai} canWork={controls.writable} busy={busy} run={controls.run} portal={profile.employee_portal_url}/>}
         {!!data.ticket.resolution_reason && <Text>{data.ticket.resolution_reason}</Text>}
         {panel === "details" && <View style={s.menuList}>
           <MenuRow label="Customer history" press={()=>open({screen:"Customer history",contactId:data.ticket.contact_id,desk})}/>

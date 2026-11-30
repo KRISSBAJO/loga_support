@@ -1,6 +1,7 @@
 export type Audience = "internal" | "public";
+import type {FileInfo} from "./liveData";
 type Draft = { text: string; sendKey: string };
-export type Composer = { audience: Audience; parent?: string; drafts: Record<string, Draft> };
+export type Composer = { audience: Audience; parent?: string; files?:Record<string,FileInfo[]>; drafts: Record<string, Draft> };
 
 // Owned by one signed-in LiveDesk. Drafts never enter persistent storage.
 export function composerFor(store: Map<string, Composer>, conversation: string) {
@@ -10,6 +11,13 @@ export function composerFor(store: Map<string, Composer>, conversation: string) 
     store.set(conversation, composer);
   }
   return composer;
+}
+
+export function changeFiles(composer:Composer,key:string,files:FileInfo[]) {
+  composer.files ??= {};
+  composer.files[key]=files;
+  const draft=composer.drafts[key];
+  if(draft) { delete composer.drafts[key]; changeDraft(composer,key,draft.text); }
 }
 
 export function changeDraft(composer: Composer, key: string, text: string) {

@@ -7,7 +7,7 @@ import { createPool, requireEnv } from "../../../packages/db/src/index.ts";
 import { loadConfig } from "../../api/src/config.ts";
 import { provisionWorkspace } from "../../api/src/provision.ts";
 import { buildApp } from "../../api/src/server.ts";
-import { agentClient, loadPage } from "../src/liveData.ts";
+import { agentClient, loadPage, hitRoute } from "../src/liveData.ts";
 import { composerFor, changeDraft, type Composer } from "../src/drafts.ts";
 import { request } from "../src/agentApi.ts";
 
@@ -135,6 +135,11 @@ test("an agent signs in, opens a genuinely assigned ticket and follows a mention
     const closed=await loadPage(client,{screen:"Ticket",id,desk:"customer"});
     assert.ok(closed.kind==="ticket" && closed.ticket.status==="resolved");
     assert.equal(closed.ticket.resolution_reason,"Replacement delivered");
+    const search=await loadPage(client,{screen:"Search",query:"Mobile request"});
+    assert.ok(search.kind==="workspaceSearch");
+    const found=search.results.find(item=>item.type==="requests" && item.open.kind==="request" && item.open.ticket_id===id);
+    assert.ok(found);
+    assert.deepEqual(hitRoute(found),{screen:"Ticket",id,desk:"customer",focus:undefined});
     const history=await loadPage(client,{screen:"Customer history",desk:"customer",contactId:closed.ticket.contact_id});
     assert.ok(history.kind==="search" && history.tickets.some(t=>t.id===id && t.status==="resolved"));
     const unrelated=await loadPage(client,{screen:"Customer history",desk:"customer",contactId:randomUUID()});
