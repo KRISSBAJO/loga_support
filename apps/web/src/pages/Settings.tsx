@@ -1,6 +1,6 @@
 import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
@@ -299,6 +299,21 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
   );
 }
 
+/** A section heading inside an application card: a small icon and a quiet uppercase title. */
+function AppHeading({ icon: Icon, children, aside }: { icon: typeof KeyRound; children: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
+        <Icon size={13} aria-hidden="true" />
+        {children}
+      </h3>
+      {aside}
+    </div>
+  );
+}
+
+const ENV_DOT: Record<string, string> = { production: "bg-verified", sandbox: "bg-note-ink" };
+
 function ApplicationCard(props: {
   application: AdminApplication;
   /** Reloads the page's data after a credential is created. */
@@ -312,29 +327,50 @@ function ApplicationCard(props: {
   const environment = application.environments.find((item) => item.id === environmentId) ?? application.environments[0];
   // Creating a credential is a deliberate, two-step act in a dialog, never a single click.
   const [creating, setCreating] = useState<CredentialKind | null>(null);
+  // Adding a verified field opens its own page, with a way back.
+  const [addingField, setAddingField] = useState(false);
+
+  if (addingField) {
+    return (
+      <NewFieldPage
+        applicationName={application.name}
+        onBack={() => setAddingField(false)}
+        onAdd={async (field) => {
+          await props.onAddField(field);
+          setAddingField(false);
+        }}
+      />
+    );
+  }
 
   return (
-    <section className={CARD}>
-      <header className="flex flex-wrap items-center justify-between gap-4 px-6 py-5 sm:px-7">
-        <div className="min-w-0">
-          <h2 className="text-xl font-medium tracking-tight">{application.name}</h2>
-          <p className="mt-1 flex items-center gap-1 text-xs text-muted">
-            Application ID <span className="font-mono text-ink">{application.id}</span>
-            <CopyButton text={application.id} label="Copy application ID" />
-          </p>
+    <section className={`${CARD} overflow-hidden`}>
+      <header className="flex flex-wrap items-center justify-between gap-4 px-6 py-6 sm:px-7">
+        <div className="flex min-w-0 items-center gap-4">
+          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-ink text-white" aria-hidden="true">
+            <AppWindow size={20} />
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-xl font-semibold tracking-tight">{application.name}</h2>
+            <p className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-stage py-0.5 pl-2 pr-0.5 text-[11px] text-muted">
+              ID <span className="truncate font-mono text-ink">{application.id}</span>
+              <CopyButton text={application.id} label="Copy application ID" />
+            </p>
+          </div>
         </div>
         {application.environments.length > 1 && (
-          <div role="tablist" aria-label="Environment" className="inline-flex rounded-xl bg-sunken p-1">
+          <div role="tablist" aria-label="Environment" className="inline-flex rounded-full bg-stage p-1">
             {application.environments.map((item) => (
               <button
                 key={item.id}
                 role="tab"
                 aria-selected={item.id === environment?.id}
                 onClick={() => setEnvironmentId(item.id)}
-                className={`rounded-lg px-3.5 py-1.5 font-medium capitalize transition-colors ${
+                className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-semibold capitalize transition-colors ${
                   item.id === environment?.id ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
                 }`}
               >
+                <span className={`size-1.5 rounded-full ${ENV_DOT[item.name] ?? "bg-line-strong"}`} aria-hidden="true" />
                 {item.name}
               </button>
             ))}
@@ -343,79 +379,95 @@ function ApplicationCard(props: {
       </header>
 
       {environment && (
-        <div className="border-t border-line px-6 py-6 sm:px-7">
-          <Eyebrow>Connection</Eyebrow>
-          <Health environment={environment} />
-
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-            <Eyebrow>Credentials</Eyebrow>
-            <div className="flex flex-wrap gap-2">
-              <button className={pillButton} onClick={() => setCreating("api_key")}>
-                <Plus size={15} aria-hidden="true" />
-                API key
-              </button>
-              <button className={pillButton} onClick={() => setCreating("signing_secret")}>
-                <Plus size={15} aria-hidden="true" />
-                Signing secret
-              </button>
-            </div>
+        <>
+          <div className="border-t border-line px-6 py-6 sm:px-7">
+            <AppHeading icon={Plug}>Connection</AppHeading>
+            <Health environment={environment} />
           </div>
 
-          {creating && (
-            <CreateCredentialDialog
-              kind={creating}
-              applicationName={application.name}
-              environment={environment}
-              onCreated={props.onChanged}
-              onClose={() => setCreating(null)}
-            />
-          )}
+          <div className="border-t border-line px-6 py-6 sm:px-7">
+            <AppHeading
+              icon={KeyRound}
+              aside={
+                <div className="flex flex-wrap gap-2">
+                  <button className={pillButton} onClick={() => setCreating("api_key")}>
+                    <Plus size={15} aria-hidden="true" />
+                    API key
+                  </button>
+                  <button className={pillButton} onClick={() => setCreating("signing_secret")}>
+                    <Plus size={15} aria-hidden="true" />
+                    Signing secret
+                  </button>
+                </div>
+              }
+            >
+              Credentials
+            </AppHeading>
 
-          {environment.credentials.length === 0 ? (
-            <p className="mt-4 rounded-2xl bg-canvas px-4 py-5 text-center text-muted">No credentials in this environment yet.</p>
-          ) : (
-            <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
-              {environment.credentials.map((credential) => {
-                const revoked = credential.revoked_at !== null;
-                const Icon = credential.kind === "api_key" ? KeyRound : PenLine;
-                return (
-                  <li key={credential.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 ${revoked ? "text-muted" : ""}`}>
-                    <span className={`grid size-9 shrink-0 place-items-center rounded-xl ${revoked ? "bg-canvas" : "bg-sunken text-ink"}`}>
-                      <Icon size={16} aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0 flex-1 basis-48">
-                      <p className="flex flex-wrap items-center gap-2 font-medium">
-                        {credential.name ?? KIND_LABEL[credential.kind] ?? credential.kind}
-                        {credential.name && (
-                          <span className="rounded-md bg-sunken px-1.5 py-0.5 text-[11px] font-medium text-muted">
-                            {KIND_LABEL[credential.kind] ?? credential.kind}
-                          </span>
-                        )}
-                        <span className="font-mono text-xs font-normal">{credential.key_id}</span>
-                      </p>
-                      <p className="mt-0.5 text-xs text-muted">
-                        {KIND_USE[credential.kind]} · Created {clockTime(credential.created_at)} ·{" "}
-                        {credential.last_used_at ? `Last used ${timeAgo(credential.last_used_at)}` : "Never used"}
-                      </p>
-                    </div>
-                    {revoked ? (
-                      <span className="rounded-full bg-sunken px-2.5 py-1 text-xs font-medium">Revoked</span>
-                    ) : (
-                      <ConfirmButton
-                        label="Revoke"
-                        question={`Stop ${credential.name ? `“${credential.name}”` : "this credential"} working now?`}
-                        onConfirm={() => props.onRevoke(credential.id)}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
+            {creating && (
+              <CreateCredentialDialog
+                kind={creating}
+                applicationName={application.name}
+                environment={environment}
+                onCreated={props.onChanged}
+                onClose={() => setCreating(null)}
+              />
+            )}
+
+            {environment.credentials.length === 0 ? (
+              <div className="mt-4 flex items-center gap-4 rounded-2xl border border-dashed border-line-strong px-5 py-5">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-stage text-muted" aria-hidden="true">
+                  <KeyRound size={17} />
+                </span>
+                <p className="text-[13px] leading-relaxed text-muted">
+                  <span className="block font-semibold text-ink">No credentials in {environment.name} yet</span>
+                  An API key lets your backend create requests. A signing secret lets your customers arrive already signed in.
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-4 space-y-2">
+                {environment.credentials.map((credential) => {
+                  const revoked = credential.revoked_at !== null;
+                  const isKey = credential.kind === "api_key";
+                  const Icon = isKey ? KeyRound : PenLine;
+                  return (
+                    <li key={credential.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-line px-4 py-3.5 ${revoked ? "bg-stage text-muted" : "bg-surface"}`}>
+                      <span className={`grid size-10 shrink-0 place-items-center rounded-xl ${revoked ? "bg-canvas" : isKey ? "bg-primary-soft text-primary-ink" : "bg-note text-note-ink"}`}>
+                        <Icon size={16} aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1 basis-48">
+                        <p className="flex flex-wrap items-center gap-2 font-semibold">
+                          {credential.name ?? KIND_LABEL[credential.kind] ?? credential.kind}
+                          {credential.name && <span className="rounded-full bg-stage px-2 py-0.5 text-[11px] font-semibold text-muted">{KIND_LABEL[credential.kind] ?? credential.kind}</span>}
+                        </p>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                          <span className="rounded-md bg-stage px-1.5 py-0.5 font-mono text-[11px] text-ink">{credential.key_id}</span>
+                          <span>{KIND_USE[credential.kind]}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>Created {clockTime(credential.created_at)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className={credential.last_used_at ? "text-verified" : ""}>{credential.last_used_at ? `Used ${timeAgo(credential.last_used_at)}` : "Never used"}</span>
+                        </p>
+                      </div>
+                      {revoked ? (
+                        <span className="rounded-full bg-sunken px-2.5 py-1 text-xs font-medium">Revoked</span>
+                      ) : (
+                        <ConfirmButton
+                          label="Revoke"
+                          question={`Stop ${credential.name ? `“${credential.name}”` : "this credential"} working now?`}
+                          onConfirm={() => props.onRevoke(credential.id)}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </>
       )}
 
-      <ContextFields application={application} onAdd={props.onAddField} onRemove={props.onRemoveField} />
+      <ContextFields application={application} onAddClick={() => setAddingField(true)} onRemove={props.onRemoveField} />
     </section>
   );
 }
@@ -688,26 +740,32 @@ function AiSettings({ available, onError }: { available: boolean; onError: (caug
 function Health({ environment }: { environment: AdminEnvironment }) {
   const { last_success: success, latest_failure: failure } = environment;
   return (
-    <div className="mt-3 space-y-2">
+    <div className="mt-4 space-y-2">
       {success ? (
-        <p className="flex items-start gap-2.5 rounded-2xl bg-verified-soft px-4 py-3 text-verified">
-          <CircleCheck size={17} className="mt-px shrink-0" aria-hidden="true" />
-          <span>
-            <span className="font-semibold">Receiving.</span> Last successful event {timeAgo(success.at)}:{" "}
-            {EVENT_LABEL[success.kind] ?? success.kind}.
+        <div className="flex items-center gap-4 rounded-2xl border border-verified/20 bg-verified-soft px-5 py-4 text-verified">
+          <span className="relative grid size-10 shrink-0 place-items-center rounded-full bg-surface" aria-hidden="true">
+            <span className="absolute size-2.5 animate-ping rounded-full bg-verified/40" />
+            <span className="size-2.5 rounded-full bg-verified" />
           </span>
-        </p>
+          <p className="text-[13px] leading-relaxed">
+            <span className="block text-[15px] font-semibold">Receiving</span>
+            Last successful event {timeAgo(success.at)}: {EVENT_LABEL[success.kind] ?? success.kind}.
+          </p>
+        </div>
       ) : (
-        <p className="flex items-start gap-2.5 rounded-2xl bg-canvas px-4 py-3 text-muted">
-          <CircleDashed size={17} className="mt-px shrink-0" aria-hidden="true" />
-          Nothing received from this environment yet.
-        </p>
+        <div className="flex items-center gap-4 rounded-2xl border border-dashed border-line-strong px-5 py-4">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-stage text-muted" aria-hidden="true">
+            <CircleDashed size={18} />
+          </span>
+          <p className="text-[13px] leading-relaxed text-muted">
+            <span className="block text-[15px] font-semibold text-ink">Waiting for the first request</span>
+            Create an API key below and send a request from your {environment.name} backend. It shows here as soon as it arrives.
+          </p>
+        </div>
       )}
       {failure && (
-        <p
-          className={`flex items-start gap-2.5 rounded-2xl px-4 py-3 ${failure.resolved ? "bg-canvas text-muted" : "bg-danger-soft text-danger"}`}
-        >
-          <CircleAlert size={17} className="mt-px shrink-0" aria-hidden="true" />
+        <p className={`flex items-start gap-2.5 rounded-2xl px-4 py-3 text-[13px] ${failure.resolved ? "bg-stage text-muted" : "bg-danger-soft text-danger"}`}>
+          <CircleAlert size={16} className="mt-px shrink-0" aria-hidden="true" />
           <span>
             <span className="font-semibold">{failure.resolved ? "Earlier failure" : "Latest failure"}</span> {timeAgo(failure.at)} (
             {EVENT_LABEL[failure.kind] ?? failure.kind}): {failure.message}
@@ -719,80 +777,138 @@ function Health({ environment }: { environment: AdminEnvironment }) {
   );
 }
 
-function ContextFields(props: {
-  application: AdminApplication;
-  onAdd: (field: { key: string; label: string; value_type: string }) => Promise<void>;
-  onRemove: (id: string) => Promise<void>;
-}) {
-  const [key, setKey] = useState("");
-  const [label, setLabel] = useState("");
-  const [type, setType] = useState("string");
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    await props.onAdd({ key: key.trim(), label: label.trim(), value_type: type });
-    setKey("");
-    setLabel("");
-  }
-
+function ContextFields(props: { application: AdminApplication; onAddClick: () => void; onRemove: (id: string) => Promise<void> }) {
   const fields = props.application.context_fields;
   return (
     <div className="border-t border-line px-6 py-6 sm:px-7">
-      <div className="flex items-center gap-2">
-        <Eyebrow>Verified context fields</Eyebrow>
-        <ShieldCheck size={14} className="text-primary-ink" aria-hidden="true" />
-      </div>
-      <p className="mt-2 max-w-2xl leading-relaxed text-muted">
-        The only fields this application may send as verified context, in every environment. A request containing any other field
-        is rejected.
+      <AppHeading
+        icon={ShieldCheck}
+        aside={
+          <button type="button" className={pillButton} onClick={props.onAddClick}>
+            <Plus size={15} aria-hidden="true" />
+            Field
+          </button>
+        }
+      >
+        Verified context fields
+      </AppHeading>
+      <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted">
+        The only fields this application may send as verified context, in every environment. A request containing any other field is rejected.
       </p>
 
-      {fields.length > 0 && (
-        <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
+      {fields.length === 0 ? (
+        <div className="mt-4 flex items-center gap-4 rounded-2xl border border-dashed border-line-strong px-5 py-5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-primary-ink" aria-hidden="true">
+            <ShieldCheck size={17} />
+          </span>
+          <p className="text-[13px] leading-relaxed text-muted">
+            <span className="block font-semibold text-ink">No verified fields yet</span>
+            Add the facts your backend can vouch for, such as a booking reference or seat number. Agents see them marked as verified.
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-4 divide-y divide-line overflow-hidden rounded-2xl border border-line">
           {fields.map((field) => (
-            <li key={field.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-              <span className="min-w-0 flex-1 basis-40 font-medium">{field.label}</span>
-              <span className="rounded-md bg-sunken px-2 py-1 font-mono text-xs">{field.key}</span>
-              <span className="w-24 text-xs text-muted">{TYPE_LABEL[field.value_type] ?? field.value_type}</span>
+            <li key={field.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-surface px-4 py-3">
+              <span className="min-w-0 flex-1 basis-40 font-semibold">{field.label}</span>
+              <span className="rounded-md bg-stage px-2 py-1 font-mono text-xs">{field.key}</span>
+              <span className="w-24 rounded-full bg-primary-soft px-2 py-0.5 text-center text-[11px] font-semibold text-primary-ink">{TYPE_LABEL[field.value_type] ?? field.value_type}</span>
               <ConfirmButton label="Remove" question="Stop accepting this field?" onConfirm={() => props.onRemove(field.id)} />
             </li>
           ))}
         </ul>
       )}
-
-      <form onSubmit={submit} className="mt-4 grid items-end gap-3 rounded-2xl bg-canvas p-4 sm:grid-cols-[1fr_1fr_10rem_auto]">
-        <label className="block text-xs font-medium text-muted">
-          Label
-          <input className={`${fieldClass} mt-1.5 text-ink`} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Seat" required />
-        </label>
-        <label className="block text-xs font-medium text-muted">
-          Key
-          <input
-            className={`${fieldClass} mt-1.5 font-mono text-ink`}
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-            placeholder="seat_number"
-            pattern="[a-z][a-z0-9_]*"
-            title="Lowercase letters, digits and underscores, starting with a letter"
-            required
-          />
-        </label>
-        <label className="block text-xs font-medium text-muted">
-          Type
-          <select className={`${fieldClass} mt-1.5 text-ink`} value={type} onChange={(event) => setType(event.target.value)}>
-            {Object.entries(TYPE_LABEL).map(([value, name]) => (
-              <option key={value} value={value}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" className={`${darkPill} h-10`}>
-          <Plus size={15} aria-hidden="true" />
-          Add field
-        </button>
-      </form>
     </div>
+  );
+}
+
+/** Adding a verified field: its own page, with a way back to the application. */
+function NewFieldPage(props: { applicationName: string; onBack: () => void; onAdd: (field: { key: string; label: string; value_type: string }) => Promise<void> }) {
+  const [key, setKey] = useState("");
+  const [label, setLabel] = useState("");
+  const [type, setType] = useState("string");
+  const [busy, setBusy] = useState(false);
+  // The key follows the label until someone types their own.
+  const [keyTouched, setKeyTouched] = useState(false);
+  const derived = label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "f_$1");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await props.onAdd({ key: (keyTouched ? key : derived).trim(), label: label.trim(), value_type: type });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <button type="button" onClick={props.onBack} className="-ml-2 mb-3 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[13px] font-medium text-muted hover:text-ink">
+        <ArrowLeft size={14} aria-hidden="true" />
+        {props.applicationName}
+      </button>
+      <form onSubmit={submit} className={`${CARD} max-w-2xl overflow-hidden`}>
+        <header className="flex items-start gap-4 border-b border-line px-7 py-6">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary-ink" aria-hidden="true">
+            <ShieldCheck size={19} />
+          </span>
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">New verified field</h2>
+            <p className="mt-1 text-muted">A fact {props.applicationName}'s backend can vouch for. Requests may then carry it, signed.</p>
+          </div>
+        </header>
+        <div className="space-y-6 px-7 py-6">
+          <label className="block">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Label agents see</span>
+            <input className={`${fieldClass} mt-2 h-11 text-[15px]`} value={label} onChange={(event) => setLabel(event.target.value)} placeholder="Seat number" maxLength={80} required autoFocus />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Key your backend sends</span>
+            <input
+              className={`${fieldClass} mt-2 h-11 font-mono`}
+              value={keyTouched ? key : derived}
+              onChange={(event) => {
+                setKeyTouched(true);
+                setKey(event.target.value);
+              }}
+              placeholder="seat_number"
+              pattern="[a-z][a-z0-9_]*"
+              title="Lowercase letters, digits and underscores, starting with a letter"
+              required
+            />
+          </label>
+          <fieldset>
+            <legend className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Type</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {Object.entries(TYPE_LABEL).map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={type === value}
+                  onClick={() => setType(value)}
+                  className={`h-9 rounded-full border px-4 text-[13px] font-semibold transition-colors ${
+                    type === value ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink hover:border-line-strong"
+                  }`}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-7 py-4">
+          <p className="max-w-sm text-xs leading-relaxed text-muted">Applies to every environment. A request with a field not on the list is rejected.</p>
+          <div className="flex gap-2">
+            <button type="button" className={pillButton} onClick={props.onBack}>
+              Cancel
+            </button>
+            <button type="submit" className={primaryPill} disabled={busy || !label.trim()}>
+              Add field
+            </button>
+          </div>
+        </footer>
+      </form>
+    </>
   );
 }
 
