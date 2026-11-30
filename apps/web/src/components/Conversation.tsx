@@ -2,14 +2,14 @@ import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Route } from "lucide-react";
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
-import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
+import { ArrowRightLeft, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "../lib/toast.tsx";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
 import { api, ApiError, can, type Channel, type Discussion, type Message, PRIORITIES, PRIORITY_LABEL, type Priority, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
-import { clockTime } from "../lib/time.ts";
-import { Avatar, Chip, darkPill, fieldClass, IconButton, pillButton, primaryPill, quietButton, Switch } from "../lib/ui.tsx";
+import { clockTime, dueLabel } from "../lib/time.ts";
+import { Avatar, Chip, darkPill, fieldClass, IconButton, initialsOf, pillButton, primaryPill, QueueDot, quietButton, Switch } from "../lib/ui.tsx";
 import { IncidentTag } from "../pages/Incidents.tsx";
 import { ConfirmButton } from "../pages/Settings.tsx";
 
@@ -651,27 +651,34 @@ export function Conversation(props: Props) {
 
       <aside
         aria-label="Ticket details"
-        className={`quiet-scroll w-72 shrink-0 space-y-3 overflow-y-auto border-l border-line bg-stage p-4 min-[1400px]:static min-[1400px]:block min-[1400px]:shadow-none ${
+        className={`quiet-scroll w-[19.5rem] shrink-0 overflow-y-auto border-l border-line bg-surface min-[1400px]:static min-[1400px]:block min-[1400px]:shadow-none ${
           showDetails ? "fixed inset-y-0 right-0 z-10 block shadow-lift" : "hidden"
         }`}
       >
-        <div className="flex items-center justify-between min-[1400px]:hidden">
-          <p className="px-1 text-sm font-semibold">Details</p>
+        <div className="flex items-center justify-between border-b border-line px-5 py-3 min-[1400px]:hidden">
+          <p className="text-sm font-semibold">Details</p>
           <IconButton label="Close details" onClick={() => setShowDetails(false)}>
             <X size={16} />
           </IconButton>
         </div>
 
-        <Panel title={ticket.employee ? "Employee" : "Customer"}>
+        <Panel title={ticket.employee ? "Employee" : "Customer"} icon={<CircleUserRound size={13} aria-hidden="true" />}>
           {ticket.customer_erased ? (
             <p className="text-muted">This customer's personal data has been erased.</p>
           ) : (
             <>
-              <div className="flex items-center gap-3">
-                <Avatar name={ticket.customer_name ?? ticket.customer_email} size="lg" tone="ink" />
-                <div className="min-w-0">
-                  <p className="truncate text-[15px] font-semibold tracking-tight">{ticket.customer_name ?? "Unknown name"}</p>
-                  <p className="truncate text-xs text-muted">{ticket.customer_email ?? "No email on file"}</p>
+              <div className="rounded-2xl bg-stage px-4 py-4">
+                <div className="flex items-center gap-3.5">
+                  <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-ink text-sm font-semibold tracking-tight text-white" aria-hidden="true">
+                    {initialsOf(ticket.customer_name ?? ticket.customer_email)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[17px] font-semibold leading-tight tracking-tight">{ticket.customer_name ?? "Unknown name"}</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+                      <Mail size={12} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">{ticket.customer_email ?? "No email on file"}</span>
+                    </p>
+                  </div>
                 </div>
               </div>
               {ticket.customer_email_undeliverable && (
@@ -686,7 +693,7 @@ export function Conversation(props: Props) {
                 </dl>
               )}
               {can(me, "data.manage") && !ticket.employee && (
-                <p className="mt-3 border-t border-line pt-3">
+                <p className="mt-3 text-right">
                   <ConfirmButton
                     label="Erase customer data"
                     question="Erase their name, email, sign-ins and all request text? This cannot be undone."
@@ -703,6 +710,7 @@ export function Conversation(props: Props) {
         ) : (
         <Panel
           title="Application context"
+          icon={<ShieldCheck size={13} aria-hidden="true" />}
           aside={
             ticket.verified_context && (
               <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-ink">
@@ -725,7 +733,7 @@ export function Conversation(props: Props) {
               </p>
             </>
           ) : (
-            <p className="leading-relaxed text-muted">No verified context was sent with this request.</p>
+            <p className="rounded-xl border border-dashed border-line-strong px-3.5 py-3 text-[13px] leading-relaxed text-muted">No verified context was sent with this request.</p>
           )}
         </Panel>
         )}
@@ -734,18 +742,14 @@ export function Conversation(props: Props) {
 
         <IncidentPanel ticket={ticket} paused={props.paused || !can(me, "incidents.manage")} onTask={props.onTask} />
 
-        <Panel title="Service targets">
-          <dl>
-            <Fact
-              label={ticket.first_response_at ? "Next reply" : "First reply"}
-              value={
-                ticket.next_response_due_at
-                  ? `${ticket.response_breached_at || Date.parse(ticket.next_response_due_at) < Date.now() ? "Was due" : "Due"} ${clockTime(ticket.next_response_due_at)}`
-                  : open
-                    ? "Nothing owed"
-                    : "None"
-              }
-            />
+        <Panel title="Service targets" icon={<Clock3 size={13} aria-hidden="true" />}>
+          <TargetCard
+            label={ticket.first_response_at ? "Next reply" : "First reply"}
+            due={ticket.next_response_due_at}
+            missed={Boolean(ticket.response_breached_at)}
+            idle={open ? "Nothing owed right now" : "Closed"}
+          />
+          <dl className="mt-3">
             {ticket.sla.resolution_target_minutes !== null && (
               <Fact
                 label="Resolution"
@@ -763,29 +767,26 @@ export function Conversation(props: Props) {
               />
             )}
           </dl>
-          {(ticket.response_breached_at || ticket.resolution_breached_at) && (
-            <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs leading-relaxed text-danger">
-              {ticket.response_breached_at && ticket.resolution_breached_at
-                ? "The reply and resolution targets were missed."
-                : ticket.response_breached_at
-                  ? "The reply target was missed."
-                  : "The resolution target was missed."}
-            </p>
-          )}
-          <p className="mt-3 text-xs leading-relaxed text-muted">
+          {ticket.resolution_breached_at && <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs leading-relaxed text-danger">The resolution target was missed.</p>}
+          <p className="mt-3 text-[11px] leading-relaxed text-muted">
             {ticket.resolution_paused && open && `The resolution clock is stopped while you wait for the ${who.toLowerCase()}. `}
             {ticket.sla.working_hours ? `Counted in working hours (${ticket.sla.timezone.replaceAll("_", " ")}).` : "Every hour counts: no working hours are set."}
           </p>
         </Panel>
 
-        <Panel title="Ownership">
-          <label className="block text-xs text-muted">
-            Owner
+        <Panel title="Ownership" icon={<ArrowRightLeft size={13} aria-hidden="true" />}>
+          <label className={PICK_ROW}>
+            <span className="flex w-14 shrink-0 text-xs text-muted">Owner</span>
+            {ticket.assignee_id ? (
+              <Avatar name={props.members.find((member) => member.id === ticket.assignee_id)?.display_name ?? "?"} size="sm" tone="note" />
+            ) : (
+              <span className="size-7 shrink-0 rounded-full border border-dashed border-line-strong" aria-hidden="true" />
+            )}
             <select
               disabled={!open}
               value={ticket.assignee_id ?? ""}
               onChange={(event) => void props.onAssign({ assignee_id: event.target.value || null })}
-              className={`${fieldClass} mt-1.5 font-medium text-ink`}
+              className={PICK}
             >
               <option value="">Unassigned</option>
               {props.members.map((member) => (
@@ -796,13 +797,16 @@ export function Conversation(props: Props) {
               ))}
             </select>
           </label>
-          <label className="mt-3 block text-xs text-muted">
-            Team queue
+          <label className={`${PICK_ROW} mt-2`}>
+            <span className="flex w-14 shrink-0 text-xs text-muted">Queue</span>
+            <span className="grid size-7 shrink-0 place-items-center" aria-hidden="true">
+              <QueueDot color={props.teams.find((team) => team.id === ticket.team_id)?.color} />
+            </span>
             <select
               disabled={!open}
               value={ticket.team_id ?? ""}
               onChange={(event) => void props.onAssign({ team_id: event.target.value || null })}
-              className={`${fieldClass} mt-1.5 font-medium text-ink`}
+              className={PICK}
             >
               <option value="">No team</option>
               {props.teams.map((team) => (
@@ -815,7 +819,7 @@ export function Conversation(props: Props) {
         </Panel>
 
         {ticket.fields.length > 0 && (
-          <Panel title="Fields">
+          <Panel title="Fields" icon={<SlidersHorizontal size={13} aria-hidden="true" />}>
             <div className="space-y-3.5">
               {ticket.fields.map((field) => (
                 <FieldEditor key={field.key} field={field} onChange={(value) => props.onSetField(field, value)} />
@@ -828,11 +832,11 @@ export function Conversation(props: Props) {
 
         <HandoffPanel ticketId={ticket.id} />
 
-        <Panel title="Ticket">
-          <label className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-muted">Priority</span>
+        <Panel title="Ticket" icon={<Tag size={13} aria-hidden="true" />}>
+          <label className={`${PICK_ROW} mb-3`}>
+            <span className="flex w-14 shrink-0 text-xs text-muted">Priority</span>
             <select
-              className="h-8 rounded-lg border border-line bg-surface px-2 font-medium disabled:opacity-60"
+              className={PICK}
               value={ticket.priority}
               disabled={props.paused}
               onChange={(event) => {
@@ -871,7 +875,7 @@ export function Conversation(props: Props) {
 function HandoffPanel({ ticketId }: { ticketId: string }) {
   const [asking, setAsking] = useState(false);
   return (
-    <Panel title="Hand over and follow up">
+    <Panel title="Hand over and follow up" icon={<Hash size={13} aria-hidden="true" />}>
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className={quietButton} onClick={() => setAsking(true)}>
           <Route size={14} aria-hidden="true" />
@@ -914,9 +918,9 @@ function DiscussionsPanel(props: { ticketId: string; reference: string; canShare
   }
 
   return (
-    <Panel title="Discussed in">
+    <Panel title="Discussed in" icon={<MessagesSquare size={13} aria-hidden="true" />}>
       {discussions === null && <Loading />}
-      {discussions?.length === 0 && channels === null && <p className="text-muted">Not shared in a channel.</p>}
+      {discussions?.length === 0 && channels === null && <p className="text-[13px] text-muted">Not shared in a channel yet.</p>}
       <ul className="space-y-2">
         {discussions?.map((entry) => (
           <li key={entry.id}>
@@ -978,15 +982,42 @@ function names(viewers: Viewer[]): string {
   return new Intl.ListFormat(undefined, { type: "conjunction" }).format(viewers.map((viewer) => viewer.display_name));
 }
 
-function Panel({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+// A row that reads as a value and opens as a choice: label, a small mark, and what is chosen.
+const PICK_ROW = "flex items-center gap-2.5 rounded-xl bg-stage px-3 py-1.5 transition-colors focus-within:ring-2 focus-within:ring-primary/40 hover:bg-sunken";
+const PICK = "h-8 min-w-0 flex-1 cursor-pointer truncate bg-transparent text-[13px] font-semibold text-ink outline-none disabled:cursor-default disabled:opacity-60";
+
+/** One part of the details rail: a small heading and what belongs under it, ruled off from the next. */
+function Panel({ title, aside, icon, children }: { title: string; aside?: ReactNode; icon?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium text-muted">{title}</h3>
+    <section className="border-b border-line px-5 py-5 last:border-b-0">
+      <div className="mb-3.5 flex items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
+          {icon}
+          {title}
+        </h3>
         {aside}
       </div>
       {children}
     </section>
+  );
+}
+
+/** A target as a state before it is a time: late, close, or comfortably ahead. */
+function TargetCard({ label, due, missed, idle }: { label: string; due: string | null; missed: boolean; idle: string }) {
+  const state = dueLabel(due);
+  const late = Boolean(state?.overdue) || missed;
+  const close = !late && due !== null && Date.parse(due) - Date.now() < 3_600_000;
+  const tone = !state ? "border-line bg-stage text-ink" : late ? "border-danger/20 bg-danger-soft text-danger" : close ? "border-note-line bg-note text-note-ink" : "border-line bg-stage text-ink";
+  return (
+    <div className={`rounded-2xl border px-4 py-3.5 ${tone}`}>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] opacity-70">{label}</p>
+      <p className="mt-1 text-[22px] font-semibold leading-tight tracking-tight">{state ? state.text : idle}</p>
+      {due && (
+        <p className="mt-1 text-xs opacity-80">
+          {late ? "Was due" : "Due"} {clockTime(due)}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -1051,9 +1082,9 @@ function FieldEditor({ field, onChange }: { field: TicketField; onChange: (value
 
 function Fact({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line py-2 first:pt-0 last:border-0 last:pb-0">
-      <dt className="shrink-0 text-xs text-muted">{label}</dt>
-      <dd className={`min-w-0 break-words text-right font-medium ${mono ? "font-mono text-[13px]" : ""}`}>{value}</dd>
+    <div className="flex items-baseline justify-between gap-4 py-1.5 first:pt-0 last:pb-0">
+      <dt className="shrink-0 text-[13px] text-muted">{label}</dt>
+      <dd className={`min-w-0 break-words text-right text-[13px] font-semibold ${mono ? "font-mono" : ""}`}>{value}</dd>
     </div>
   );
 }
