@@ -1,4 +1,4 @@
-import { applyRetention, deliverSlackMessage, fireDueReminders, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
+import { applyRetention, deliverSlackMessage, fireDueReminders, purgeDueWorkspaces, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -173,6 +173,9 @@ const runner = await run({
       if (removed > 0) helpers.logger.info(`removed ${removed} upload(s) that were never sent`);
     },
     [JOBS.applyRetention]: async (_payload, helpers) => {
+      // Workspaces an operator asked to have deleted, a week ago or more, and still suspended.
+      const purged = await purgeDueWorkspaces(appPool, store);
+      if (purged.length > 0) helpers.logger.warn(`deleted ${purged.length} workspace(s) at an operator's request: ${purged.join(", ")}`);
       const removed = await applyRetention(appPool, store);
       if (removed.requests > 0) {
         helpers.logger.info(`retention removed the content of ${removed.requests} request(s), ${removed.files} file(s), ${removed.customers} customer(s)`);

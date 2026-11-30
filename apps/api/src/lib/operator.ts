@@ -3,7 +3,8 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { DomainError, notFound, unauthorized } from "./errors.ts";
-import { hashPassword, hashToken, randomToken, verifyPassword } from "./secrets.ts";
+import { decryptSecret, hashPassword, hashToken, randomToken, verifyPassword } from "./secrets.ts";
+import { verifyTotp } from "./totp.ts";
 
 // Who an operator is, and what they may do.
 //
@@ -119,7 +120,7 @@ export function operatorAccess(pool: Pool, config: Config) {
   const dummy = hashPassword(randomToken());
 
   /** Signs in with the platform key, or with an operator's own email and password. */
-  async function signIn(reply: FastifyReply, given: { key?: string | undefined; email?: string | undefined; password?: string | undefined }): Promise<void> {
+  async function signIn(reply: FastifyReply, given: { key?: string | undefined; email?: string | undefined; password?: string | undefined; code?: string | undefined }): Promise<void> {
     if (!key) throw notFound("Page");
     if (given.key !== undefined) {
       const a = Buffer.from(given.key);
@@ -127,10 +128,27 @@ export function operatorAccess(pool: Pool, config: Config) {
       if (a.length !== b.length || !timingSafeEqual(a, b)) throw unauthorized("That operator key is not correct.");
       return open(reply, null);
     }
-    const found = await pool.query<{ id: string; password_hash: string }>("SELECT id, password_hash FROM operators WHERE email = $1 AND disabled_at IS NULL", [given.email ?? ""]);
+    const found = await pool.query<{ id: string; password_hash: string; totp: string | null; last_step: string | null; recovery: string[] }>(
+      `SELECT id, password_hash, CASE WHEN totp_enabled_at IS NOT NULL THEN totp_secret_ciphertext END AS totp, totp_last_step::text AS last_step, recovery_code_hashes AS recovery
+         FROM operators WHERE email = $1 AND disabled_at IS NULL`,
+      [given.email ?? ""],
+    );
     const operator = found.rows[0];
     const right = await verifyPassword(given.password ?? "", operator?.password_hash ?? (await dummy));
     if (!operator || !right) throw unauthorized("That email and password do not match an operator.");
+    if (operator.totp) {
+      // The password was right. Only now is it said that a code is wanted, and nothing is opened without one.
+      const code = (given.code ?? "").trim();
+      if (!code) throw new DomainError(401, "two_step_required", "Enter the six-digit code from your authenticator app.");
+      const step = verifyTotp(decryptSecret(operator.totp, config.secretsKey), code);
+      if (step !== null && (operator.last_step === null || step > Number(operator.last_step))) {
+        await pool.query("UPDATE operators SET totp_last_step = $2 WHERE id = $1", [operator.id, step]);
+      } else {
+        // Not a code from the app, or one already used. A recovery code, each good once, is the other way in.
+        const used = await pool.query("UPDATE operators SET recovery_code_hashes = array_remove(recovery_code_hashes, $2) WHERE id = $1 AND $2 = ANY (recovery_code_hashes)", [operator.id, hashToken(code.toLowerCase())]);
+        if (used.rowCount === 0) throw new DomainError(401, "two_step_wrong", "That code is not right. Codes change every thirty seconds, and each works once.");
+      }
+    }
     return open(reply, operator.id);
   }
 

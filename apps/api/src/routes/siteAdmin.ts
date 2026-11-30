@@ -7,7 +7,8 @@ import { DomainError, notFound } from "../lib/errors.ts";
 import { OPERATOR_PERMISSIONS, OPERATOR_ROLES, operatorAccess } from "../lib/operator.ts";
 import { requireAdministrator } from "../lib/permissions.ts";
 import { stateOf, type PlanRow } from "../lib/plan.ts";
-import { hashPassword, hashToken, randomToken } from "../lib/secrets.ts";
+import { decryptSecret, encryptSecret, hashPassword, hashToken, randomToken, verifyPassword } from "../lib/secrets.ts";
+import { newRecoveryCodes, newTotpSecret, totpUri, verifyTotp } from "../lib/totp.ts";
 
 // The site admin: looking after the platform's workspaces, people and money.
 //
@@ -30,7 +31,11 @@ const operatorChange = z.object({
   role: z.enum(OPERATOR_ROLES).optional(),
   password: z.string().min(12, "Use at least 12 characters.").max(200).optional(),
   disabled: z.boolean().optional(),
+  // For an operator who has lost their phone and their recovery codes: an owner turns their two-step sign-in off.
+  reset_two_step: z.boolean().optional(),
 });
+/** How long a workspace waits between being marked for deletion and being deleted. */
+const DELETION_WAIT_DAYS = 7;
 const reason = z.string().trim().min(5, "Say why, in a few words. It is kept.").max(500);
 
 interface Listed {
@@ -59,12 +64,55 @@ export function registerSiteAdminApi(app: FastifyInstance, pool: Pool, config: C
     permissions: request.operator!.permissions,
     // Opened with the shared key, not as a named person.
     platform_key: request.operator!.id === null,
+    two_step: request.operator!.id ? ((await pool.query<{ on: boolean }>("SELECT totp_enabled_at IS NOT NULL AS on FROM operators WHERE id = $1", [request.operator!.id])).rows[0]?.on ?? false) : false,
   }));
+
+  // ---- Two-step sign-in, for oneself ----
+  const named = (request: { operator?: { id: string | null } }) => {
+    if (!request.operator?.id) throw new DomainError(422, "named_operators_only", "The platform key has no two-step sign-in. Add an operator for yourself and sign in as that.");
+    return request.operator.id;
+  };
+
+  /** Makes a secret for an authenticator app. Nothing changes until a first code proves the app has it. */
+  app.post("/v1/ops/me/two-step/start", allow(), async (request, reply) => {
+    const operatorId = named(request);
+    const secret = newTotpSecret();
+    const saved = await pool.query<{ email: string }>("UPDATE operators SET totp_pending_ciphertext = $2 WHERE id = $1 RETURNING email", [operatorId, encryptSecret(secret, config.secretsKey)]);
+    return reply.header("cache-control", "no-store").send({ secret, uri: totpUri(secret, saved.rows[0]!.email, "LogaRelay site admin") });
+  });
+
+  /** Turns it on, given a code from the app. Answers with recovery codes, shown this once. */
+  app.post("/v1/ops/me/two-step/confirm", allow(), async (request, reply) => {
+    const operatorId = named(request);
+    const body = z.object({ code: z.string().trim().min(6).max(10) }).parse(request.body);
+    const pending = await pool.query<{ secret: string | null }>("SELECT totp_pending_ciphertext AS secret FROM operators WHERE id = $1", [operatorId]);
+    if (!pending.rows[0]?.secret) throw new DomainError(409, "not_started", "Start setting it up first.");
+    const step = verifyTotp(decryptSecret(pending.rows[0].secret, config.secretsKey), body.code);
+    if (step === null) throw new DomainError(422, "two_step_wrong", "That code is not right. Check the time on your phone, and use the newest code.");
+    const codes = newRecoveryCodes();
+    await pool.query(
+      `UPDATE operators SET totp_secret_ciphertext = totp_pending_ciphertext, totp_pending_ciphertext = NULL, totp_enabled_at = now(), totp_last_step = $2, recovery_code_hashes = $3 WHERE id = $1`,
+      [operatorId, step, codes.map((code) => hashToken(code))],
+    );
+    await audit(request, "operator.two_step_on", { target: `operator:${operatorId}` });
+    return reply.header("cache-control", "no-store").send({ recovery_codes: codes });
+  });
+
+  /** Turns it off. Asks for the password again, since this makes the account easier to get into. */
+  app.post("/v1/ops/me/two-step/off", allow(), async (request, reply) => {
+    const operatorId = named(request);
+    const body = z.object({ password: z.string().min(1).max(500) }).parse(request.body);
+    const found = await pool.query<{ password_hash: string }>("SELECT password_hash FROM operators WHERE id = $1", [operatorId]);
+    if (!(await verifyPassword(body.password, found.rows[0]!.password_hash))) throw new DomainError(403, "wrong_password", "That is not your password.");
+    await pool.query("UPDATE operators SET totp_secret_ciphertext = NULL, totp_pending_ciphertext = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_code_hashes = '{}' WHERE id = $1", [operatorId]);
+    await audit(request, "operator.two_step_off", { target: `operator:${operatorId}` });
+    return reply.code(204).send();
+  });
 
   // ---- Operators ----
   app.get("/v1/ops/operators", allow(), async () => {
     const { rows } = await pool.query(
-      `SELECT o.id, o.email, o.display_name, o.role, o.created_at, o.disabled_at IS NULL AS active, o.last_sign_in_at
+      `SELECT o.id, o.email, o.display_name, o.role, o.created_at, o.disabled_at IS NULL AS active, o.last_sign_in_at, o.totp_enabled_at IS NOT NULL AS two_step
          FROM operators o ORDER BY (o.disabled_at IS NOT NULL), lower(o.display_name)`,
     );
     return { operators: rows, roles: OPERATOR_ROLES, permissions: OPERATOR_PERMISSIONS };
@@ -100,9 +148,12 @@ export function registerSiteAdminApi(app: FastifyInstance, pool: Pool, config: C
       [operatorId, body.display_name ?? null, body.role ?? null, body.password ? await hashPassword(body.password) : null, body.disabled ?? null],
     );
     if (!updated.rows[0]) throw notFound("Operator");
+    if (body.reset_two_step) {
+      await pool.query("UPDATE operators SET totp_secret_ciphertext = NULL, totp_pending_ciphertext = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_code_hashes = '{}' WHERE id = $1", [operatorId]);
+    }
     // A new password or a disabled account ends that operator's open sessions.
     if (body.password || body.disabled) await pool.query("UPDATE operator_sessions SET revoked_at = now() WHERE operator_id = $1 AND revoked_at IS NULL AND id <> $2", [operatorId, request.operator!.sessionId]);
-    await audit(request, "operator.changed", { target: `operator:${operatorId}`, data: { name: updated.rows[0].display_name, role: body.role, disabled: body.disabled, password_changed: body.password !== undefined } });
+    await audit(request, "operator.changed", { target: `operator:${operatorId}`, data: { name: updated.rows[0].display_name, role: body.role, disabled: body.disabled, password_changed: body.password !== undefined, two_step_reset: body.reset_two_step === true } });
     return reply.code(204).send();
   });
 
@@ -136,6 +187,21 @@ export function registerSiteAdminApi(app: FastifyInstance, pool: Pool, config: C
                   (SELECT count(*)::int FROM articles WHERE status = 'published') AS published_articles`,
         )
       ).rows[0],
+      // Where its payments are looked after. Changing a paid plan, or refunding, is done there: the provider holds the card.
+      billing: (
+        await tx.query<{ provider: string | null; provider_customer_id: string | null; provider_subscription_id: string | null; billing_email: string | null }>(
+          "SELECT provider, provider_customer_id, provider_subscription_id, billing_email FROM billing_accounts",
+        )
+      ).rows.map((row) => ({
+        billing_email: row.billing_email,
+        provider_url:
+          row.provider === "stripe" && row.provider_customer_id
+            ? `https://dashboard.stripe.com/customers/${encodeURIComponent(row.provider_customer_id)}`
+            : row.provider === "paystack" && row.provider_customer_id
+              ? `https://dashboard.paystack.com/#/customers/${encodeURIComponent(row.provider_customer_id)}`
+              : null,
+      }))[0] ?? { billing_email: null, provider_url: null },
+      deletion: (await tx.query("SELECT delete_after, delete_requested_at, delete_reason FROM workspaces")).rows[0] ?? null,
       // What happened lately, by its name only: no titles, no text.
       activity: (await tx.query("SELECT action, actor_type, created_at FROM audit_log ORDER BY id DESC LIMIT 25")).rows,
       support: (await tx.query("SELECT id, operator_name, reason, started_at, expires_at, ended_at FROM support_access ORDER BY started_at DESC LIMIT 20")).rows,
@@ -159,8 +225,41 @@ export function registerSiteAdminApi(app: FastifyInstance, pool: Pool, config: C
     return reply.code(204).send();
   });
 
+  /**
+   * Marks a workspace to be deleted after a week. An owner only, and only one
+   * that is suspended and not paying. The exact address must be typed, so the
+   * wrong workspace is not chosen by a slip.
+   */
+  app.post("/v1/ops/workspaces/:id/delete", allow("operators.manage"), async (request) => {
+    const workspaceId = id.parse(request.params).id;
+    const body = z.object({ reason, confirm_slug: z.string().trim().min(1).max(60) }).parse(request.body);
+    const workspace = (await pool.query<{ id: string; slug: string }>("SELECT id, slug FROM ops_workspace_list() WHERE id = $1", [workspaceId])).rows[0];
+    if (!workspace) throw notFound("Workspace");
+    if (body.confirm_slug.toLowerCase() !== workspace.slug) throw new DomainError(422, "address_mismatch", "That is not this workspace's address. Type it exactly to confirm.");
+    const after = new Date(Date.now() + DELETION_WAIT_DAYS * 86_400_000);
+    const outcome = (await pool.query<{ outcome: string }>("SELECT ops_schedule_deletion($1, $2, $3) AS outcome", [workspaceId, after, body.reason])).rows[0]!.outcome;
+    if (outcome === "not_found") throw notFound("Workspace");
+    if (outcome === "not_suspended") throw new DomainError(409, "not_suspended", "Suspend the workspace first. Only a suspended workspace can be deleted.");
+    if (outcome === "paying") throw new DomainError(409, "still_paying", "This workspace has a subscription. Cancel it with the payment provider first.");
+    await audit(request, "workspace.deletion_scheduled", { workspaceId, data: { reason: body.reason, delete_after: after, slug: workspace.slug } });
+    return { delete_after: after };
+  });
+
+  app.post("/v1/ops/workspaces/:id/delete/cancel", allow("workspaces.manage"), async (request, reply) => {
+    const workspaceId = id.parse(request.params).id;
+    const done = await pool.query<{ ok: boolean }>("SELECT ops_cancel_deletion($1) AS ok", [workspaceId]);
+    if (!done.rows[0]?.ok) throw new DomainError(409, "not_scheduled", "This workspace is not marked for deletion.");
+    await audit(request, "workspace.deletion_cancelled", { workspaceId });
+    return reply.code(204).send();
+  });
+
+  /** Workspaces marked for deletion, soonest first. */
+  app.get("/v1/ops/deletions", allow(), async () => ({ deletions: (await pool.query("SELECT * FROM ops_deletions()")).rows, wait_days: DELETION_WAIT_DAYS }));
+
   app.post("/v1/ops/workspaces/:id/reinstate", allow("workspaces.manage"), async (request, reply) => {
     const workspaceId = id.parse(request.params).id;
+    // A workspace that is wanted back is not one to delete.
+    await pool.query("SELECT ops_cancel_deletion($1)", [workspaceId]);
     const done = await pool.query<{ ok: boolean }>("SELECT ops_set_workspace($1, false, NULL, NULL, false, NULL) AS ok", [workspaceId]);
     if (!done.rows[0]?.ok) throw notFound("Workspace");
     await withWorkspace(pool, workspaceId, (tx) => tx.query("INSERT INTO audit_log (workspace_id, actor_type, action, data) VALUES ($1, 'operator', 'workspace.reinstated', '{}')", [workspaceId]));
@@ -211,7 +310,19 @@ export function registerSiteAdminApi(app: FastifyInstance, pool: Pool, config: C
 
   app.get("/v1/ops/growth", allow(), async (request) => {
     const { days } = z.object({ days: z.coerce.number().int().min(7).max(90).default(30) }).parse(request.query);
-    return (await pool.query<{ growth: object }>("SELECT ops_growth($1) AS growth", [days])).rows[0]!.growth;
+    const growth = (await pool.query<{ growth: object }>("SELECT ops_growth($1) AS growth", [days])).rows[0]!.growth;
+    // Registrations turned away as scripts. Reasons, times and email domains only.
+    const blocked = await pool.query(
+      `SELECT (SELECT count(*)::int FROM signup_blocks WHERE created_at > now() - make_interval(days => $1)) AS total,
+              (SELECT count(*)::int FROM signup_blocks WHERE created_at > now() - make_interval(days => $1) AND reason = 'hidden_field') AS hidden_field,
+              (SELECT count(*)::int FROM signup_blocks WHERE created_at > now() - make_interval(days => $1) AND reason = 'too_fast') AS too_fast,
+              COALESCE((SELECT json_agg(row_to_json(d)) FROM (
+                 SELECT email_domain, count(*)::int AS times, max(created_at) AS last_at FROM signup_blocks
+                  WHERE created_at > now() - make_interval(days => $1) AND email_domain IS NOT NULL
+                  GROUP BY email_domain ORDER BY count(*) DESC, max(created_at) DESC LIMIT 10) d), '[]') AS domains`,
+      [days],
+    );
+    return { ...growth, blocked: blocked.rows[0] };
   });
 
   app.get("/v1/ops/usage", allow(), async () => ({ workspaces: (await pool.query("SELECT * FROM ops_usage()")).rows }));

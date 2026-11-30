@@ -1,4 +1,5 @@
 import { withWorkspace, type Pool } from "./index.ts";
+import type { ObjectStore } from "./objectStore.ts";
 
 // Reminders that have come due. The worker runs this every minute.
 
@@ -30,4 +31,30 @@ export async function fireDueReminders(pool: Pool): Promise<number> {
     });
   }
   return fired;
+}
+
+/**
+ * Removes the workspaces an operator asked to have deleted, once their week's
+ * wait is over and only if they are still suspended. The rows go in one
+ * transaction; the stored files go after, so a failure part-way leaves a file
+ * without a record and never a record without its file. Returns the ids removed.
+ */
+export async function purgeDueWorkspaces(pool: Pool, store: ObjectStore): Promise<string[]> {
+  const due = await pool.query<{ id: string }>("SELECT id FROM ops_deletions() WHERE due");
+  const removed: string[] = [];
+  for (const { id } of due.rows) {
+    const keys = await withWorkspace(pool, id, async (tx) => {
+      const files = await tx.query<{ key: string }>(
+        `SELECT storage_key AS key FROM attachments
+          UNION ALL SELECT storage_key FROM workspace_exports WHERE storage_key IS NOT NULL
+          UNION ALL SELECT brand_logo_key FROM workspaces WHERE brand_logo_key IS NOT NULL`,
+      );
+      return files.rows.map((row) => row.key);
+    });
+    const gone = await pool.query<{ n: number }>("SELECT ops_purge_workspace($1) AS n", [id]);
+    if ((gone.rows[0]?.n ?? -1) < 0) continue;
+    for (const key of keys) await store.delete(key).catch((error: unknown) => console.error(`could not delete the stored file ${key}:`, error));
+    removed.push(id);
+  }
+  return removed;
 }

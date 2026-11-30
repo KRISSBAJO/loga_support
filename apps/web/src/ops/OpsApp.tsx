@@ -201,18 +201,34 @@ function OperatorSignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [key, setKey] = useState("");
+  // Asked for once the password has been accepted, for an operator with two-step sign-in.
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
-      await request<void>("/v1/ops/session", { method: "POST", body: withKey ? { key } : { email: email.trim(), password } });
+      await request<void>("/v1/ops/session", { method: "POST", body: withKey ? { key } : { email: email.trim(), password, ...(needsCode ? { code: code.trim() } : {}) } });
       setKey("");
       setPassword("");
+      setCode("");
       await onSignedIn();
     } catch (caught) {
-      setError(caught instanceof ApiError && caught.status === 429 ? "Too many attempts. Wait a minute." : withKey ? "That operator key is not correct." : "That email and password do not match an operator.");
+      if (caught instanceof ApiError && caught.code === "two_step_required") {
+        setNeedsCode(true);
+        return;
+      }
+      setError(
+        caught instanceof ApiError && caught.status === 429
+          ? "Too many attempts. Wait a minute."
+          : caught instanceof ApiError && caught.code === "two_step_wrong"
+            ? caught.message
+            : withKey
+              ? "That operator key is not correct."
+              : "That email and password do not match an operator.",
+      );
     }
   }
 
@@ -235,6 +251,13 @@ function OperatorSignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
                 Password
                 <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className={`${authField} mt-2`} required />
               </label>
+              {needsCode && (
+                <label className="mt-4 block text-sm font-medium">
+                  Code from your authenticator app
+                  <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} className={`${authField} mt-2 tracking-[0.2em]`} placeholder="123 456" required autoFocus />
+                  <span className="mt-1.5 block text-xs font-normal text-muted">Lost your phone? Enter one of your recovery codes instead.</span>
+                </label>
+              )}
             </>
           )}
           {error && (

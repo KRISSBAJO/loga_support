@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import type { FastifyInstance } from "fastify";
-import { createPool, loadRootEnv, requireEnv, type Pool } from "@logaxp/db";
+import { createPool, loadRootEnv, purgeDueWorkspaces, requireEnv, type ObjectStore, type Pool } from "@logaxp/db";
+import { currentStep, totpAt } from "../src/lib/totp.ts";
 import { loadConfig, type Config } from "../src/config.ts";
 import { provisionWorkspace, type Provisioned } from "../src/provision.ts";
 import { buildApp } from "../src/server.ts";
@@ -348,5 +349,173 @@ describe("support access", () => {
 
     await ownerPool.query("UPDATE workspaces SET support_access_until = now() - interval '1 minute' WHERE id = $1", [a.workspaceId]);
     assert.equal((await post(operator.support!, `/v1/ops/workspaces/${a.workspaceId}/support-access`, { reason: "After the permission ran out" })).statusCode, 403);
+  });
+});
+
+describe("two-step sign-in for operators", () => {
+  const email = `twostep-${unique()}@operators.test`;
+  let cookie: string;
+  let secret: string;
+  let recovery: string[];
+  const signIn = (extra: object = {}) => app.inject({ method: "POST", url: "/v1/ops/session", payload: { email, password: OPERATOR_PASSWORD, ...extra } });
+
+  test("an operator turns it on with a code from their app, and is given recovery codes once", async () => {
+    assert.equal((await post(root, "/v1/ops/operators", { email, display_name: "Ada Two-step", role: "admin", password: OPERATOR_PASSWORD })).statusCode, 201);
+    cookie = cookieOf(await signIn(), "lxp_ops");
+    assert.equal((await get(cookie, "/v1/ops/me")).json().two_step, false);
+    // The platform key is nobody in particular: it has no second step to set up.
+    assert.equal((await post(root, "/v1/ops/me/two-step/start")).statusCode, 422);
+
+    const started = await post(cookie, "/v1/ops/me/two-step/start");
+    assert.equal(started.statusCode, 200, started.body);
+    secret = started.json().secret;
+    assert.match(secret, /^[A-Z2-7]{32}$/);
+    assert.ok(started.json().uri.startsWith("otpauth://totp/") && started.json().uri.includes(`secret=${secret}`));
+    // Not on until a code proves the app has the secret.
+    assert.equal((await signIn()).statusCode, 204);
+    assert.equal((await post(cookie, "/v1/ops/me/two-step/confirm", { code: "000000" })).statusCode, 422);
+
+    const confirmed = await post(cookie, "/v1/ops/me/two-step/confirm", { code: totpAt(secret, currentStep()) });
+    assert.equal(confirmed.statusCode, 200, confirmed.body);
+    recovery = confirmed.json().recovery_codes;
+    assert.equal(recovery.length, 8);
+    assert.equal((await get(cookie, "/v1/ops/me")).json().two_step, true);
+    const stored = await ownerPool.query<{ totp_secret_ciphertext: string; recovery_code_hashes: string[] }>("SELECT totp_secret_ciphertext, recovery_code_hashes FROM operators WHERE email = $1", [email]);
+    assert.ok(!stored.rows[0]!.totp_secret_ciphertext.includes(secret), "the secret is kept encrypted");
+    assert.ok(!stored.rows[0]!.recovery_code_hashes.includes(recovery[0]!), "recovery codes are kept as hashes");
+  });
+
+  test("from then on the password alone opens nothing, and a code works once", async () => {
+    const withoutCode = await signIn();
+    assert.deepEqual([withoutCode.statusCode, withoutCode.json().error.code, withoutCode.cookies.length], [401, "two_step_required", 0]);
+    assert.equal((await signIn({ code: "123456" })).json().error.code, "two_step_wrong");
+    // A wrong password is told nothing about the second step.
+    assert.equal((await app.inject({ method: "POST", url: "/v1/ops/session", payload: { email, password: "not-the-password", code: totpAt(secret, currentStep()) } })).json().error.code, "unauthorized");
+
+    // The code used to turn it on has been used: the next one is needed.
+    const next = totpAt(secret, currentStep() + 1);
+    assert.equal((await signIn({ code: next })).statusCode, 204);
+    assert.equal((await signIn({ code: next })).json().error.code, "two_step_wrong", "the same code again is refused");
+  });
+
+  test("a recovery code gets in once, and an owner can reset someone who has lost everything", async () => {
+    assert.equal((await signIn({ code: recovery[0] })).statusCode, 204);
+    assert.equal((await signIn({ code: recovery[0] })).statusCode, 401, "each is good once");
+    assert.equal((await signIn({ code: recovery[1]!.toUpperCase() })).statusCode, 204);
+
+    const list = (await get(operator.owner!, "/v1/ops/operators")).json().operators as { id: string; email: string; two_step: boolean }[];
+    const self = list.find((entry) => entry.email === email)!;
+    assert.equal(self.two_step, true);
+    assert.equal((await call("PATCH", operator.admin!, `/v1/ops/operators/${self.id}`, { reset_two_step: true })).statusCode, 403, "only an owner");
+    assert.equal((await call("PATCH", operator.owner!, `/v1/ops/operators/${self.id}`, { reset_two_step: true })).statusCode, 204);
+    assert.equal((await signIn()).statusCode, 204, "the password alone works again, until they set it up afresh");
+
+    // Turning it off for oneself asks for the password again.
+    const again = cookieOf(await signIn(), "lxp_ops");
+    const restarted = (await post(again, "/v1/ops/me/two-step/start")).json().secret as string;
+    assert.equal((await post(again, "/v1/ops/me/two-step/confirm", { code: totpAt(restarted, currentStep()) })).statusCode, 200);
+    assert.equal((await post(again, "/v1/ops/me/two-step/off", { password: "not-my-password" })).statusCode, 403);
+    assert.equal((await post(again, "/v1/ops/me/two-step/off", { password: OPERATOR_PASSWORD })).statusCode, 204);
+    assert.equal((await get(again, "/v1/ops/me")).json().two_step, false);
+  });
+});
+
+describe("deleting a workspace", () => {
+  let doomed: Fixture;
+  let kept: Fixture;
+  const deleted: string[] = [];
+  const store: ObjectStore = { put: async () => undefined, get: async () => Buffer.alloc(0), delete: async (key) => void deleted.push(key) };
+  const count = async (sql: string, values: unknown[]) => Number((await ownerPool.query<{ n: string }>(sql, values)).rows[0]!.n);
+
+  before(async () => {
+    doomed = await provision("doomed");
+    kept = await provision("kept");
+    assert.equal((await ticket(doomed, "A request that will go")).statusCode, 201);
+    assert.equal((await ticket(kept, "A request that stays")).statusCode, 201);
+    // Something of everything, so the delete has links between tables to work through.
+    const channel = await call("POST", doomed.admin, "/v1/agent/channels", { name: `doomed-${unique()}` });
+    await call("POST", doomed.admin, `/v1/agent/channels/${channel.json().id}/posts`, { body: "A post that will go" });
+    const made = await call("POST", doomed.admin, "/v1/admin/integrations", { kind: "monitoring", name: "Probe", channel_ids: [channel.json().id] });
+    await app.inject({ method: "POST", url: "/v1/app-events", headers: { authorization: `Bearer ${made.json().secret}` }, payload: { status: "firing", key: "k", title: "An alert that will go", severity: "high" } });
+    await call("POST", doomed.admin, "/v1/agent/incidents", { title: "An incident that will go" });
+    await call("POST", doomed.admin, "/v1/agent/views", { name: "A view", record: "requests", filters: {} });
+  });
+
+  test("only an owner, only a suspended workspace that is not paying, and only with its address typed", async () => {
+    const path = `/v1/ops/workspaces/${doomed.workspaceId}/delete`;
+    const body = { reason: "Abandoned since the pilot ended", confirm_slug: doomed.slug };
+    assert.equal((await post(operator.admin!, path, body)).statusCode, 403, "an admin cannot");
+    const live = await post(operator.owner!, path, body);
+    assert.deepEqual([live.statusCode, live.json().error.code], [409, "not_suspended"]);
+
+    assert.equal((await post(operator.owner!, `/v1/ops/workspaces/${doomed.workspaceId}/suspend`, { reason: "Abandoned since the pilot ended" })).statusCode, 204);
+    assert.equal((await post(operator.owner!, path, { ...body, confirm_slug: kept.slug })).json().error.code, "address_mismatch");
+    assert.equal((await post(operator.owner!, path, { confirm_slug: doomed.slug })).statusCode, 400, "a reason is required");
+
+    await ownerPool.query("INSERT INTO billing_accounts (workspace_id, trial_ends_at, status) VALUES ($1, now(), 'active') ON CONFLICT (workspace_id) DO UPDATE SET status = 'active'", [doomed.workspaceId]);
+    assert.equal((await post(operator.owner!, path, body)).json().error.code, "still_paying");
+    await ownerPool.query("UPDATE billing_accounts SET status = 'cancelled' WHERE workspace_id = $1", [doomed.workspaceId]);
+
+    const scheduled = await post(operator.owner!, path, body);
+    assert.equal(scheduled.statusCode, 200, scheduled.body);
+    const days = (new Date(scheduled.json().delete_after).getTime() - Date.now()) / 86_400_000;
+    assert.ok(days > 6.9 && days <= 7, "a week of waiting");
+    assert.equal((await get(operator.admin!, "/v1/ops/deletions")).json().deletions.find((entry: { id: string }) => entry.id === doomed.workspaceId).due, false);
+  });
+
+  test("nothing is deleted before the wait is over, and it can be called off", async () => {
+    assert.deepEqual(await purgeDueWorkspaces(appPool, store), []);
+    assert.equal(await count("SELECT count(*) AS n FROM tickets WHERE workspace_id = $1", [doomed.workspaceId]), 1);
+
+    assert.equal((await post(operator.admin!, `/v1/ops/workspaces/${doomed.workspaceId}/delete/cancel`)).statusCode, 204);
+    assert.equal((await post(operator.admin!, `/v1/ops/workspaces/${doomed.workspaceId}/delete/cancel`)).statusCode, 409);
+
+    // Marked again; then reinstated, which also calls it off: a workspace that is wanted back is not one to delete.
+    assert.equal((await post(operator.owner!, `/v1/ops/workspaces/${doomed.workspaceId}/delete`, { reason: "Abandoned since the pilot ended", confirm_slug: doomed.slug })).statusCode, 200);
+    assert.equal((await post(operator.admin!, `/v1/ops/workspaces/${doomed.workspaceId}/reinstate`)).statusCode, 204);
+    assert.equal(((await get(operator.admin!, "/v1/ops/deletions")).json().deletions as { id: string }[]).some((entry) => entry.id === doomed.workspaceId), false);
+    // Even with its date forced into the past, a workspace that is not suspended is never deleted.
+    await ownerPool.query("UPDATE workspaces SET delete_after = now() - interval '1 day' WHERE id = $1", [doomed.workspaceId]);
+    assert.deepEqual(await purgeDueWorkspaces(appPool, store), []);
+    assert.equal(await count("SELECT count(*) AS n FROM workspaces WHERE id = $1", [doomed.workspaceId]), 1);
+  });
+
+  test("when the wait is over, the workspace and everything in it is gone, and nothing else is", async () => {
+    assert.equal((await post(operator.owner!, `/v1/ops/workspaces/${doomed.workspaceId}/suspend`, { reason: "Abandoned since the pilot ended" })).statusCode, 204);
+    assert.equal((await post(operator.owner!, `/v1/ops/workspaces/${doomed.workspaceId}/delete`, { reason: "Abandoned since the pilot ended", confirm_slug: doomed.slug })).statusCode, 200);
+    await ownerPool.query("UPDATE workspaces SET delete_after = now() - interval '1 minute' WHERE id = $1", [doomed.workspaceId]);
+
+    assert.deepEqual(await purgeDueWorkspaces(appPool, store), [doomed.workspaceId]);
+    for (const table of ["workspaces", "tickets", "messages", "channels", "channel_posts", "alerts", "integrations", "incidents", "saved_views", "staff_memberships", "audit_log", "billing_accounts", "staff_sessions"]) {
+      const column = table === "workspaces" ? "id" : "workspace_id";
+      assert.equal(await count(`SELECT count(*) AS n FROM ${table} WHERE ${column} = $1`, [doomed.workspaceId]), 0, table);
+    }
+    assert.equal(await count("SELECT count(*) AS n FROM staff_users WHERE email = ANY ($1::text[])", [[doomed.adminEmail, doomed.agentEmail]]), 0, "people who belonged only to it");
+    // The record of who did it, and why, outlives the workspace.
+    const record = await ownerPool.query<{ data: { reason: string; slug: string } }>("SELECT data FROM operator_audit WHERE action = 'workspace.deletion_scheduled' AND data ->> 'slug' = $1 ORDER BY id DESC LIMIT 1", [doomed.slug]);
+    assert.equal(record.rows[0]!.data.reason, "Abandoned since the pilot ended");
+
+    // The other workspace is untouched, and its people can still sign in and read their request.
+    assert.equal(await count("SELECT count(*) AS n FROM tickets WHERE workspace_id = $1", [kept.workspaceId]), 1);
+    assert.equal((await get(kept.admin, "/v1/staff/me")).statusCode, 200);
+    assert.equal(await count("SELECT count(*) AS n FROM staff_users WHERE email = $1", [kept.adminEmail]), 1);
+    assert.deepEqual(await purgeDueWorkspaces(appPool, store), [], "once");
+  });
+});
+
+describe("registrations turned away", () => {
+  test("a registration sent by a script is counted, with why and the domain, and nothing about the person", async () => {
+    const before = (await get(operator.admin!, "/v1/ops/growth?days=7")).json().blocked;
+    const token = (await app.inject({ url: "/v1/signup/options" })).json().form_token;
+    const domain = `bots-${unique()}.example`;
+    const form = { email: `mallory@${domain}`, first_name: "Mallory", last_name: "Script", company_name: "Spam Ltd", company_size: "1-9", use_case: "customers", accept_terms: true, form_token: token };
+    assert.equal((await app.inject({ method: "POST", url: "/v1/signup", headers: { origin: config.webOrigin }, payload: { ...form, website: "https://spam.example" } })).statusCode, 204);
+    assert.equal((await app.inject({ method: "POST", url: "/v1/signup", headers: { origin: config.webOrigin }, payload: form })).statusCode, 204, "sent faster than a person could");
+
+    const after = await get(operator.admin!, "/v1/ops/growth?days=7");
+    const blocked = after.json().blocked;
+    assert.deepEqual([blocked.total - before.total, blocked.hidden_field - before.hidden_field, blocked.too_fast - before.too_fast], [2, 1, 1]);
+    assert.deepEqual((blocked.domains as { email_domain: string; times: number }[]).find((entry) => entry.email_domain === domain)?.times, 2);
+    assert.ok(!after.body.includes("mallory") && !after.body.includes("Mallory") && !after.body.includes("Spam Ltd"));
   });
 });

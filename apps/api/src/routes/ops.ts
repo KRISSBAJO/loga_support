@@ -23,7 +23,7 @@ const STUCK_MINUTES = 5;
 
 const sessionBody = z.union([
   z.object({ key: z.string().min(1).max(500) }),
-  z.object({ email: z.email().max(320), password: z.string().min(1).max(500) }),
+  z.object({ email: z.email().max(320), password: z.string().min(1).max(500), code: z.string().trim().max(20).optional() }),
 ]);
 const jobParams = z.object({ id: z.string().regex(/^\d{1,18}$/) });
 const deliveryParams = z.object({ workspaceId: z.uuid(), id: z.uuid() });

@@ -351,9 +351,17 @@ For the people who run the platform, at `/ops`. It is switched on by setting `OP
 - **What an operator cannot see.** The console shows plans, counts and the names and emails of staff. It never shows a request, a customer or a note. Tests assert it.
 - **Support access.** Looking inside a workspace needs that workspace's permission: one of its administrators turns it on under Settings, **Support access**, for one hour to three days, and can withdraw it at any moment. An operator then gives a reason and gets a read-only look of up to two hours, never past what was allowed. They see what an administrator sees, but not private channels or confidential employee requests, and can change nothing. The membership used is never a member of the team: it is in no list, takes no seat and cannot be signed in to. The workspace sees every look, with who and why, on that settings page and in its audit log.
 
-Migration `0044_site_admin.sql`. Tested in `apps/api/test/site-admin.test.ts`.
+Tested in `apps/api/test/site-admin.test.ts`.
 
-**Not built.** Changing a paying workspace's plan or refunding from the console (do that with the payment provider), two-step sign-in for operators, deleting a workspace, and a record of blocked sign-up attempts.
+- **Two-step sign-in for operators.** Each operator can add an authenticator app (any that makes six-digit time-based codes). Signing in then needs the password and a code; a code works once. Eight recovery codes are given when it is turned on, each good once, and an owner can reset an operator who has lost phone and codes. The secret is kept encrypted and the recovery codes as hashes. The platform key has no second step, so keep it somewhere only owners can reach.
+- **Deleting a workspace.** An owner only, and only a workspace that is already suspended and is not paying. Its address must be typed to confirm, a reason is kept, and nothing happens for seven days; until then anyone who manages workspaces can call it off, and reinstating the workspace calls it off too. After the wait the worker removes every row and stored file of that workspace in one transaction, and the accounts of people who belonged only to it. The record of who asked and why stays.
+- **Paying workspaces.** The workspace page links straight to the customer at Stripe or Paystack. Changing a paid plan or refunding a charge is done there, because the provider holds the card; the console does not move money.
+- **Registrations turned away.** Scripts that fill the hidden field or send the form too fast are counted on the Growth page, by reason and by email domain. No name or address is kept.
+- **A chart on Growth.** Workspaces created, or registrations started or finished, by day. The table under it holds every number.
+
+Migrations `0044_site_admin.sql` and `0046_admin_extras.sql`.
+
+**Not built.** Moving money from the console (plan changes and refunds are done at the payment provider), a QR code for two-step setup (the key is typed or pasted into the app), and requiring two-step sign-in of every operator.
 
 ## Public demo
 

@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, CalendarPlus, Eye, Flag, LogOut, Plus, Search, ShieldCheck, Undo2 } from "lucide-react";
+import { ArrowLeft, Ban, CalendarPlus, ExternalLink, Eye, Flag, KeyRound, LogOut, Plus, Search, ShieldCheck, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Loading } from "../components/Loading.tsx";
 import { Eyebrow, PageHeading } from "../components/Rail.tsx";
@@ -18,6 +18,7 @@ export interface OperatorMe {
   role: string;
   permissions: string[];
   platform_key: boolean;
+  two_step: boolean;
 }
 const may = (me: OperatorMe, permission: string) => me.permissions.includes(permission);
 const said = (error: unknown) => toast.error(error instanceof ApiError && error.message ? error.message : "That did not work.");
@@ -166,6 +167,8 @@ interface WorkspaceDetail {
   support: { id: string; operator_name: string; reason: string; started_at: string; expires_at: string; ended_at: string | null }[];
   operator_actions: { action: string; by: string; created_at: string; data: { reason?: string } }[];
   support_allowed: boolean;
+  billing: { billing_email: string | null; provider_url: string | null };
+  deletion: { delete_after: string | null; delete_requested_at: string | null; delete_reason: string | null } | null;
 }
 const SETUP: [string, string][] = [
   ["custom_domain", "Custom domain"],
@@ -181,7 +184,7 @@ const SETUP: [string, string][] = [
   ["published_articles", "Published articles"],
 ];
 
-type Doing = null | "suspend" | "trial" | "support";
+type Doing = null | "suspend" | "trial" | "support" | "delete";
 
 function OneWorkspace({ id, me, onBack }: { id: string; me: OperatorMe; onBack: () => void }) {
   const { data, error, load } = useOps<WorkspaceDetail>(`/v1/ops/workspaces/${id}`);
@@ -217,6 +220,7 @@ function OneWorkspace({ id, me, onBack }: { id: string; me: OperatorMe; onBack: 
       />
     );
   }
+  if (doing === "delete") return <DeletePage workspace={workspace} onBack={() => setDoing(null)} onDone={() => done("Marked for deletion in a week")} />;
   if (doing === "trial") return <TrialPage workspace={workspace} onBack={() => setDoing(null)} onDone={() => done("Trial moved")} />;
   if (doing === "support") {
     return (
@@ -255,6 +259,18 @@ function OneWorkspace({ id, me, onBack }: { id: string; me: OperatorMe; onBack: 
           <p className="mt-4 rounded-2xl bg-danger-soft px-4 py-3 text-danger">
             Suspended {clockTime(workspace.suspended_at)}: {workspace.suspended_reason}
           </p>
+        )}
+        {data.deletion?.delete_after && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-danger/40 bg-danger-soft px-4 py-3 text-danger">
+            <p className="min-w-0 flex-1 basis-64">
+              <strong className="font-semibold">To be deleted {clockTime(data.deletion.delete_after)}.</strong> Everything in it will be removed and cannot be brought back. Reason given: {data.deletion.delete_reason}
+            </p>
+            {may(me, "workspaces.manage") && (
+              <button type="button" className={darkPill} onClick={() => void act(request<void>(`${path}/delete/cancel`, { method: "POST", body: {} }), "Deletion called off")}>
+                Call it off
+              </button>
+            )}
+          </div>
         )}
       </header>
 
@@ -296,6 +312,12 @@ function OneWorkspace({ id, me, onBack }: { id: string; me: OperatorMe; onBack: 
                 Suspend
               </button>
             ))}
+          {may(me, "operators.manage") && workspace.suspended_at && !data.deletion?.delete_after && (
+            <button type="button" className={`${quietButton} text-danger`} onClick={() => setDoing("delete")}>
+              <Trash2 size={14} aria-hidden="true" />
+              Delete this workspace
+            </button>
+          )}
         </div>
       )}
       {!data.support_allowed && may(me, "support.access") && !workspace.demo && (
@@ -319,7 +341,23 @@ function OneWorkspace({ id, me, onBack }: { id: string; me: OperatorMe; onBack: 
           <Fact label="Paid through">{workspace.provider ? `${workspace.provider[0]!.toUpperCase()}${workspace.provider.slice(1)}${workspace.country ? `, ${workspace.country}` : ""}` : "–"}</Fact>
           <Fact label="Paid until">{workspace.current_period_end ? clockTime(workspace.current_period_end) : "–"}</Fact>
           {workspace.failed_charges > 0 && <Fact label="Failed charges">{workspace.failed_charges}</Fact>}
+          {data.billing.billing_email && <Fact label="Billing contact">{data.billing.billing_email}</Fact>}
         </dl>
+        {(workspace.plan === "active" || workspace.plan === "cancelling" || workspace.plan === "past_due") && (
+          <div className="mt-4 border-t border-line pt-4">
+            <p className="text-muted">
+              Changing what a paying workspace pays for, or refunding a charge, is done with the payment provider, which holds the card. What is changed there shows here within a minute.
+            </p>
+            {data.billing.provider_url ? (
+              <a href={data.billing.provider_url} target="_blank" rel="noreferrer noopener" className={`${pillButton} mt-3`}>
+                <ExternalLink size={14} aria-hidden="true" />
+                Open this customer at {workspace.provider === "stripe" ? "Stripe" : "Paystack"}
+              </a>
+            ) : (
+              <p className="mt-2 text-xs text-muted">No customer record at the provider is on file for this workspace.</p>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="mt-8">
@@ -487,6 +525,51 @@ function ReasonPage(props: { title: string; about: string; action: string; dange
             {props.action}
           </button>
           <button type="button" className={pillButton} onClick={props.onBack}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+/** Marking a workspace for deletion: its address must be typed, and it waits a week. */
+function DeletePage({ workspace, onBack, onDone }: { workspace: WorkspaceRow; onBack: () => void; onDone: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const matches = typed.trim().toLowerCase() === workspace.slug;
+  return (
+    <>
+      <Back onClick={onBack}>Back to the workspace</Back>
+      <PageHeading trail="Site admin" title={`Delete ${workspace.name}`}>
+        This removes the workspace and everything in it: its {workspace.tickets.toLocaleString()} requests, its people, files, articles and settings. It cannot be undone. Nothing happens for seven days, and until then anyone who manages
+        workspaces can call it off, or reinstate the workspace, which calls it off too.
+      </PageHeading>
+      <form
+        className={`${CARD} max-w-xl px-6 py-6`}
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          setBusy(true);
+          request(`/v1/ops/workspaces/${workspace.id}/delete`, { method: "POST", body: { reason: reason.trim(), confirm_slug: typed.trim() } }).then(onDone, (error: unknown) => {
+            setBusy(false);
+            said(error);
+          });
+        }}
+      >
+        <label className="block font-medium">
+          Why
+          <textarea className="mt-2 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2.5 leading-relaxed" rows={3} minLength={5} maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} required autoFocus />
+        </label>
+        <label className="mt-5 block font-medium">
+          Type its address, <code className="font-mono text-[13px]">{workspace.slug}</code>, to confirm
+          <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" required />
+        </label>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button type="submit" disabled={busy || !matches || reason.trim().length < 5} className={darkPill}>
+            Delete it in seven days
+          </button>
+          <button type="button" className={pillButton} onClick={onBack}>
             Cancel
           </button>
         </div>
@@ -714,10 +797,91 @@ interface Growth {
   trials: { running: number; converted: number; lapsed: number };
   busiest: { id: string; name: string; slug: string; requests_7d: number }[];
   quiet: { id: string; name: string; slug: string; created_at: string; last_request_at: string | null }[];
+  blocked: { total: number; hidden_field: number; too_fast: number; domains: { email_domain: string; times: number; last_at: string }[] };
+}
+
+type Measure = "workspaces" | "finished" | "started";
+const MEASURE: Record<Measure, string> = { workspaces: "Workspaces created", finished: "Registrations finished", started: "Registrations started" };
+
+/** A round number at or above the largest value, for the top of the axis. */
+function ceiling(value: number): number {
+  if (value <= 4) return 4;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  return [1, 2, 4, 5, 10].map((step) => step * magnitude).find((step) => step >= value) ?? value;
+}
+
+/**
+ * One number a day, as columns. One series, so no legend: the heading says
+ * what is plotted. Pointing at a day, or reaching it with the keyboard, shows
+ * its date and value; the table under the chart holds every number.
+ */
+function DayColumns({ days, measure }: { days: Growth["days"]; measure: Measure }) {
+  const [at, setAt] = useState<number | null>(null);
+  const values = days.map((day) => Number(day[measure]));
+  const top = ceiling(Math.max(...values, 0));
+  const most = Math.max(...values);
+  const label = (iso: string, long = false) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, long ? { weekday: "long", day: "numeric", month: "long" } : { day: "numeric", month: "short" });
+  const shown = at === null ? null : days[at]!;
+  return (
+    <figure className="rounded-2xl border border-line px-5 pb-4 pt-5">
+      <figcaption className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="font-medium">{MEASURE[measure]}, by day</span>
+        <span className="h-5 text-muted" aria-live="polite">
+          {shown ? (
+            <>
+              {label(shown.day, true)}: <strong className="font-semibold text-ink">{Number(shown[measure])}</strong>
+            </>
+          ) : (
+            "Point at a day for its number"
+          )}
+        </span>
+      </figcaption>
+      <div className="flex gap-3">
+        <div className="flex h-44 w-6 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-muted" aria-hidden="true">
+          <span>{top}</span>
+          <span>{top / 2}</span>
+          <span>0</span>
+        </div>
+        <div className="relative h-44 min-w-0 flex-1">
+          {[0, 50, 100].map((line) => (
+            <span key={line} className="absolute inset-x-0 h-px bg-line" style={{ top: `${line}%` }} aria-hidden="true" />
+          ))}
+          <div className="absolute inset-0 flex items-end" role="list" aria-label={`${MEASURE[measure]} on each of the last ${days.length} days`}>
+            {days.map((day, index) => {
+              const value = values[index]!;
+              return (
+                <div
+                  key={day.day}
+                  role="listitem"
+                  tabIndex={0}
+                  aria-label={`${label(day.day, true)}: ${value}`}
+                  onMouseEnter={() => setAt(index)}
+                  onMouseLeave={() => setAt(null)}
+                  onFocus={() => setAt(index)}
+                  onBlur={() => setAt(null)}
+                  className={`relative flex h-full min-w-0 flex-1 items-end justify-center outline-none ${at === index ? "bg-canvas" : ""}`}
+                >
+                  {/* The largest day carries its number; the rest are on the axis, in the line above, and in the table. */}
+                  {value === most && most > 0 && values.indexOf(most) === index && <span className="absolute text-[11px] font-semibold tabular-nums text-ink" style={{ bottom: `calc(${(value / top) * 100}% + 3px)` }}>{value}</span>}
+                  <span className="w-full max-w-6 rounded-t-[4px] bg-[#674394]" style={{ height: `${(value / top) * 100}%`, minHeight: value > 0 ? 2 : 0, marginInline: 1 }} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+      <div className="ml-9 mt-1.5 flex justify-between text-[11px] text-muted" aria-hidden="true">
+        <span>{label(days[0]!.day)}</span>
+        <span>{label(days[Math.floor(days.length / 2)]!.day)}</span>
+        <span>{label(days.at(-1)!.day)}</span>
+      </div>
+    </figure>
+  );
 }
 
 export function GrowthPage() {
   const [days, setDays] = useState(30);
+  const [measure, setMeasure] = useState<Measure>("workspaces");
   const { data, error } = useOps<Growth>(`/v1/ops/growth?days=${days}`);
   const total = (key: "started" | "finished" | "workspaces") => data?.days.reduce((sum, day) => sum + Number(day[key]), 0) ?? 0;
   const decided = data ? data.trials.converted + data.trials.lapsed : 0;
@@ -743,6 +907,39 @@ export function GrowthPage() {
           <p className="mt-2 text-xs text-muted">
             Trials, over all time: {data.trials.running} running, {data.trials.converted} became paying, {data.trials.lapsed} lapsed or cancelled.
           </p>
+
+          <div className="mb-3 mt-10 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-medium tracking-tight">Over the period</h2>
+            <div role="tablist" aria-label="What to chart" className="flex flex-wrap gap-1.5">
+              {(Object.keys(MEASURE) as Measure[]).map((option) => (
+                <button key={option} role="tab" aria-selected={measure === option} onClick={() => setMeasure(option)} className={`h-8 rounded-full border px-3 text-xs font-medium ${measure === option ? "border-ink bg-ink text-white" : "border-line-strong"}`}>
+                  {MEASURE[option]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <DayColumns days={data.days} measure={measure} />
+
+          <h2 className="mb-3 mt-10 text-lg font-medium tracking-tight">Registrations turned away as scripts</h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Stat label={`Turned away, ${days} days`} value={data.blocked.total} />
+            <Stat label="Filled the hidden field" value={data.blocked.hidden_field} />
+            <Stat label="Sent faster than a person could" value={data.blocked.too_fast} />
+          </div>
+          {data.blocked.domains.length > 0 && (
+            <div className="mt-3">
+              <Table head={["Email domain", "Times", "Last"]} empty={false}>
+                {data.blocked.domains.map((entry) => (
+                  <tr key={entry.email_domain}>
+                    <td className={`${cell} font-mono text-xs`}>{entry.email_domain}</td>
+                    <td className={`${cell} tabular-nums`}>{entry.times}</td>
+                    <td className={cell}>{timeAgo(entry.last_at)}</td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          )}
+          <p className="mt-2 text-xs text-muted">They are told what a person would be told, and nothing is created. Only the reason, the time and the email's domain are kept.</p>
 
           <h2 className="mb-3 mt-10 text-lg font-medium tracking-tight">Day by day</h2>
           <Table head={["Day", "Registrations started", "Finished", "Workspaces created"]} empty={false}>
@@ -861,6 +1058,7 @@ interface Operator {
   created_at: string;
   active: boolean;
   last_sign_in_at: string | null;
+  two_step: boolean;
 }
 const ROLE_SAYS: Record<string, string> = {
   owner: "Everything, including other operators",
@@ -873,7 +1071,20 @@ const ROLE_SAYS: Record<string, string> = {
 export function OperatorsPage({ me }: { me: OperatorMe }) {
   const { data, error, load } = useOps<{ operators: Operator[]; roles: string[] }>("/v1/ops/operators");
   const [editing, setEditing] = useState<Operator | "new" | null>(null);
+  const [settingUp, setSettingUp] = useState(false);
+  const [twoStep, setTwoStep] = useState(me.two_step);
   const canManage = may(me, "operators.manage");
+  if (settingUp) {
+    return (
+      <TwoStepSetup
+        onBack={() => setSettingUp(false)}
+        onDone={() => {
+          setTwoStep(true);
+          void load();
+        }}
+      />
+    );
+  }
   if (editing && data) {
     return (
       <OperatorForm
@@ -895,6 +1106,40 @@ export function OperatorsPage({ me }: { me: OperatorMe }) {
           You are signed in with the shared platform key, so what you do is recorded as done by nobody in particular. Add an operator for each person, then sign in as yourself. Keep the key for getting back in if every account is lost.
         </p>
       )}
+      {!me.platform_key && (
+        <section className={`${CARD} mb-6 flex flex-wrap items-center gap-4 px-6 py-5`}>
+          <span className={`grid size-11 shrink-0 place-items-center rounded-2xl ${twoStep ? "bg-verified-soft text-verified" : "bg-note text-note-ink"}`}>
+            <KeyRound size={20} aria-hidden="true" />
+          </span>
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-lg font-medium tracking-tight">{twoStep ? "Your two-step sign-in is on" : "Your account has only a password"}</h2>
+            <p className="mt-0.5 text-muted">
+              {twoStep ? "Signing in asks for a code from your authenticator app as well as your password." : "An operator can suspend any workspace. Add a second step, so a stolen password is not enough to sign in as you."}
+            </p>
+          </div>
+          {twoStep ? (
+            <button
+              type="button"
+              className={quietButton}
+              onClick={() => {
+                const password = window.prompt("To turn two-step sign-in off, enter your password.");
+                if (!password) return;
+                void request<void>("/v1/ops/me/two-step/off", { method: "POST", body: { password } }).then(() => {
+                  setTwoStep(false);
+                  toast.success("Two-step sign-in is off");
+                  void load();
+                }, said);
+              }}
+            >
+              Turn it off
+            </button>
+          ) : (
+            <button type="button" className={primaryPill} onClick={() => setSettingUp(true)}>
+              Set up two-step sign-in
+            </button>
+          )}
+        </section>
+      )}
       {canManage && (
         <button type="button" className={`${primaryPill} mb-5`} onClick={() => setEditing("new")}>
           <Plus size={15} aria-hidden="true" />
@@ -903,7 +1148,7 @@ export function OperatorsPage({ me }: { me: OperatorMe }) {
       )}
       {!data && !error && <Loading />}
       {data && (
-        <Table head={["Operator", "Role", "Last signed in", ""]} empty={data.operators.length === 0 && "No named operators yet. Everyone is using the shared key."}>
+        <Table head={["Operator", "Role", "Two-step", "Last signed in", ""]} empty={data.operators.length === 0 && "No named operators yet. Everyone is using the shared key."}>
           {data.operators.map((operator) => (
             <tr key={operator.id} className={operator.active ? "" : "text-muted"}>
               <td className={cell}>
@@ -915,6 +1160,7 @@ export function OperatorsPage({ me }: { me: OperatorMe }) {
                 <span className="font-medium capitalize">{operator.role === "readonly" ? "Read-only" : operator.role}</span>
                 <span className="block text-xs text-muted">{ROLE_SAYS[operator.role]}</span>
               </td>
+              <td className={`${cell} ${operator.two_step ? "" : "text-note-ink"}`}>{operator.two_step ? "On" : "Password only"}</td>
               <td className={cell}>{operator.last_sign_in_at ? timeAgo(operator.last_sign_in_at) : "Never"}</td>
               <td className={`${cell} text-right`}>
                 {canManage && (
@@ -1015,8 +1261,116 @@ function OperatorForm({ operator, roles, onBack, onSaved }: { operator: Operator
               {operator.active ? "Turn this account off" : "Turn this account back on"}
             </button>
           )}
+          {operator?.two_step && (
+            <button
+              type="button"
+              className={quietButton}
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Turn off two-step sign-in for ${operator.display_name}? Use this only if they have lost their phone and their recovery codes. Their password alone will work until they set it up again.`)) {
+                  save(request<void>(`/v1/ops/operators/${operator.id}`, { method: "PATCH", body: { reset_two_step: true } }), "Two-step sign-in reset");
+                }
+              }}
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              Reset their two-step sign-in
+            </button>
+          )}
         </div>
       </form>
+    </>
+  );
+}
+
+/** Setting up two-step sign-in: add the key to an authenticator app, prove it with a code, keep the recovery codes. */
+function TwoStepSetup({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    request<{ secret: string; uri: string }>("/v1/ops/me/two-step/start", { method: "POST", body: {} }).then(setSetup, (error: unknown) => {
+      said(error);
+      onBack();
+    });
+    // Asked for once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (recovery) {
+    return (
+      <>
+        <PageHeading trail="Site admin" title="Keep these recovery codes">
+          Two-step sign-in is on. If you lose your phone, each of these codes signs you in once in place of the app's code. They are shown this once: copy them somewhere safe, away from your password.
+        </PageHeading>
+        <div className={`${CARD} max-w-xl px-6 py-6`}>
+          <ul className="grid grid-cols-2 gap-2 font-mono text-[15px]">
+            {recovery.map((entry) => (
+              <li key={entry} className="rounded-lg bg-canvas px-3 py-2 text-center">
+                {entry}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button type="button" className={pillButton} onClick={() => void navigator.clipboard.writeText(recovery.join("\n")).then(() => toast.success("Copied"))}>
+              Copy them
+            </button>
+            <button type="button" className={primaryPill} onClick={onBack}>
+              I have kept them
+            </button>
+          </div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <Back onClick={onBack}>All operators</Back>
+      <PageHeading trail="Site admin" title="Set up two-step sign-in">
+        You need an authenticator app on your phone: Google Authenticator, Microsoft Authenticator, 1Password, Authy or any other. Nothing changes until a code from the app has been accepted here.
+      </PageHeading>
+      {!setup ? (
+        <Loading />
+      ) : (
+        <form
+          className={`${CARD} max-w-xl px-6 py-6`}
+          onSubmit={(event: FormEvent) => {
+            event.preventDefault();
+            setBusy(true);
+            request<{ recovery_codes: string[] }>("/v1/ops/me/two-step/confirm", { method: "POST", body: { code: code.trim() } }).then(
+              (result) => {
+                setRecovery(result.recovery_codes);
+                onDone();
+              },
+              (error: unknown) => {
+                setBusy(false);
+                said(error);
+              },
+            );
+          }}
+        >
+          <p className="font-medium">1. In the app, add an account and choose to enter a setup key</p>
+          <p className="mt-2 text-xs font-medium text-muted">Setup key</p>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-xl bg-canvas px-3 py-2 font-mono text-[15px] tracking-[0.08em]">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
+            <button type="button" className={pillButton} onClick={() => void navigator.clipboard.writeText(setup.secret).then(() => toast.success("Copied"))}>
+              Copy
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-muted">Time-based, six digits. On this phone, <a className="underline underline-offset-2" href={setup.uri}>open it in the app</a> instead.</p>
+          <label className="mt-6 block font-medium">
+            2. Enter the six-digit code the app now shows
+            <input inputMode="numeric" autoComplete="one-time-code" className={`${fieldClass} mt-2 max-w-44 tracking-[0.2em]`} value={code} onChange={(event) => setCode(event.target.value)} placeholder="123 456" required />
+          </label>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <button type="submit" disabled={busy || code.replace(/\s/g, "").length < 6} className={primaryPill}>
+              Turn it on
+            </button>
+            <button type="button" className={pillButton} onClick={onBack}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
     </>
   );
 }
