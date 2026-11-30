@@ -579,6 +579,14 @@ export interface ArticleSummary {
   view_count: number;
   helpful: number;
   unhelpful: number;
+  /** Drafted from what the team said among themselves: someone else must read it before it is published. */
+  needs_review: boolean;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  drafted_by: string | null;
+  source_post_id: string | null;
+  source_ticket_id: string | null;
+  source_channel_id: string | null;
 }
 
 export interface Article extends ArticleSummary {
@@ -677,6 +685,8 @@ export interface WorkspaceChoices {
 export interface Me {
   /** True for a visitor to the public demo: they can look round, and nothing they do is saved. */
   demo?: boolean;
+  /** The platform's support team, looking with this workspace's permission. Read-only. */
+  support?: boolean;
   membership_id: string;
   display_name: string;
   role: "admin" | "agent";
@@ -1028,7 +1038,9 @@ export interface Discussion {
 export type ActivityFilter = "all" | "unread" | "mentions" | "assigned";
 export interface ActivityItem {
   id: string;
-  kind: "mention" | "reply" | "assigned" | "escalation";
+  kind: "mention" | "reply" | "assigned" | "escalation" | "reminder";
+  /** What the person wrote to themselves, on a reminder. */
+  note: string | null;
   events: number;
   /** Most recent first. */
   actors: string[];

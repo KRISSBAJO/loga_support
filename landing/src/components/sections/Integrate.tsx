@@ -52,7 +52,7 @@ export function Integrate() {
         <div className="mt-5 grid gap-5 md:grid-cols-[1.45fr_1fr] md:gap-12">
           <h2 id="integrate-title" className="max-w-[17ch] text-balance landing-heading">From missing tickets to the right team.</h2>
           <div className="max-w-md">
-            <p className="text-base leading-relaxed text-ink-2 sm:text-lg">Your app sends the booking details. LogaSupport checks the payment status and routes the request to the team that handles ticket delivery.</p>
+            <p className="text-base leading-relaxed text-ink-2 sm:text-lg">Your app sends the booking details. LogaRelay checks the payment status and routes the request to the team that handles ticket delivery.</p>
             <a href="#integration-examples" aria-expanded={showCode} aria-controls="integration-examples" onClick={() => setShowCode(true)}
               className="mt-5 inline-flex rounded font-mono text-xs font-medium uppercase tracking-wide text-primary-ink hover:underline">View integration code →</a>
           </div>

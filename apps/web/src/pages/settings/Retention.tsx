@@ -1,4 +1,5 @@
 import { CalendarClock, Pencil } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type RetentionSettings } from "../../lib/api.ts";
@@ -65,7 +66,7 @@ export function RetentionSettings({ onError }: { onError: (caught: unknown) => v
         and verified details are removed for good. The request's place in your history and reports stays.
       </PageHeading>
 
-      {saved === null && <p className="text-muted">Loading…</p>}
+      {saved === null && <Loading />}
 
       {saved && !editing && (
         <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>

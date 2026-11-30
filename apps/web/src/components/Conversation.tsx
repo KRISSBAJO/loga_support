@@ -1,4 +1,7 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
+import { Route } from "lucide-react";
+import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
+import { Loading } from "../components/Loading.tsx";
 import { Check, ChevronLeft, Lock, Mail, PanelRight, SendHorizontal, ShieldCheck, Sparkles, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "../lib/toast.tsx";
@@ -823,6 +826,8 @@ export function Conversation(props: Props) {
 
         <DiscussionsPanel ticketId={ticket.id} reference={ticket.reference} canShare={!props.paused} onOpenChannel={props.onOpenChannel} />
 
+        <HandoffPanel ticketId={ticket.id} />
+
         <Panel title="Ticket">
           <label className="mb-3 flex items-center justify-between gap-3">
             <span className="text-muted">Priority</span>
@@ -862,6 +867,24 @@ export function Conversation(props: Props) {
  * request in a channel changes nothing about the request: its owner and its
  * queue stay as they are, and only people who may see it see what it is.
  */
+/** Picking a request up and putting it down: why it is where it is, a reminder for oneself, and an article from what was learned. */
+function HandoffPanel({ ticketId }: { ticketId: string }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <Panel title="Hand over and follow up">
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={quietButton} onClick={() => setAsking(true)}>
+          <Route size={14} aria-hidden="true" />
+          Why is this here?
+        </button>
+        <RemindMe target={{ ticket_id: ticketId }} />
+        <DraftArticle from={{ ticketId }} />
+      </div>
+      {asking && <WhyDialog ticketId={ticketId} onClose={() => setAsking(false)} />}
+    </Panel>
+  );
+}
+
 function DiscussionsPanel(props: { ticketId: string; reference: string; canShare: boolean; onOpenChannel: (channelId: string, threadId: string) => void }) {
   const [discussions, setDiscussions] = useState<Discussion[] | null>(null);
   const [channels, setChannels] = useState<Channel[] | null>(null);
@@ -892,7 +915,7 @@ function DiscussionsPanel(props: { ticketId: string; reference: string; canShare
 
   return (
     <Panel title="Discussed in">
-      {discussions === null && <p className="text-muted">Loading…</p>}
+      {discussions === null && <Loading />}
       {discussions?.length === 0 && channels === null && <p className="text-muted">Not shared in a channel.</p>}
       <ul className="space-y-2">
         {discussions?.map((entry) => (

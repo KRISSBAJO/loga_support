@@ -1,7 +1,7 @@
 // The product's name and mark, as on the home page (landing/src/components/ui/Logo.tsx).
 // Change them there and here together.
 
-export const BRAND_NAME = "LogaSupport";
+export const BRAND_NAME = "LogaRelay";
 
 const SITE_KEY = "lxp_site";
 

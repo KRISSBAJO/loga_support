@@ -39,7 +39,7 @@ export function BookingAutomation() {
               </span>
             </li>)}
           </ol>
-          <p className="mt-4 text-xs font-medium text-primary-ink">{phase === 3 ? 'Ready for an agent in Bookings' : 'LogaSupport is processing the request…'}</p>
+          <p className="mt-4 text-xs font-medium text-primary-ink">{phase === 3 ? 'Ready for an agent in Bookings' : 'LogaRelay is processing the request…'}</p>
         </div>
       </article>
     </div>

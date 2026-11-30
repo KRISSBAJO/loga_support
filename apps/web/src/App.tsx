@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Loading } from "./components/Loading.tsx";
 import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
 import { Activity } from "./pages/Activity.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
@@ -9,6 +10,8 @@ import { Inbox } from "./pages/Inbox.tsx";
 import { Incidents } from "./pages/Incidents.tsx";
 import { Knowledge } from "./pages/Knowledge.tsx";
 import { Reports } from "./pages/Reports.tsx";
+import { Search } from "./pages/Search.tsx";
+import { Views } from "./pages/Views.tsx";
 import { Settings, type SettingsSection } from "./pages/Settings.tsx";
 import { siteUrl } from "./lib/brand.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
@@ -29,7 +32,7 @@ function takeBillingReturn(): BillingReturn | null {
 }
 const billingReturn = takeBillingReturn();
 
-type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts";
+type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts" | "search" | "views";
 
 /** Opens a request from somewhere that is not the inbox: on the desk it belongs to, at the note that was meant. */
 function openTicket(ticketId: string, desk: string, messageId?: string | null): void {
@@ -39,7 +42,7 @@ function openTicket(ticketId: string, desk: string, messageId?: string | null): 
 function takeOpeningScreen(): Screen | null {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("screen");
-  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts") return null;
+  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts" && asked !== "search" && asked !== "views") return null;
   params.delete("screen");
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
@@ -76,6 +79,8 @@ let leftDemo = false;
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  // Set when the platform has suspended this workspace: what the team is told in place of the desk.
+  const [closed, setClosed] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : openingRecord.alert ? "alerts" : openingRecord.incident ? "incidents" : (openingScreen ?? "inbox"));
   const [alertId, setAlertId] = useState<string | null>(openingRecord.alert);
   const [incidentId, setIncidentId] = useState<string | null>(openingRecord.incident);
@@ -118,6 +123,7 @@ export function App() {
       setMe(found);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setMe(null);
+      else if (error instanceof ApiError && error.code === "workspace_suspended") setClosed(error.message);
       else throw error;
     }
   }, []);
@@ -126,8 +132,30 @@ export function App() {
     void loadSession();
   }, [loadSession]);
 
+  if (closed) {
+    return (
+      <div className="grid h-full place-items-center bg-surface px-6 text-sm">
+        <div className="max-w-md text-center">
+          <p className="text-2xl font-medium tracking-tight">This workspace is suspended</p>
+          <p className="mt-3 leading-relaxed text-muted">{closed}</p>
+          <button
+            type="button"
+            className="mt-6 text-muted underline underline-offset-2 hover:text-ink"
+            onClick={() =>
+              void api.signOut().finally(() => {
+                setClosed(null);
+                setMe(null);
+              })
+            }
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (me === undefined) {
-    return <div className="grid h-full place-items-center bg-white text-sm text-muted">Loading…</div>;
+    return <Loading size="page" />;
   }
   if (me === null) return <SignIn onSignedIn={loadSession} />;
 
@@ -159,6 +187,39 @@ export function App() {
             setScreen("channels");
           }}
           onOpenAlert={openAlert}
+          onSessionExpired={() => setMe(null)}
+        />
+      );
+    }
+    if (screen === "search") {
+      return (
+        <Search
+          me={me}
+          onBack={() => setScreen("inbox")}
+          onOpenTicket={openTicket}
+          onOpenThread={(channelId, threadId) => {
+            setOpening({ channelId, threadId });
+            setScreen("channels");
+          }}
+          onOpenAlert={openAlert}
+          onOpenIncident={openIncident}
+          onOpenKnowledge={() => setScreen("knowledge")}
+          onSessionExpired={() => setMe(null)}
+        />
+      );
+    }
+    if (screen === "views") {
+      return (
+        <Views
+          me={me}
+          onBack={() => setScreen("inbox")}
+          onOpenTicket={openTicket}
+          onOpenThread={(channelId, threadId) => {
+            setOpening({ channelId, threadId });
+            setScreen("channels");
+          }}
+          onOpenAlert={openAlert}
+          onOpenIncident={openIncident}
           onSessionExpired={() => setMe(null)}
         />
       );
@@ -225,6 +286,8 @@ export function App() {
         me={me}
         activityWaiting={waiting}
         alertsWaiting={alertsWaiting}
+        onOpenSearch={() => setScreen("search")}
+        onOpenViews={() => setScreen("views")}
         onOpenAlerts={() => {
           setAlertId(null);
           setScreen("alerts");
@@ -255,6 +318,21 @@ export function App() {
     );
   })();
 
+  if (me.support) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-note px-4 py-2 text-center text-[13px] text-note-ink" role="status">
+          <span>
+            <strong className="font-semibold">Support access to {me.workspace.name}.</strong> Read-only, with this workspace's permission. It ends by itself, and this visit is recorded in their audit log.
+          </span>
+          <button type="button" className="font-medium underline underline-offset-2 hover:no-underline" onClick={() => void api.signOut().then(() => window.location.assign("/ops"))}>
+            Leave now
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">{page}</div>
+      </div>
+    );
+  }
   if (!me.demo) return page;
   return (
     <div className="flex h-full flex-col">

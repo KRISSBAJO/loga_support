@@ -1,4 +1,5 @@
 import { DESK_LABEL, type Desk } from "../../lib/desk.ts";
+import { Loading } from "../../components/Loading.tsx";
 import { toast } from "../../lib/toast.tsx";
 import { Mail, UserPlus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -59,7 +60,7 @@ export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unkn
         />
       )}
 
-      {people === null && <p className="text-muted">Loading…</p>}
+      {people === null && <Loading />}
 
       {people && (
         <div className="space-y-6">

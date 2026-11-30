@@ -1,4 +1,5 @@
 import { ArrowLeft, Plus, RefreshCw, RotateCw, Send } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type Integration, type Me, type Severity, type SlackOverview } from "../../lib/api.ts";
@@ -43,7 +44,7 @@ export function SlackSettings({ me, onError }: { me: Me; onError: (caught: unkno
         Optional. If your company also uses Slack, alerts and incidents can be sent to Slack channels you choose, each with a link back here. Requests,
         customers and internal notes are never sent to Slack.
       </PageHeading>
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
       {overview && (
         <div className="space-y-6">
           <section className={`${CARD} flex flex-wrap items-center justify-between gap-4 px-6 py-5 sm:px-7`}>
@@ -281,7 +282,10 @@ function RouteForm(props: { route: Route | null; apps: Integration[]; onBack: ()
           <input className={`${fieldClass} mt-2`} value={name} onChange={(entry) => setName(entry.target.value)} placeholder="ops-alerts" maxLength={100} />
         </label>
         <div className="mt-5">
-          <Switch checked={enabled} label="This route is on" onChange={setEnabled} />
+          <label className="flex items-center gap-3 font-medium">
+            <Switch checked={enabled} label="This route is on" onChange={setEnabled} />
+            This route is on
+          </label>
         </div>
         <div className="mt-6 flex flex-wrap gap-2">
           <button type="submit" disabled={busy || !channel.trim()} className={primaryPill}>

@@ -1,10 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { enqueueJob, JOBS, withWorkspace, type DeliverNotificationPayload, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
-import { DomainError, notFound, unauthorized } from "../lib/errors.ts";
-import { hashToken, randomToken } from "../lib/secrets.ts";
+import { notFound } from "../lib/errors.ts";
+import { operatorAccess, OPS_COOKIE } from "../lib/operator.ts";
+import { hashToken } from "../lib/secrets.ts";
 
 // The operations console (BUILD_SPEC.md 3.4): what a platform operator needs to
 // see that the system is healthy and to un-stick it when it is not.
@@ -18,20 +18,15 @@ import { hashToken, randomToken } from "../lib/secrets.ts";
 // Tenant data is read one workspace at a time, each in its own scoped
 // transaction, so row-level security stays in force here too.
 
-const OPS_COOKIE = "lxp_ops";
-const SESSION_HOURS = 8;
 /** A notification still pending after this long counts as stuck. */
 const STUCK_MINUTES = 5;
 
-const sessionBody = z.object({ key: z.string().min(1).max(500) });
+const sessionBody = z.union([
+  z.object({ key: z.string().min(1).max(500) }),
+  z.object({ email: z.email().max(320), password: z.string().min(1).max(500), code: z.string().trim().max(20).optional() }),
+]);
 const jobParams = z.object({ id: z.string().regex(/^\d{1,18}$/) });
 const deliveryParams = z.object({ workspaceId: z.uuid(), id: z.uuid() });
-
-declare module "fastify" {
-  interface FastifyRequest {
-    operatorSessionId?: string;
-  }
-}
 
 interface Workspace {
   id: string;
@@ -42,55 +37,18 @@ interface Workspace {
 }
 
 export function registerOpsApi(app: FastifyInstance, pool: Pool, config: Config): void {
-  const key = config.operatorAccessKey;
+  const access = operatorAccess(pool, config);
   const limited = { config: { rateLimit: { max: config.rateLimits.signIn, timeWindow: "1 minute" } } };
-
-  const requireOperator = async (request: FastifyRequest, _reply: FastifyReply): Promise<void> => {
-    // With no operator key configured the console does not exist.
-    if (!key) throw notFound("Page");
-    const origin = request.headers.origin;
-    if (request.method !== "GET" && origin && origin !== config.webOrigin) {
-      throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
-    }
-    const token = request.cookies[OPS_COOKIE];
-    const session = token
-      ? await pool.query<{ id: string }>(
-          "SELECT id FROM operator_sessions WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()",
-          [hashToken(token)],
-        )
-      : null;
-    const id = session?.rows[0]?.id;
-    if (!id) throw unauthorized();
-    request.operatorSessionId = id;
-  };
-  const operatorOnly = { preHandler: requireOperator };
-
-  const audit = (request: FastifyRequest, action: string, details: { workspaceId?: string; target?: string; data?: object } = {}) =>
-    pool.query("INSERT INTO operator_audit (session_id, action, workspace_id, target, data) VALUES ($1, $2, $3, $4, $5)", [
-      request.operatorSessionId,
-      action,
-      details.workspaceId ?? null,
-      details.target ?? null,
-      JSON.stringify(details.data ?? {}),
-    ]);
+  // Looking is open to every operator. Un-sticking something needs the right to act.
+  const operatorOnly = access.allow();
+  const actOnly = access.allow("ops.act");
+  const audit = access.audit;
 
   const workspaces = async () => (await pool.query<Workspace>("SELECT * FROM ops_workspaces()")).rows;
 
+  /** With the platform key, or an operator's own email and password. */
   app.post("/v1/ops/session", limited, async (request, reply) => {
-    if (!key) throw notFound("Page");
-    const given = Buffer.from(sessionBody.parse(request.body).key);
-    const expected = Buffer.from(key);
-    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-      throw unauthorized("That operator key is not correct.");
-    }
-    const token = randomToken();
-    const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
-    const created = await pool.query<{ id: string }>(
-      "INSERT INTO operator_sessions (token_hash, expires_at) VALUES ($1, $2) RETURNING id",
-      [hashToken(token), expiresAt],
-    );
-    await pool.query("INSERT INTO operator_audit (session_id, action) VALUES ($1, 'operator.signed_in')", [created.rows[0]!.id]);
-    reply.setCookie(OPS_COOKIE, token, { httpOnly: true, sameSite: "strict", secure: config.production, path: "/", expires: expiresAt });
+    await access.signIn(reply, sessionBody.parse(request.body));
     return reply.code(204).send();
   });
 
@@ -144,7 +102,7 @@ export function registerOpsApi(app: FastifyInstance, pool: Pool, config: Config)
     return { jobs: rows };
   });
 
-  app.post("/v1/ops/jobs/:id/retry", operatorOnly, async (request, reply) => {
+  app.post("/v1/ops/jobs/:id/retry", actOnly, async (request, reply) => {
     const { id } = jobParams.parse(request.params);
     const retried = await pool.query<{ ok: boolean }>("SELECT ops_retry_job($1::bigint) AS ok", [id]);
     if (!retried.rows[0]?.ok) throw notFound("Job");
@@ -180,7 +138,7 @@ export function registerOpsApi(app: FastifyInstance, pool: Pool, config: Config)
   });
 
   /** Puts a failed or stuck notification back in the queue. */
-  app.post("/v1/ops/deliveries/:workspaceId/:id/replay", operatorOnly, async (request, reply) => {
+  app.post("/v1/ops/deliveries/:workspaceId/:id/replay", actOnly, async (request, reply) => {
     const { workspaceId, id } = deliveryParams.parse(request.params);
     const known = (await workspaces()).some((workspace) => workspace.id === workspaceId);
     if (!known) throw notFound("Delivery");
@@ -241,8 +199,10 @@ export function registerOpsApi(app: FastifyInstance, pool: Pool, config: Config)
   });
 
   app.get("/v1/ops/audit", operatorOnly, async () => {
-    const { rows } = await pool.query<{ action: string; target: string | null; created_at: Date; workspace_id: string | null }>(
-      "SELECT action, target, created_at, workspace_id FROM operator_audit ORDER BY id DESC LIMIT 100",
+    const { rows } = await pool.query<{ action: string; target: string | null; created_at: Date; workspace_id: string | null; by: string; data: object }>(
+      `SELECT a.action, a.target, a.created_at, a.workspace_id, a.data, COALESCE(o.display_name, 'Platform key') AS by
+         FROM operator_audit a JOIN operator_sessions s ON s.id = a.session_id LEFT JOIN operators o ON o.id = s.operator_id
+        ORDER BY a.id DESC LIMIT 200`,
     );
     const names = new Map((await workspaces()).map((workspace) => [workspace.id, workspace.name]));
     return {

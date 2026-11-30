@@ -19,8 +19,9 @@ It is updated in the same change as the routes it describes. If a route here beh
 9. [Directory](#9-directory)
 10. [Alerts](#10-alerts)
 11. [Incidents: lead, channel, timeline](#11-incidents-lead-channel-timeline)
-12. [Keeping up to date](#12-keeping-up-to-date)
-13. [Not available yet](#13-not-available-yet)
+12. [Search, views, reminders, catch-up](#12-search-views-reminders-catch-up)
+13. [Keeping up to date](#13-keeping-up-to-date)
+14. [Not available yet](#14-not-available-yet)
 
 ## 1. Conventions
 
@@ -117,6 +118,8 @@ Decide on `code`, show `message`. `details` is present for some codes (a list of
 | 409 | various | A conflict: `ticket_closed`, `ticket_not_open`, `name_taken`, `archived`. |
 | 422 | various | Understood and refused, with a reason in `message`. |
 | 429 | `rate_limited` | Too many requests. |
+
+**A suspended workspace.** Every staff call, `GET /v1/staff/me` included, answers `403 workspace_suspended` with a message to show in place of the app. Nothing has been deleted; offer only sign-out.
 
 ## 4. Who am I
 
@@ -365,7 +368,7 @@ An item's `where` can also be an alert or an incident:
 "where": { "type": "incident", "incident_id": "3f2a…", "title": "Lagos shipments not synchronising", "status": "investigating", "desk": "customer" }
 ```
 
-`kind: "assigned"` with an alert means it was given to this person; `kind: "escalation"` with an alert means nobody acknowledged it in time and it was escalated to them. `kind: "assigned"` with an incident means they were made its lead. Open the alert (section 10) or the incident (section 11). `accessible: false` applies as for everything else.
+`kind: "reminder"` is a reminder the person set for themselves coming due; `note` holds what they wrote. `kind: "assigned"` with an alert means it was given to this person; `kind: "escalation"` with an alert means nobody acknowledged it in time and it was escalated to them. `kind: "assigned"` with an incident means they were made its lead. Open the alert (section 10) or the incident (section 11). `accessible: false` applies as for everything else.
 
 ## 8. Channels and threads
 
@@ -610,7 +613,135 @@ People reply in the alert's thread exactly as in any other (`POST /v1/agent/chan
 | `POST /v1/agent/incidents/:id/channel` | | Opens a channel for the incident, or answers with the one it has. `{ "id", "name" }` |
 | `POST /v1/agent/incidents/:id/updates` | `{ "body", "audience": "customers" \| "team", "kind": "update" \| "decision", "status", "resolve_requests" }` | **Publishing to customers is explicit**: `audience: "customers"` posts the body as a reply on every linked open request. Where the incident has a lead, only the lead or an administrator may: `403 lead_only`. Show the audience and how many requests it reaches (`open_requests`) before sending. |
 
-## 12. Keeping up to date
+## 12. Search, views, reminders, catch-up
+
+### Search everything
+
+```http
+GET /v1/agent/workspace-search?q=export+fails&type=channels&team_id=…&author_id=…&status=open&app_id=…&from=2026-11-01&to=2026-12-01
+```
+
+`q` is required (2 to 200 characters) and matches inside words. Everything else is optional. `type` is one of `requests`, `conversations` (replies and team-only notes), `channels`, `incidents`, `alerts`, `articles`, `files`. Without `type` each kind returns its first six; with it, up to forty.
+
+```json
+{
+  "results": [
+    {
+      "type": "conversations", "id": "e5f6…",
+      "title": "ACM-K2E6Q · Export fails on 4.2.1",
+      "snippet": "Engineering say «zephyr» is the timeout from last week.",
+      "context": "Tunde · team-only note",
+      "at": "2026-12-01T10:52:00.000Z",
+      "open": { "kind": "request", "ticket_id": "0b7e…", "desk": "customer", "message_id": "e5f6…" }
+    }
+  ],
+  "counts": { "requests": 1, "conversations": 1, "channels": 2, "incidents": 0, "alerts": 0, "articles": 1, "files": 0 },
+  "total": 5
+}
+```
+
+- In `snippet`, the matched words are between `«` and `»`. Draw them highlighted and remove the marks.
+- `open` says what to open and where: `{ "kind": "request", ticket_id, desk, message_id? }`, `{ "kind": "thread", channel_id, thread_id, post_id }`, `{ "kind": "incident", incident_id }`, `{ "kind": "alert", alert_id }`, `{ "kind": "article", article_id }`.
+- **Results, snippets and counts hold only what this person can open.** Requests, incidents and articles are searched on the desk being worked in (`X-Desk`); channels and alerts across the workspace. Never cache results across users.
+
+### Saved views
+
+A view is a saved filter over `requests`, `alerts` or `incidents`. It holds no copy: opening it runs the filter again as the person opening it.
+
+| Call | Body | |
+|---|---|---|
+| `GET /v1/agent/views` | | `{ "views": [...], "suggested": [...] }`. Mine first, then the team's shared ones. `suggested` are ready-made `ViewInput`s to offer. |
+| `POST /v1/agent/views` | `ViewInput` | `201` with the view. |
+| `PUT /v1/agent/views/:id` | `ViewInput` | Its owner or an administrator; otherwise `403 not_your_view`. |
+| `DELETE /v1/agent/views/:id` | | Same rule. |
+| `GET /v1/agent/views/:id/results` | | `{ "view", "rows": [...], "total" }`, up to 200 rows. `409 other_desk` if it is a view of the other desk. |
+| `POST /v1/agent/views/preview` | `{ "record", "filters", "sort" }` | The rows a filter would match, without saving. |
+
+```json
+{
+  "name": "Waiting on Engineering",
+  "record": "requests",
+  "shared": true,
+  "filters": { "team_id": "…", "waiting_on": "team" },
+  "columns": ["reference", "subject", "customer", "due"],
+  "sort": "due"
+}
+```
+
+Filters, all optional. Requests: `status` (`open` default, `resolved`, `closed`, `any`), `waiting_on` (`team`, `customer`, `third_party`), `team_id`, `assignee` (`"me"`, `"unassigned"`, or an id), `priority`, `topic`, `due` (`overdue`, `soon`), `in_incident` (boolean), `field` (`{ "key", "value" }`, a custom field), `text`. Alerts: `state` (as in section 10), `min_severity`, `integration_id`, `team_id`. Incidents: `status`, `lead` (`"me"` or an id). `"me"` means whoever is looking, so a shared view of "mine" is each person's own.
+
+Request rows carry `id, reference, subject, status, waiting_on, priority, topic, desk, team, assignee, customer, due, updated, created, fields`. Columns are those names, or `field:<key>` for a custom field. Alert rows: `id, title, status, severity, service, environment, app, channel, owner, acknowledged_by, fired`. Incident rows: `id, title, status, lead, requests, updated, created`.
+
+### Reminders
+
+A reminder is the signed-in person's own. It changes nothing about what it is on: not the owner, not the queue, not when the team's reply is due.
+
+| Call | Body | |
+|---|---|---|
+| `GET /v1/agent/reminders` | | Those not yet done, soonest first. `accessible: false` when what it was about can no longer be opened. |
+| `POST /v1/agent/reminders` | exactly one of `ticket_id`, `post_id`, `alert_id`, `incident_id`; `due_at` (ISO time, or null to save with no time); `note` (up to 300 characters) | `201 { "id" }`. `404` if the thing is not theirs to see, `422 in_the_past`. |
+| `PATCH /v1/agent/reminders/:id` | `{ "done": true }` or `{ "due_at": "…" }` | Done with it, or move it. |
+| `POST /v1/agent/activity/:id/snooze` | `{ "until": "…" }` | "Not now" on an Activity line: it is marked read and comes back as a reminder. |
+
+When a reminder comes due (checked every minute) it appears in Activity with `kind: "reminder"`, the usual `where`, and `note` holding what the person wrote to themselves.
+
+### AI catch-up
+
+```http
+POST /v1/agent/posts/1198/catch-up
+POST /v1/agent/incidents/3f2a…/catch-up
+```
+
+Needs `requests.work`. Summarises one thread or one incident for someone who was not there.
+
+```json
+{
+  "title": "A thread in #payments-help",
+  "sections": [
+    { "heading": "FACTS", "points": [ { "text": "The export worker times out after 30 seconds.", "sources": [1, 2], "unverified": false } ] },
+    { "heading": "NEXT ACTIONS", "points": [ { "text": "Someone should tell the customer.", "sources": [], "unverified": true } ] }
+  ],
+  "sources": [ { "n": 1, "kind": "post", "id": "1198", "author": "Tunde", "at": "…", "excerpt": "Exports are failing for Acme…" } ],
+  "unverified": 1,
+  "based_on": { "items": 4 }
+}
+```
+
+- `heading` is `FACTS`, `DECISIONS`, `OPEN QUESTIONS` or `NEXT ACTIONS`; a heading with nothing under it is left out.
+- Each point's `sources` are numbers into `sources`. `kind` is `post` (a channel post id), `update` (an incident update id) or `alert`. Let the reader open the message a point rests on.
+- **`unverified: true` means the model named no message for the point, or one that was not in the discussion.** Show it as such. Do not present it as fact.
+- Label the whole thing as written by AI. It is for reading; nothing in it is sent anywhere.
+- Errors: `404` when the thread or incident is not theirs to read (nothing is sent to a model), `422 nothing_to_read` for fewer than two messages, `403 ai_disabled`, `503 ai_not_configured`, `502 ai_failed`.
+
+### Why a request is where it is
+
+```http
+GET /v1/agent/tickets/0b7e…/why
+```
+
+```json
+{
+  "reference": "ACM-K2E6Q",
+  "now": { "queue": "Identity", "owner": null },
+  "steps": [
+    { "at": "…", "by": null, "automatic": false, "what": "It arrived with the topic “access” and started in the General queue." },
+    { "at": "…", "by": "Automation", "automatic": true, "what": "Automation moved it to the Identity queue." }
+  ],
+  "rules": [
+    { "id": "88", "rule_id": "…", "name": "Access requests go to Identity", "version": 1, "at": "…", "outcome": "applied",
+       "because": ["Its topic is “access”."],
+       "did": [ { "says": "Move it to the Identity queue.", "done": true, "why_not": null } ] }
+  ]
+}
+```
+
+Every sentence is ready to show as it is. `outcome` is `applied`, `would_apply` (the rule was in test mode) or `skipped_loop`.
+
+### Articles from discussions
+
+`POST /v1/agent/posts/:id/article` and `POST /v1/agent/tickets/:id/article` (both need `knowledge.write`, optional `{ "title" }`) start a **draft** article from a thread, or from what the team wrote on a request. Articles gain `needs_review`, `reviewed_at`, `reviewed_by`, `drafted_by`, `source_post_id`, `source_ticket_id`, `source_channel_id`. A draft with `needs_review: true` cannot be published (`422 review_needed`) until `POST /v1/agent/articles/:id/review` is called by someone other than its drafter (`403 second_reader_needed`). `GET /v1/agent/articles/:id/revisions` lists what it said before each change.
+
+## 13. Keeping up to date
 
 Nothing is pushed yet. Ask again:
 
@@ -624,7 +755,7 @@ Nothing is pushed yet. Ask again:
 
 Stop asking while the app is in the background.
 
-## 13. Not available yet
+## 14. Not available yet
 
 So nobody builds against something that is not there:
 
@@ -633,4 +764,4 @@ So nobody builds against something that is not there:
 - **Single sign-on from a native app** has not been tried.
 - **Connecting apps, alert rules, planned work and Slack** are administration, done in the web desk under Settings (`/v1/admin/integrations`, `/v1/admin/slack`). They are not part of this contract; ask if the mobile app needs them.
 - **Editing a channel post's record link, reactions, direct messages** are not built.
-- **Searching channels and discussions** is phase 3. `GET /v1/agent/search` covers requests only.
+- **Automation rules, their dry run and their versions** are administration, done in the web desk (`/v1/admin/automations`).

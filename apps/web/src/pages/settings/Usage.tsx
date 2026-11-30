@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Loading } from "../../components/Loading.tsx";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
 import { api, type Me, type Usage } from "../../lib/api.ts";
 
@@ -42,7 +43,7 @@ export function UsageSettings({ me, onError }: { me: Me; onError: (caught: unkno
     return (
       <>
         <PageHeading trail={`${me.workspace.name} / Settings`} title="Usage" />
-        <p className="text-muted">Loading…</p>
+        <Loading />
       </>
     );
   }

@@ -155,6 +155,8 @@ export function registerAgentApi(
       permissions: staff.permissions,
       // The public demo's visitor: the desk says so, and says that nothing is saved.
       demo: staff.demoVisitor,
+      // The platform's support team, looking with this workspace's permission. Read-only.
+      support: staff.supportVisitor,
       // The desks this person has been given, and the one this answer is for.
       desks: staff.desks,
       desk: staff.desk,

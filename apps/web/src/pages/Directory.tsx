@@ -1,4 +1,5 @@
 import { ArrowLeft, Contact, Hash, Pencil, Search, UsersRound } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type DirectoryPerson, type DirectoryTeam, type Me } from "../lib/api.ts";
@@ -118,7 +119,7 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
                 )}
               </div>
 
-              {people === null && <p className="text-muted">Loading…</p>}
+              {people === null && <Loading />}
 
               {view === "people" && (
                 <ul className="grid gap-3 sm:grid-cols-2">

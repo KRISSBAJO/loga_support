@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loading } from "../components/Loading.tsx";
 import { api, type StaffPreferences } from "../lib/api.ts";
 
 const CHOICES: { key: keyof StaffPreferences; label: string; detail: string }[] = [
@@ -48,7 +49,7 @@ export function Preferences({ onClose }: { onClose: () => void }) {
         </h2>
         <p className="mt-1 text-muted">These are your own notifications. They do not affect your teammates.</p>
 
-        {preferences === null && !failed && <p className="mt-5 text-muted">Loading…</p>}
+        {preferences === null && !failed && <Loading />}
         {preferences && (
           <ul className="mt-5 space-y-4">
             {CHOICES.map((choice) => (

@@ -1,4 +1,5 @@
 import { Download } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type AuditEntry, type AuditFacets, type AuditFilter } from "../../lib/api.ts";
@@ -182,7 +183,7 @@ export function AuditLogSettings({ onError }: { onError: (caught: unknown) => vo
         </a>
       </div>
 
-      {entries === null && <p className="text-muted">Loading…</p>}
+      {entries === null && <Loading />}
       {entries?.length === 0 && <p className="rounded-3xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">Nothing matches.</p>}
       {entries && entries.length > 0 && (
         <div className="overflow-hidden rounded-3xl border border-line shadow-card">

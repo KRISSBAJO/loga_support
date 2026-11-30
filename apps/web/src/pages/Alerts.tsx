@@ -1,4 +1,5 @@
 import { ArrowLeft, BellOff, CheckCircle2, Eye, Hash, MessageSquare, Siren, TriangleAlert, UserRound } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCard, AppAvatar, AppBadge, SeverityTag, StatusTag } from "../components/AlertCard.tsx";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -145,7 +146,7 @@ export function Alerts({ me, openingId, onBack, onOpenThread, onOpenIncident, on
                 ))}
               </div>
 
-              {alerts === null && <p className="text-muted">Loading…</p>}
+              {alerts === null && <Loading />}
               {alerts !== null && alerts.length === 0 && (
                 <div className="rounded-3xl border border-line px-6 py-14 text-center">
                   <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-stage">
@@ -242,7 +243,7 @@ function OneAlert(props: {
       </>
     );
   }
-  if (!alert) return <p className="text-muted">Loading…</p>;
+  if (!alert) return <Loading />;
   if (making) {
     return (
       <MakeIncident

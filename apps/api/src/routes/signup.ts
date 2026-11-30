@@ -98,6 +98,10 @@ export function registerSignupApi(app: FastifyInstance, pool: Pool, config: Conf
     if (body.website || age < config.signupMinSeconds) {
       // A script. It is told what a person would be told, and nothing is created or sent.
       request.log.warn({ reason: body.website ? "hidden field filled" : "sent too quickly" }, "registration ignored");
+      // Counted for the operators, with no name and no address: why, when, and the part of the email after the @.
+      await pool
+        .query("INSERT INTO signup_blocks (reason, email_domain) VALUES ($1, $2)", [body.website ? "hidden_field" : "too_fast", body.email.split("@")[1]?.toLowerCase().slice(0, 255) ?? null])
+        .catch(() => undefined);
       return reply.code(204).send();
     }
     await startSignup(pool, config, {

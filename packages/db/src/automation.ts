@@ -152,6 +152,39 @@ export function matches(conditions: AutomationConditions, facts: Omit<Facts, "id
   return true;
 }
 
+/** One condition of a rule, held against one request: whether it is true, and the two things compared. */
+export interface ConditionCheck {
+  condition: keyof AutomationConditions;
+  holds: boolean;
+  /** What the rule asks for. An id, for the caller to put a name to, except for topic and contains. */
+  wants: string;
+  /** What the request has. */
+  has: string | null;
+}
+
+/**
+ * The same judgement as `matches`, shown working: every condition the rule
+ * states, and whether this request meets it. A rule applies when all hold.
+ * This is what "why did this rule act on this request?" is answered from.
+ */
+export function explainMatch(conditions: AutomationConditions, facts: RequestFacts): ConditionCheck[] {
+  const checks: ConditionCheck[] = [];
+  if (conditions.topic) checks.push({ condition: "topic", holds: conditions.topic === facts.category, wants: conditions.topic, has: facts.category });
+  if (conditions.application_id) checks.push({ condition: "application_id", holds: conditions.application_id === facts.application_id, wants: conditions.application_id, has: facts.application_id });
+  if (conditions.organization_id) checks.push({ condition: "organization_id", holds: conditions.organization_id === facts.organization_id, wants: conditions.organization_id, has: facts.organization_id });
+  if (conditions.team_id) checks.push({ condition: "team_id", holds: conditions.team_id === facts.team_id, wants: conditions.team_id, has: facts.team_id });
+  if (conditions.contains) {
+    const text = `${facts.subject}\n${facts.latest ?? ""}`.toLowerCase();
+    const wanted = conditions.contains.split(",").map((phrase) => phrase.trim().toLowerCase()).filter(Boolean);
+    const found = wanted.find((phrase) => text.includes(phrase)) ?? null;
+    checks.push({ condition: "contains", holds: wanted.length === 0 || found !== null, wants: wanted.join(", "), has: found });
+  }
+  return checks;
+}
+
+/** What a rule's conditions are judged on. */
+export type RequestFacts = Omit<Facts, "id" | "desk" | "status" | "contact_id">;
+
 // ---- Acting ------------------------------------------------------------------
 
 type Done = AutomationAction & { done: boolean; why?: string };
@@ -241,14 +274,18 @@ async function guard(tx: Tx, ruleId: string, ticketId: string): Promise<boolean>
 }
 
 async function record(tx: Tx, workspaceId: string, rule: AutomationRule, ticketId: string, outcome: string, actions: unknown[]): Promise<void> {
-  await tx.query("INSERT INTO automation_runs (workspace_id, rule_id, ticket_id, trigger, outcome, actions) VALUES ($1, $2, $3, $4, $5, $6)", [
+  // The version of the rule that ran is kept with the run, so it can be explained after the rule has changed.
+  await tx.query(
+    `INSERT INTO automation_runs (workspace_id, rule_id, ticket_id, trigger, outcome, actions, rule_version)
+     VALUES ($1, $2, $3, $4, $5, $6, (SELECT max(version) FROM automation_rule_versions WHERE rule_id = $2))`, [
     workspaceId,
     rule.id,
     ticketId,
     rule.trigger,
     outcome,
     JSON.stringify(actions),
-  ]);
+  ],
+  );
 }
 
 /** Applies one rule to one request, or records why it did not. Returns false once the request is resolved. */
