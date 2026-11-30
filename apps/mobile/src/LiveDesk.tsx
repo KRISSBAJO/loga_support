@@ -1,3 +1,4 @@
+import {ResponseList, ResponseRecord} from "./ResponseDesk";
 import {ReplyTools, TicketContext, Tool, scanLabel} from "./TicketWork";
 import { QueueTag } from "./QueueTag";
 import {FeedHeader,Sheet,s as feed} from "./FeedChrome";
@@ -51,7 +52,7 @@ export function LiveDesk(props: Props) {
   const onSignal=useCallback((event:string)=>{
     const screen=currentScreen.current;
     if(event==="activity")refreshBadge();
-    if(screen==="Home"||((screen==="Inbox"||screen==="Ticket"||screen==="Saved view")&&event==="changed")||(event==="activity"&&screen==="Activity")||(event==="channels"&&["Channel","Channels","Thread"].includes(screen))||(event==="alerts"&&screen==="Alert"))setStreamRevision(n=>n+1);
+    if(screen==="Home"||((screen==="Inbox"||screen==="Ticket"||screen==="Saved view")&&event==="changed")||(event==="activity"&&screen==="Activity")||(event==="channels"&&["Channel","Channels","Thread"].includes(screen))||(event==="alerts"&&["Alert","Alerts","Incident","Incidents"].includes(screen)))setStreamRevision(n=>n+1);
   },[refreshBadge]);
   useWorkspaceStream(props.origin,activeDesk,onSignal);
   useEffect(() => {
@@ -100,7 +101,7 @@ export function LiveDesk(props: Props) {
       {stack.length > 1 && <Pressable accessibilityRole="button" accessibilityLabel={"Back to "+stack[stack.length-2].screen} onPress={back} style={[s.backLink,{alignSelf:"flex-start",paddingHorizontal:20,minHeight:44}]}><View style={s.backChevron}/><Text style={s.backText}>{stack[stack.length-2].screen}</Text></Pressable>}
     </>}
     {route.screen === "Account" ? <ScrollView contentContainerStyle={s.page}>{props.account}</ScrollView> :
-      <Page streamRevision={streamRevision} refreshBadge={refreshBadge} unread={unread} draftStore={draftStore} key={JSON.stringify([activeDesk,route])} {...props} profile={{...props.profile,desk:activeDesk}} route={route} open={target => setStack(old => (target.screen==="Activity" || target.screen==="Channels") && target.screen===route.screen && !target.cursor ? [...old.slice(0,-1),target] : target.screen === "Inbox" && route.screen === "Inbox" && !target.cursor ? [{...target}] : [...old,target])} select={select}/>}
+      <Page streamRevision={streamRevision} refreshBadge={refreshBadge} unread={unread} draftStore={draftStore} key={JSON.stringify([activeDesk,route])} {...props} profile={{...props.profile,desk:activeDesk}} route={route} open={target => setStack(old => target.screen==="Alerts" && route.screen==="Alerts" ? [...old.slice(0,-1),target] : (target.screen==="Activity" || target.screen==="Channels") && target.screen===route.screen && !target.cursor ? [...old.slice(0,-1),target] : target.screen === "Inbox" && route.screen === "Inbox" && !target.cursor ? [{...target}] : [...old,target])} select={select}/>}
     {route.screen !== "Ticket" && <BottomNav active={stack[0].screen} select={select}/>}
   </KeyboardAvoidingView>;
 }
@@ -175,7 +176,8 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
         if (me?.membership_id !== profile.membership_id) { if (!current.signal.aborted) expiration.current(); return; }
         const result = await loadPage(client,route,me);
         if (current.signal.aborted) return;
-        setData(result); setOffline(false); setError(""); setWritable((route.screen==="Activity" || route.screen==="Reminders" || me.permissions.includes("requests.work")) && !me.demo && !me.support && !me.billing.paused);
+        const permission = route.screen==="Alert" || route.screen==="Incident" ? "incidents.manage" : "requests.work";
+        setData(result); setOffline(false); setError(""); setWritable((route.screen==="Activity" || route.screen==="Reminders" || me.permissions.includes(permission)) && !me.demo && !me.support && !me.billing.paused);
         // Only acknowledge content actually displayed by this reader.
         const readTarget = route.screen === "Ticket" ? {ticket_id:route.id} : route.screen === "Thread" ? {thread_id:route.id} : undefined;
         const newest = result.kind === "posts" && result.posts[0]?.id;
@@ -301,6 +303,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       openActivity={()=>select("Activity")}
       openActivityItem={item=>{const target=activityDestination(item);if(target)open(target);else select("Activity");}}
       openAlert={id=>open({screen:"Alert",id})}
+      openAlerts={()=>open({screen:"Alerts"})}
       openChannel={(id,name)=>open({screen:"Channel",id,name})}
       acknowledge={id=>controls.run(async client=>{await client.post("alerts/"+id+"/acknowledge",{});})}
       take={id=>controls.run(async client=>{await client.post("tickets/"+id+"/assign",{assignee_id:profile.membership_id});})}
@@ -366,14 +369,11 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       {!data.posts.length&&<Text style={ui.copy}>No posts yet.</Text>}
       {route.screen==="Channel"&&data.next&&!pins&&<Action label="Older posts" press={()=>open({...route,cursor:data.next!})}/>}
     </>}
+    {data?.kind==="activity" && <View style={ui.actions}><Action label="Alerts inbox" press={()=>open({screen:"Alerts"})}/><Action label="Incidents" press={()=>open({screen:"Incidents"})}/></View>}
     {data?.kind==="activity" && route.screen==="Activity" && <ActivityFeed {...controls} items={data.items} unread={unread} filter={route.filter??"all"} next={data.next}/>}
     {data?.kind==="reminders" && <LaterList {...controls} items={data.items}/>}
-    {data?.kind==="record" && <View style={ui.group}><Text style={ui.main}>{data.detail.title}</Text>
-      <Text style={ui.meta}>{[data.detail.status,data.detail.severity,data.detail.owner_name??data.detail.lead_name].filter(Boolean).join(" · ")}</Text>
-      {data.detail.updates?.map(u=><Text style={ui.copy} key={u.id}>{u.body}</Text>)}
-      {data.detail.post_id&&<Action label="Open alert thread" press={()=>open({screen:"Thread",id:data.detail.post_id!,channel:data.detail.channel_name??"Channel"})}/>}
-      {data.detail.channel&&<Action label={"# "+data.detail.channel.name} press={()=>open({screen:"Channel",id:data.detail.channel!.id,name:data.detail.channel!.name})}/>}
-    </View>}
+    {data?.kind==="responseList" && (route.screen==="Alerts" || route.screen==="Incidents") && <ResponseList {...controls} route={route} rows={data.rows}/>}
+    {data?.kind==="record" && (route.screen==="Alert" || route.screen==="Incident") && <ResponseRecord {...controls} error={error} detail={data.detail} screen={route.screen} desk={desk} profile={profile}/>}
 
   </ScrollView>
   {showEditor&&data?.kind==="posts"&&<View style={{paddingHorizontal:18,paddingVertical:8,backgroundColor:"white",borderTopWidth:StyleSheet.hairlineWidth,borderColor:"#dedade"}}>

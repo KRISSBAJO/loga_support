@@ -50,6 +50,7 @@ type Props = {
   openActivity: () => void;
   openActivityItem: (item: Activity) => void;
   openAlert: (id: string) => void;
+  openAlerts?: () => void;
   openChannel: (id: string, name: string) => void;
   acknowledge?: (alertId: string) => void;
   take?: (ticketId: string) => void;
@@ -302,6 +303,7 @@ export function HomeScreen(props: Props) {
           </View>
         </View>
       ))}
+      {props.openAlerts && summary.alerts.length>0 && <Tap label="View alerts inbox" onPress={props.openAlerts} style={s.alertSecondary}><Text style={s.alertSecondaryText}>View alerts inbox</Text></Tap>}
       {counts.alerts > summary.alerts.length && (
         <Text style={s.muted}>
           and {counts.alerts - summary.alerts.length} more firing with nobody on {counts.alerts - summary.alerts.length === 1 ? "it" : "them"}.

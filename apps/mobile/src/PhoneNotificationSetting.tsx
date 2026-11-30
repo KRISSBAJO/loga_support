@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import {NotificationPreferences} from "./NotificationPreferences";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { ApiError, type Profile } from "./agentApi";
 import { disablePush, enablePush, phonePushEnabled } from "./mobilePush";
@@ -68,6 +69,7 @@ export function PhoneNotificationSetting({ origin, profile }: { origin:string; p
         <Text style={styles.retry}>Check again</Text>
       </Pressable>}
     </View>}
+    <NotificationPreferences key={profile.membership_id} origin={origin} readOnly={!!profile.support||profile.demo||profile.billing.paused}/>
   </View>;
 }
 

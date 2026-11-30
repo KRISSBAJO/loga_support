@@ -14,6 +14,7 @@ export type Route =
   | { screen: "Customer history"; contactId: string; desk: string; cursor?: string }
   | { screen:"Saved views" } | { screen:"Saved view"; id:string }
   | { screen:"Reminders" }
+  | {screen:"Alerts"; state?:AlertState} | {screen:"Incidents"}
   | { screen: "Alert" | "Incident"; id:string; desk?:string; activityId?:string }
   | {screen:"Article"; id:string}
   | { screen: "Search"; type?:string; query: string; cursor?: string }
@@ -59,10 +60,20 @@ export function activityDestination(item: Pick<Activity, "accessible" | "where">
   return { screen: "Thread", id: target.thread_id, channel: target.channel_name, focus: target.post_id ?? undefined };
 }
 
-export type RecordDetail = {title:string; status:string; severity?:string; lead_name?:string; owner_name?:string; post_id?:string; channel_name?:string; channel?:{id:string;name:string}; updates?:{id:string;body:string}[]};
+export const alertStates = {open:"Open",unacknowledged:"Unacknowledged",mine:"Mine",resolved:"Resolved",suppressed:"Suppressed",all:"All"} as const;
+export type AlertState = keyof typeof alertStates;
+export type RecordDetail = {
+  id:string; title:string; status:string; summary?:string; severity?:string; service?:string; fired_at?:string;
+  acknowledged_at?:string; suppressed?:boolean; incident_id?:string; lead_name?:string; lead_id?:string; owner_name?:string;
+  post_id?:string; channel_name?:string; channel?:{id:string;name:string}; open_requests?:number;
+  history?:{id:string;kind:string;occurred_at:string;actor:string|null}[];
+  linked?:{id:string;reference:string;subject:string}[]; linked_alerts?:{id:string;title:string}[];
+  updates?:{id:string;body:string;author:string|null;audience:string;kind:string;created_at:string}[];
+};
 type Data =
   | {kind:"home"; summary:HomeSummary}
   | {kind:"reminders";items:Reminder[]}
+  | {kind:"responseList";rows:RecordDetail[]}
   | {kind:"record"; detail:RecordDetail}
   | { kind: "search"; tickets: Ticket[]; next_cursor?: string | null }
   | {kind:"article";article:Article}
@@ -151,6 +162,8 @@ export async function loadPage(client: ReturnType<typeof agentClient>, route: Ro
     case "Saved views": return {kind:"views", ...(await read<{views:SavedView[]}>("views"))};
     case "Saved view": return {kind:"view", ...(await read<{view:SavedView; rows:ViewRow[]; total:number}>("views/"+route.id+"/results"))};
     case "Ticket": return { kind: "ticket", ticket: await read<TicketDetail>("tickets/" + route.id) };
+    case "Alerts": return {kind:"responseList",rows:(await read<{alerts:RecordDetail[]}>("alerts?state="+(route.state??"open"))).alerts};
+    case "Incidents": return {kind:"responseList",rows:(await read<{incidents:RecordDetail[]}>("incidents")).incidents};
     case "Alert": case "Incident": return {kind:"record",detail:await read<RecordDetail>((route.screen==="Alert"?"alerts/":"incidents/")+route.id)};
     case "Channels": return { kind: "channels", ...(await read<{ channels: Channel[] }>("channels"+(route.archived?"?archived=true":""))) };
     case "Channel": {
