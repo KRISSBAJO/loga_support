@@ -1,7 +1,8 @@
-import { KeyRound } from "lucide-react";
+import { KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api.ts";
 import { fieldClass, pillButton, primaryPill } from "../lib/ui.tsx";
+import { Field, IconTile, SectionHeading } from "./SettingsKit.tsx";
 
 // Choosing a new password. It asks for the current one, unless the person
 // has just come in through a link sent to their email: that is how someone
@@ -42,54 +43,56 @@ export function PasswordChange() {
   }
 
   return (
-    <section aria-labelledby="password-heading" className="mt-6">
-      <h3 id="password-heading" className="text-[13px] font-semibold uppercase tracking-wide text-muted">
-        Password
-      </h3>
+    <section aria-labelledby="password-heading" className="border-t border-line px-7 py-6">
+      <SectionHeading id="password-heading" icon={ShieldCheck} title="Password" />
       {!open && (
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line px-4 py-3.5">
+          <IconTile icon={KeyRound} tone="plain" size="sm" />
+          <div className="min-w-0 flex-1 basis-48">
+            <p className="font-semibold">Your password</p>
+            <p className="mt-0.5 text-[13px] leading-relaxed text-muted">
+              {needsCurrent === false
+                ? "You came in with a sign-in link, so you can set a new one without the old one for the next half hour."
+                : "Used to sign in to the desk."}
+            </p>
+          </div>
           <button type="button" className={pillButton} onClick={() => (setOpen(true), setDone(false))}>
-            <KeyRound size={14} aria-hidden="true" />
             Change password
           </button>
-          {needsCurrent === false && <span className="text-[13px] text-muted">You came in with a sign-in link, so you can set a new one without the old one for the next half hour.</span>}
         </div>
       )}
       {done && (
-        <p role="status" className="mt-2 rounded-lg bg-primary-soft px-3 py-2 text-[13px] text-primary-ink">
+        <p role="status" className="mt-3 rounded-2xl bg-verified-soft px-4 py-2.5 text-[13px] text-verified">
           Your password is changed. Anywhere else you were signed in has been signed out.
         </p>
       )}
       {open && (
-        <form onSubmit={save} className="mt-2 space-y-3">
+        <form onSubmit={save} className="mt-4 space-y-4 rounded-2xl bg-stage px-5 py-5">
           {needsCurrent ? (
-            <label className="block">
-              <span className="block text-[13px] text-muted">Current password</span>
-              <input type="password" className={`${fieldClass} mt-1 py-1.5`} value={current} onChange={(event) => setCurrent(event.target.value)} autoComplete="current-password" required />
-            </label>
+            <Field label="Current password">
+              <input type="password" className={fieldClass} value={current} onChange={(event) => setCurrent(event.target.value)} autoComplete="current-password" required />
+            </Field>
           ) : (
-            <p className="text-[13px] text-muted">You came in with a sign-in link, so the old password is not needed.</p>
+            <p className="text-[13px] leading-relaxed text-muted">You came in with a sign-in link, so the old password is not needed.</p>
           )}
-          <label className="block">
-            <span className="block text-[13px] text-muted">New password, at least 10 characters</span>
-            <input type="password" className={`${fieldClass} mt-1 py-1.5`} value={next} onChange={(event) => setNext(event.target.value)} autoComplete="new-password" minLength={10} maxLength={200} required />
-          </label>
-          <label className="block">
-            <span className="block text-[13px] text-muted">New password again</span>
-            <input type="password" className={`${fieldClass} mt-1 py-1.5`} value={again} onChange={(event) => setAgain(event.target.value)} autoComplete="new-password" minLength={10} maxLength={200} required />
-          </label>
-          {needsCurrent && <p className="text-[13px] text-muted">Forgotten it? Sign out, choose "Email me a sign-in link", and come back here within half an hour.</p>}
+          <Field label="New password, at least 10 characters">
+            <input type="password" className={fieldClass} value={next} onChange={(event) => setNext(event.target.value)} autoComplete="new-password" minLength={10} maxLength={200} required />
+          </Field>
+          <Field label="New password again">
+            <input type="password" className={fieldClass} value={again} onChange={(event) => setAgain(event.target.value)} autoComplete="new-password" minLength={10} maxLength={200} required />
+          </Field>
+          {needsCurrent && <p className="text-[13px] leading-relaxed text-muted">Forgotten it? Sign out, choose "Email me a sign-in link", and come back here within half an hour.</p>}
           {problem && (
-            <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
+            <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-2.5 text-[13px] text-danger">
               {problem}
             </p>
           )}
-          <div className="flex gap-2">
-            <button type="submit" className={primaryPill} disabled={busy || next.length < 10 || !again || (needsCurrent === true && !current)}>
-              Save new password
-            </button>
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
             <button type="button" className={pillButton} onClick={() => (setOpen(false), setProblem(null))}>
               Cancel
+            </button>
+            <button type="submit" className={primaryPill} disabled={busy || next.length < 10 || !again || (needsCurrent === true && !current)}>
+              Save new password
             </button>
           </div>
         </form>

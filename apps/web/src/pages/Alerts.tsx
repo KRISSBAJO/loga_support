@@ -1,9 +1,11 @@
 import { useLive } from "../lib/live.ts";
-import { ArrowLeft, BellOff, CheckCircle2, Eye, Hash, MessageSquare, Siren, TriangleAlert, UserRound } from "lucide-react";
+import { Activity, ArrowLeft, BellOff, CheckCircle2, Eye, Hash, History, MessageSquare, Siren, TriangleAlert, UserRound } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCard, AppAvatar, AppBadge, SeverityTag, StatusTag } from "../components/AlertCard.tsx";
-import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { AckTag, AlertCard, AppAvatar, AppBadge, SeverityTag, SeverityTile, StatusTag } from "../components/AlertCard.tsx";
+import { DESK_PAGE, DESK_ROW, DeskHeader, FilterChips, LIST_CARD, Meta, Toolbar } from "../components/DeskKit.tsx";
+import { NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { BackLink, EmptyState, Field, FormPage, SectionHeading, SETTINGS_CARD } from "../components/SettingsKit.tsx";
 import { api, ApiError, can, type AlertCardData, type AlertDetail, type AlertState, type DirectoryPerson, type Me } from "../lib/api.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
@@ -13,7 +15,6 @@ import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx"
 // Activity on purpose. Activity is what needs one person; this is what needs
 // the team, until someone says "I am on it".
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const STATES: { id: AlertState; label: string; icon: typeof Siren }[] = [
   { id: "open", label: "Firing", icon: Siren },
   { id: "unacknowledged", label: "Nobody on it", icon: TriangleAlert },
@@ -61,6 +62,41 @@ function told(entry: AlertDetail["history"][number]): string {
   }
 }
 
+/** The colour of a history line's dot on the timeline: red when it fired, green when it ended, and so on. */
+function dotFor(kind: string): string {
+  switch (kind) {
+    case "fired":
+    case "refired":
+    case "reopened":
+      return "bg-danger ring-danger-soft";
+    case "resolved":
+    case "closed":
+      return "bg-verified ring-verified-soft";
+    case "acknowledged":
+    case "assigned":
+    case "incident":
+      return "bg-ink ring-stage";
+    case "escalated":
+    case "announced":
+      return "bg-note-ink ring-note";
+    default:
+      return "bg-line-strong ring-stage";
+  }
+}
+
+/** One quiet line about an alert in the list: where it comes from, how long, and who has it. */
+function alertMeta(alert: AlertCardData) {
+  return [
+    <span key="app" className="font-medium text-ink">{alert.app.name}</span>,
+    alert.service,
+    alert.environment,
+    alert.status === "firing" ? `since ${timeAgo(alert.fired_at)}` : `resolved ${timeAgo(alert.resolved_at ?? alert.fired_at)}`,
+    alert.acknowledged_by ? `acknowledged by ${alert.acknowledged_by}` : null,
+    alert.owner_name ? `owner ${alert.owner_name}` : null,
+    alert.channel_name ? `#${alert.channel_name}` : null,
+  ];
+}
+
 interface Props {
   me: Me;
   /** An alert to open on. */
@@ -106,6 +142,8 @@ export function Alerts({ me, openingId, onBack, onOpenThread, onOpenIncident, on
     onChanged();
   };
 
+  const current = STATES.find((entry) => entry.id === state);
+
   return (
     <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
       <nav aria-label="Alerts" className={`${RAIL} hidden w-60 p-4 md:flex`}>
@@ -131,7 +169,7 @@ export function Alerts({ me, openingId, onBack, onOpenThread, onOpenIncident, on
       </nav>
 
       <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
-        <div className="mx-auto max-w-3xl px-5 py-8 sm:px-10 sm:py-12">
+        <div className={DESK_PAGE}>
           {openId ? (
             <OneAlert id={openId} me={me} mayWork={mayWork} onBack={() => setOpenId(null)} onOpenThread={onOpenThread} onOpenIncident={onOpenIncident} onChanged={changed} onFail={fail} />
           ) : (
@@ -140,56 +178,64 @@ export function Alerts({ me, openingId, onBack, onOpenThread, onOpenIncident, on
                 <ArrowLeft size={15} aria-hidden="true" />
                 Inbox
               </button>
-              <PageHeading trail="Alerts" title="What your systems are reporting">
-                Alerts raised by the apps your workspace has connected. Acknowledge one to say you are on it. Mentions and requests handed to you are in
-                Activity.
-              </PageHeading>
+              <DeskHeader
+                icon={Siren}
+                eyebrow="Alerts"
+                title="What your systems are reporting"
+                description="Alerts raised by the apps your workspace has connected. Acknowledge one to say you are on it. Mentions and requests handed to you are in Activity."
+              />
 
-              <div role="tablist" aria-label="Show" className="mb-4 flex flex-wrap gap-1.5 md:hidden">
-                {STATES.map((entry) => (
-                  <button key={entry.id} role="tab" aria-selected={state === entry.id} onClick={() => setState(entry.id)} className={`h-9 rounded-full border px-3.5 font-medium ${state === entry.id ? "border-ink bg-ink text-white" : "border-line-strong"}`}>
-                    {entry.label}
-                  </button>
-                ))}
-              </div>
+              <FilterChips label="Show" className="mb-5 md:hidden" items={STATES.map((entry) => ({ id: entry.id, label: entry.label }))} value={state} onChange={setState} />
+
+              <Toolbar>
+                <span className="font-semibold text-ink">{current?.label ?? "Alerts"}</span>
+                {alerts !== null && (
+                  <span className="tabular-nums">
+                    · {alerts.length} {alerts.length === 1 ? "alert" : "alerts"}
+                  </span>
+                )}
+                {waiting > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-danger-soft px-2.5 py-0.5 text-[11px] font-semibold text-danger">
+                    <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                    {waiting} with nobody on it
+                  </span>
+                )}
+              </Toolbar>
 
               {alerts === null && <Loading />}
               {alerts !== null && alerts.length === 0 && (
-                <div className="rounded-3xl border border-line px-6 py-14 text-center">
-                  <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-stage">
-                    <CheckCircle2 size={20} aria-hidden="true" />
-                  </span>
-                  <p className="mt-4 text-lg font-medium tracking-tight">{state === "open" || state === "unacknowledged" ? "Nothing is firing" : "Nothing here"}</p>
-                  <p className="mt-1 text-muted">
-                    {state === "open" ? "When a connected app reports trouble, it shows here and in the channel it posts to." : "No alert matches this view."}
-                  </p>
-                </div>
+                <EmptyState icon={CheckCircle2} tone="good" title={state === "open" || state === "unacknowledged" ? "Nothing is firing" : "Nothing here"}>
+                  {state === "open" ? "When a connected app reports trouble, it shows here and in the channel it posts to." : "No alert matches this view."}
+                </EmptyState>
               )}
-              <ul className="space-y-2.5">
-                {alerts?.map((alert) => (
-                  <li key={alert.id}>
-                    <button type="button" onClick={() => setOpenId(alert.id)} className={`${CARD} flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:border-line-strong`}>
-                      <AppAvatar app={alert.app} />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <StatusTag alert={alert} />
-                          <SeverityTag severity={alert.severity} />
-                          <span className="text-xs text-muted">{alert.app.name}</span>
-                        </span>
-                        <span className="mt-1 block font-semibold leading-snug">{alert.title}</span>
-                        <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-muted">
-                          {alert.service && <span>{alert.service}</span>}
-                          {alert.environment && <span>{alert.environment}</span>}
-                          <span>{alert.status === "firing" ? `since ${timeAgo(alert.fired_at)}` : `resolved ${timeAgo(alert.resolved_at ?? alert.fired_at)}`}</span>
-                          {alert.acknowledged_by ? <span>acknowledged by {alert.acknowledged_by}</span> : alert.status === "firing" && !alert.suppressed ? <span className="font-medium text-danger">nobody on it</span> : null}
-                          {alert.owner_name && <span>owner {alert.owner_name}</span>}
-                          {alert.channel_name && <span>#{alert.channel_name}</span>}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {alerts !== null && alerts.length > 0 && (
+                <ul className={LIST_CARD}>
+                  {alerts.map((alert) => {
+                    const unwatched = alert.status === "firing" && !alert.suppressed && !alert.acknowledged_by;
+                    return (
+                      <li key={alert.id}>
+                        <button type="button" onClick={() => setOpenId(alert.id)} className={`${DESK_ROW} w-full text-left ${unwatched ? "bg-danger-soft/35" : ""}`}>
+                          <SeverityTile severity={alert.severity} resolved={alert.status === "resolved"} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[15px] font-semibold leading-snug tracking-[-0.01em]">{alert.title}</span>
+                            <Meta>{alertMeta(alert)}</Meta>
+                          </span>
+                          <span className="hidden shrink-0 flex-col items-end gap-1.5 sm:flex">
+                            <StatusTag alert={alert} />
+                            <span className="flex gap-1.5">
+                              <SeverityTag severity={alert.severity} />
+                              <AckTag alert={alert} />
+                            </span>
+                          </span>
+                          <span className="flex shrink-0 flex-col items-end gap-1.5 sm:hidden">
+                            <SeverityTag severity={alert.severity} />
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </>
           )}
         </div>
@@ -237,17 +283,14 @@ function OneAlert(props: {
       props.onChanged();
     }, onFail);
 
-  const back = (
-    <button type="button" onClick={props.onBack} className={`${quietButton} -ml-2 mb-3`}>
-      <ArrowLeft size={14} aria-hidden="true" />
-      All alerts
-    </button>
-  );
+  const back = <BackLink label="All alerts" onClick={props.onBack} />;
   if (gone) {
     return (
       <>
         {back}
-        <p className="rounded-2xl border border-dashed border-line-strong px-4 py-6 text-muted">This alert does not exist, or it is in a private channel you are not a member of.</p>
+        <EmptyState icon={TriangleAlert} title="This alert cannot be shown">
+          It does not exist, or it is in a private channel you are not a member of.
+        </EmptyState>
       </>
     );
   }
@@ -273,12 +316,17 @@ function OneAlert(props: {
   return (
     <>
       {back}
-      <div className="mb-2 flex items-center gap-2 text-muted">
-        <AppAvatar app={alert.app} />
-        <span className="font-semibold text-ink">{alert.app.name}</span>
-        <AppBadge />
-        {alert.rule_name && <span className="text-xs">rule: {alert.rule_name}</span>}
-      </div>
+      <header className="mb-5 flex items-center gap-3.5">
+        <AppAvatar app={alert.app} size="lg" />
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[15px] font-semibold leading-tight tracking-tight">
+            <span className="truncate">{alert.app.name}</span>
+            <AppBadge />
+          </p>
+          <p className="mt-1 text-[13px] text-muted">{alert.rule_name ? `Raised by the rule ${alert.rule_name}` : "Reported by the app"}</p>
+        </div>
+      </header>
+
       <AlertCard alert={alert} onAcknowledge={props.mayWork ? () => void act(api.acknowledgeAlert(id), "Acknowledged") : undefined} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -323,37 +371,40 @@ function OneAlert(props: {
       </div>
 
       {props.mayWork && (
-        <label className="mt-5 flex flex-wrap items-center gap-2 font-medium">
-          Owner
-          <select className="h-9 rounded-xl border border-line bg-surface px-2.5 font-normal" value={alert.owner_id ?? ""} onChange={(event) => void act(api.assignAlert(id, event.target.value || null), event.target.value ? "Owner set" : "Owner removed")}>
-            <option value="">Nobody</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.display_name}
-                {person.id === me.membership_id ? " (me)" : ""}
-              </option>
-            ))}
-          </select>
-          <span className="text-xs font-normal text-muted">The owner is told in their Activity.</span>
-        </label>
+        <section className={`${SETTINGS_CARD} mt-8 px-6 py-5`}>
+          <SectionHeading icon={UserRound} title="Owner" />
+          <label className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="sr-only">Owner</span>
+            <select className={`${fieldClass} w-auto min-w-56`} value={alert.owner_id ?? ""} onChange={(event) => void act(api.assignAlert(id, event.target.value || null), event.target.value ? "Owner set" : "Owner removed")}>
+              <option value="">Nobody</option>
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.display_name}
+                  {person.id === me.membership_id ? " (me)" : ""}
+                </option>
+              ))}
+            </select>
+            <span className="text-[13px] text-muted">The owner is told in their Activity.</span>
+          </label>
+        </section>
       )}
 
       {alert.triggers.length > 0 && (
-        <section className="mt-8">
-          <h2 className="text-base font-semibold tracking-tight">What triggered it</h2>
-          <p className="mt-0.5 text-muted">
+        <section className="mt-10">
+          <SectionHeading icon={Activity} title="What triggered it" />
+          <p className="mt-1.5 text-[13px] text-muted">
             The {alert.triggers.length === 100 ? "latest 100" : alert.triggers.length} event{alert.triggers.length === 1 ? "" : "s"} the app sent that this alert was made from.
           </p>
-          <div className="mt-3 overflow-x-auto rounded-2xl border border-line">
+          <div className={`${SETTINGS_CARD} mt-3 overflow-x-auto`}>
             <table className="w-full text-left text-xs">
               <tbody>
                 {alert.triggers.map((trigger) => (
                   <tr key={trigger.id} className="border-b border-line last:border-0">
-                    <td className="whitespace-nowrap px-3 py-2 text-muted" title={clockTime(trigger.occurred_at)}>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-muted" title={clockTime(trigger.occurred_at)}>
                       {timeAgo(trigger.occurred_at)}
                     </td>
-                    <td className="px-3 py-2 font-mono">{trigger.event}</td>
-                    <td className="px-3 py-2 font-mono text-muted">
+                    <td className="px-4 py-2.5 font-mono font-medium">{trigger.event}</td>
+                    <td className="px-4 py-2.5 font-mono text-muted">
                       {Object.entries(trigger.fields)
                         .map(([name, value]) => `${name}=${String(value)}`)
                         .join("  ")}
@@ -366,15 +417,16 @@ function OneAlert(props: {
         </section>
       )}
 
-      <section className="mt-8">
-        <h2 className="text-base font-semibold tracking-tight">History</h2>
-        <p className="mt-0.5 text-muted">Everything that has happened to this alert, newest first. Nothing here is rewritten.</p>
-        <ol className="mt-3 space-y-0">
+      <section className="mt-10">
+        <SectionHeading icon={History} title="History" />
+        <p className="mt-1.5 text-[13px] text-muted">Everything that has happened to this alert, newest first. Nothing here is rewritten.</p>
+        <ol className="relative mt-5 space-y-5 before:absolute before:bottom-2 before:left-[5px] before:top-2 before:w-px before:bg-line">
           {alert.history.map((entry) => (
-            <li key={entry.id} className="flex gap-3 border-l-2 border-line py-2 pl-4">
+            <li key={entry.id} className="relative flex gap-4">
+              <span className={`relative mt-1.5 size-[11px] shrink-0 rounded-full ring-4 ${dotFor(entry.kind)}`} aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <p className={entry.kind === "late" ? "text-muted" : ""}>{told(entry)}</p>
-                <p className="text-xs text-muted">
+                <p className={`text-[14px] leading-snug ${entry.kind === "late" ? "text-muted" : "font-medium"}`}>{told(entry)}</p>
+                <p className="mt-0.5 text-xs text-muted">
                   <time dateTime={entry.occurred_at}>{clockTime(entry.occurred_at)}</time>
                   {Math.abs(new Date(entry.created_at).getTime() - new Date(entry.occurred_at).getTime()) > 60_000 && <> · received {clockTime(entry.created_at)}</>}
                 </p>
@@ -404,40 +456,47 @@ function MakeIncident(props: { alert: AlertDetail; people: DirectoryPerson[]; me
     }
   }
   return (
-    <>
-      <button type="button" onClick={props.onBack} className={`${quietButton} -ml-2 mb-3`}>
-        <ArrowLeft size={14} aria-hidden="true" />
-        Back to the alert
-      </button>
-      <PageHeading trail="Alerts" title="Make an incident">
-        An incident gets a lead and a channel of its own. Requests about it can be linked to it, and the lead publishes what customers are told. Nothing is
-        sent to any customer by opening it.
-      </PageHeading>
-      <form onSubmit={make} className={`${CARD} max-w-xl px-6 py-6`}>
-        <label className="block font-medium">
-          What is wrong
-          <input className={`${fieldClass} mt-2`} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} required autoFocus />
-        </label>
-        <label className="mt-5 block font-medium">
-          Who leads
-          <select className={`${fieldClass} mt-2`} value={lead} onChange={(event) => setLead(event.target.value)}>
-            {props.people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.display_name}
-                {person.id === props.me.membership_id ? " (me)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="submit" disabled={busy || !title.trim()} className={primaryPill}>
-            Open the incident
-          </button>
+    <FormPage
+      back={{ label: "Back to the alert", onClick: props.onBack }}
+      icon={Siren}
+      tone="danger"
+      title="Make an incident"
+      description="An incident gets a lead and a channel of its own. Requests about it can be linked to it, and the lead publishes what customers are told."
+      onSubmit={make}
+      note="Nothing is sent to any customer by opening it."
+      actions={
+        <>
           <button type="button" onClick={props.onBack} className={pillButton}>
             Cancel
           </button>
+          <button type="submit" disabled={busy || !title.trim()} className={primaryPill}>
+            Open the incident
+          </button>
+        </>
+      }
+    >
+      <div className="flex items-center gap-3 rounded-2xl bg-stage px-4 py-3">
+        <SeverityTile severity={props.alert.severity} resolved={props.alert.status === "resolved"} />
+        <div className="min-w-0">
+          <p className="truncate text-[14px] font-semibold">{props.alert.title}</p>
+          <p className="mt-0.5 text-xs text-muted">
+            From {props.alert.app.name} · fired {timeAgo(props.alert.fired_at)}
+          </p>
         </div>
-      </form>
-    </>
+      </div>
+      <Field label="What is wrong">
+        <input className={fieldClass} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} required autoFocus />
+      </Field>
+      <Field label="Who leads" hint="The lead publishes what customers are told.">
+        <select className={fieldClass} value={lead} onChange={(event) => setLead(event.target.value)}>
+          {props.people.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.display_name}
+              {person.id === props.me.membership_id ? " (me)" : ""}
+            </option>
+          ))}
+        </select>
+      </Field>
+    </FormPage>
   );
 }

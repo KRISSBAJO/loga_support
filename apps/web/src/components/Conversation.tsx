@@ -2,16 +2,17 @@ import { EmployeePanels } from "./EmployeePanels.tsx";
 import { Route } from "lucide-react";
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
-import { ArrowRightLeft, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
+import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "../lib/toast.tsx";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
 import { api, ApiError, can, type Channel, type Discussion, type Message, PRIORITIES, PRIORITY_LABEL, type Priority, type AiAnswer, type ArticleSummary, type Counts, type Incident, type Organization, type FieldValue, type Me, type Member, type SavedReply, type TicketDetail, type TicketField, type Viewer, type Visibility } from "../lib/api.ts";
 import { AttachButton, AttachmentList, useUploads, type AttachmentLabels } from "../lib/attachments.tsx";
 import { clockTime, dueLabel } from "../lib/time.ts";
-import { Avatar, Chip, darkPill, fieldClass, IconButton, initialsOf, pillButton, primaryPill, QueueDot, quietButton, Switch } from "../lib/ui.tsx";
+import { Avatar, darkPill, fieldClass, IconButton, initialsOf, pillButton, primaryPill, QueueDot, quietButton, Switch } from "../lib/ui.tsx";
 import { IncidentTag } from "../pages/Incidents.tsx";
 import { ConfirmButton } from "../pages/Settings.tsx";
+import { StatusPill } from "./SettingsKit.tsx";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -27,6 +28,23 @@ const CUSTOMER_STATUS_LABEL = {
 };
 
 const STATUS_LABEL = { open: "Open", resolved: "Resolved", closed: "Closed" };
+const STATUS_DOT = { open: "bg-primary-ink", resolved: "bg-verified", closed: "bg-line-strong" };
+
+// The composer's quiet pickers: saved replies and article links.
+const COMPOSER_SELECT = "h-8 max-w-44 cursor-pointer rounded-full border border-line bg-surface px-3 text-xs font-medium text-muted transition-colors hover:border-line-strong hover:text-ink";
+
+const FACT_TONE = { plain: "bg-stage text-ink", warn: "bg-note text-note-ink", danger: "bg-danger-soft text-danger" };
+
+/** One fact about the request under its subject: a quiet label, an optional mark, and the value. */
+function HeaderFact({ label, lead, tone = "plain", children }: { label: string; lead?: ReactNode; tone?: keyof typeof FACT_TONE; children: ReactNode }) {
+  return (
+    <span className={`inline-flex h-8 max-w-full items-center gap-2 rounded-full px-3.5 text-[13px] leading-none ${FACT_TONE[tone]}`}>
+      <span className={tone === "plain" ? "text-muted" : "opacity-75"}>{label}</span>
+      {lead}
+      <span className="truncate font-semibold">{children}</span>
+    </span>
+  );
+}
 
 const PRESENCE_HEARTBEAT_MS = 15_000;
 const FILE_LABELS: AttachmentLabels = {
@@ -219,28 +237,18 @@ export function Conversation(props: Props) {
   return (
     <>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="shrink-0 border-b border-line px-6 pb-4 pt-5">
-          <div className="flex items-start gap-2">
-            <IconButton label="Back to inbox" onClick={props.onBack} className="-ml-2 text-muted hover:bg-ink/5 hover:text-ink lg:hidden">
-              <ChevronLeft size={18} />
-            </IconButton>
-            <div className="min-w-0 flex-1">
-              <p className="font-mono text-xs text-muted">{ticket.reference}</p>
-              <h2 className="mt-1 text-[1.375rem] font-medium leading-tight tracking-tight">{ticket.subject}</h2>
+        <header className="shrink-0 border-b border-line px-6 pb-5 pt-6 sm:px-8">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+            <div className="flex min-w-0 flex-1 basis-80 items-start gap-2">
+              <IconButton label="Back to inbox" onClick={props.onBack} className="-ml-2 text-muted hover:bg-ink/5 hover:text-ink lg:hidden">
+                <ChevronLeft size={18} />
+              </IconButton>
+              <div className="min-w-0">
+                <p className="inline-flex items-center rounded-full bg-stage px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">{ticket.reference}</p>
+                <h2 className="mt-2 text-[1.5rem] font-semibold leading-tight tracking-[-0.025em]">{ticket.subject}</h2>
+              </div>
             </div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip label="Owner">{owner}</Chip>
-              <Chip label="Status">{STATUS_LABEL[ticket.status]}</Chip>
-              {ticket.priority !== "normal" && <Chip label="Priority">{PRIORITY_LABEL[ticket.priority]}</Chip>}
-              {open ? (
-                <Chip label="Next action">{ticket.employee?.approval?.status === "pending" ? "Manager’s approval" : ticket.employee && ticket.waiting_on === "customer" ? "Waiting on employee" : WAITING_ON_LABEL[ticket.waiting_on]}</Chip>
-              ) : (
-                ticket.resolution_reason && <Chip label="Reason">{ticket.resolution_reason}</Chip>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               {open && !props.paused && ticket.assignee_id !== me.membership_id && (
                 <button onClick={() => void props.onClaim()} className={pillButton}>
                   <UserPlus size={15} aria-hidden="true" />
@@ -268,116 +276,163 @@ export function Conversation(props: Props) {
               </IconButton>
             </div>
           </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <HeaderFact
+              label="Owner"
+              lead={
+                ticket.assignee_id ? (
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-ink text-[9px] font-semibold tracking-tight text-white" aria-hidden="true">
+                    {initialsOf(owner)}
+                  </span>
+                ) : (
+                  <span className="size-4 shrink-0 rounded-md border border-dashed border-line-strong" aria-hidden="true" />
+                )
+              }
+            >
+              {owner}
+            </HeaderFact>
+            <HeaderFact label="Status" lead={<span className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[ticket.status]}`} aria-hidden="true" />}>
+              {STATUS_LABEL[ticket.status]}
+            </HeaderFact>
+            {ticket.priority !== "normal" && (
+              <HeaderFact label="Priority" tone={ticket.priority === "urgent" ? "danger" : ticket.priority === "high" ? "warn" : "plain"}>
+                {PRIORITY_LABEL[ticket.priority]}
+              </HeaderFact>
+            )}
+            {open ? (
+              <HeaderFact label="Next action">
+                {ticket.employee?.approval?.status === "pending" ? "Manager’s approval" : ticket.employee && ticket.waiting_on === "customer" ? "Waiting on employee" : WAITING_ON_LABEL[ticket.waiting_on]}
+              </HeaderFact>
+            ) : (
+              ticket.resolution_reason && <HeaderFact label="Reason">{ticket.resolution_reason}</HeaderFact>
+            )}
+          </div>
         </header>
 
         {notices && (
-          <div className="shrink-0 space-y-2 px-6 pt-4">
-            {aiError && (
-              <p role="alert" className="flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-2.5 text-xs text-danger">
-                {aiError}
-                <button onClick={() => setAiError(null)} className="shrink-0 font-medium underline-offset-2 hover:underline">
-                  Dismiss
-                </button>
-              </p>
-            )}
-
-            {summary && summary !== "loading" && (
-              <section aria-label="AI summary" className="quiet-scroll max-h-52 overflow-y-auto rounded-2xl border border-line bg-canvas px-4 py-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold text-primary-ink">
-                    <Sparkles size={13} aria-hidden="true" />
-                    AI summary
-                  </h3>
-                  <button onClick={() => setSummary(null)} className="text-xs text-muted underline-offset-2 hover:underline">
-                    Hide
+          <div className="shrink-0 px-6 pt-5 sm:px-8">
+            <div className="mx-auto max-w-3xl space-y-2.5">
+              {aiError && (
+                <p role="alert" className="flex items-center justify-between gap-3 rounded-2xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
+                  {aiError}
+                  <button onClick={() => setAiError(null)} className="shrink-0 text-xs font-semibold underline-offset-2 hover:underline">
+                    Dismiss
                   </button>
-                </div>
-                <p className="mt-2 whitespace-pre-wrap leading-relaxed">{summary.text}</p>
-                <p className="mt-2 text-xs leading-relaxed text-muted">
-                  Written by AI from {summary.based_on.messages} messages, including team-only notes. Check it against the
-                  conversation before you rely on it.
                 </p>
-              </section>
-            )}
+              )}
 
-            {others.length > 0 && (
-              <p role="status" className="flex items-center gap-2 rounded-xl bg-primary-soft px-4 py-2.5 text-xs font-medium text-primary-ink">
-                <span className="size-1.5 shrink-0 rounded-full bg-primary-ink" aria-hidden="true" />
-                {replying.length > 0
-                  ? `${names(replying)} ${replying.length === 1 ? "is" : "are"} writing a reply. Check before you send.`
-                  : `${names(viewing)} ${viewing.length === 1 ? "is" : "are"} also viewing this ticket.`}
-              </p>
-            )}
+              {summary && summary !== "loading" && (
+                <section aria-label="AI summary" className="quiet-scroll max-h-52 overflow-y-auto rounded-2xl border border-primary/30 bg-primary-soft/50 px-5 py-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-primary-ink">
+                      <Sparkles size={13} aria-hidden="true" />
+                      AI summary
+                    </h3>
+                    <button onClick={() => setSummary(null)} className="text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline">
+                      Hide
+                    </button>
+                  </div>
+                  <p className="mt-2.5 whitespace-pre-wrap text-[14px] leading-relaxed">{summary.text}</p>
+                  <p className="mt-2.5 text-xs leading-relaxed text-muted">
+                    Written by AI from {summary.based_on.messages} messages, including team-only notes. Check it against the
+                    conversation before you rely on it.
+                  </p>
+                </section>
+              )}
 
-            {resolving && (
-              <form
-                className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-canvas p-2.5"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (reason.trim()) void props.onResolve(reason.trim()).then(() => setResolving(false));
-                }}
-              >
-                <input
-                  autoFocus
-                  aria-label="Resolution reason"
-                  value={reason}
-                  onChange={(event) => setReason(event.target.value)}
-                  placeholder="Resolution reason, for example: Refund issued"
-                  className={`${fieldClass} min-w-0 flex-1 basis-56`}
-                />
-                <button type="submit" className={primaryPill}>
-                  Confirm
-                </button>
-                <button type="button" onClick={() => setResolving(false)} className={quietButton}>
-                  Cancel
-                </button>
-              </form>
-            )}
+              {others.length > 0 && (
+                <p role="status" className="flex items-center gap-2.5 rounded-2xl bg-primary-soft px-4 py-3 text-[13px] font-medium text-primary-ink">
+                  <span className="size-2 shrink-0 rounded-full bg-primary-ink" aria-hidden="true" />
+                  {replying.length > 0
+                    ? `${names(replying)} ${replying.length === 1 ? "is" : "are"} writing a reply. Check before you send.`
+                    : `${names(viewing)} ${viewing.length === 1 ? "is" : "are"} also viewing this ticket.`}
+                </p>
+              )}
+
+              {resolving && (
+                <form
+                  className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-2 pl-4 shadow-card"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (reason.trim()) void props.onResolve(reason.trim()).then(() => setResolving(false));
+                  }}
+                >
+                  <Check size={16} className="shrink-0 text-muted" aria-hidden="true" />
+                  <input
+                    autoFocus
+                    aria-label="Resolution reason"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    placeholder="Resolution reason, for example: Refund issued"
+                    className="bare h-10 min-w-0 flex-1 basis-56 bg-transparent px-1 text-sm outline-none placeholder:text-muted"
+                  />
+                  <button type="submit" className={primaryPill}>
+                    Confirm
+                  </button>
+                  <button type="button" onClick={() => setResolving(false)} className={quietButton}>
+                    Cancel
+                  </button>
+                </form>
+              )}
+            </div>
           </div>
         )}
 
-        <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6">
-          <div className="mx-auto max-w-3xl space-y-4">
+        <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-6 py-8 sm:px-8">
+          <div className="mx-auto max-w-3xl space-y-6">
             {ticket.messages.map((message) => {
               const note = message.visibility === "internal";
               const fromCustomer = message.author_type === "contact";
+              const system = message.author_type === "system";
               const author = message.author_name ?? (fromCustomer ? who : message.channel === "automation" ? "Automation" : "System");
               const delivery = deliveryNote(message, ticket.customer_email_undeliverable, ticket.customer_email_notifications);
+              const SystemIcon = message.channel === "automation" ? Bot : Info;
               return (
                 <article
                   key={message.id}
                   id={`note-${message.id}`}
-                  className={`flex items-start gap-3 ${message.reply_to_id ? "ml-10" : ""} ${window.location.hash === `#note-${message.id}` ? "rounded-2xl ring-2 ring-primary ring-offset-4" : ""}`}
+                  className={`flex items-start gap-3 ${message.reply_to_id ? "ml-12" : ""} ${window.location.hash === `#note-${message.id}` ? "rounded-2xl ring-2 ring-primary ring-offset-4" : ""}`}
                 >
-                  <Avatar name={author} tone={note ? "note" : fromCustomer ? "plain" : "primary"} />
-                  <div
-                    className={`min-w-0 flex-1 rounded-2xl border px-4 py-3.5 ${
-                      note ? "border-note-line bg-note" : fromCustomer ? "border-line bg-canvas" : "border-line bg-surface shadow-card"
-                    }`}
-                  >
-                    <header className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                      <span className="text-sm font-semibold text-ink">{author}</span>
+                  {system && !note ? (
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-stage text-muted" aria-hidden="true">
+                      <SystemIcon size={16} />
+                    </span>
+                  ) : (
+                    <span
+                      className={`grid size-9 shrink-0 place-items-center rounded-xl text-xs font-semibold tracking-tight ${
+                        note ? "bg-note text-note-ink ring-1 ring-inset ring-note-line" : fromCustomer ? "bg-stage text-ink" : "bg-ink text-white"
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {initialsOf(author)}
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <header className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                      <span className="text-[14px] font-semibold text-ink">{author}</span>
                       {note ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-note-line/60 px-2 py-0.5 font-semibold text-note-ink">
+                        <StatusPill tone="warn">
                           <Lock size={10} aria-hidden="true" />
                           Team only
-                        </span>
+                        </StatusPill>
                       ) : (
                         <span>{fromCustomer ? who : `Reply to ${who.toLowerCase()}`}</span>
                       )}
                       {message.channel === "email" && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-sunken px-2 py-0.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-stage px-2 py-0.5 text-[11px] font-medium">
                           <Mail size={10} aria-hidden="true" />
                           by email
                         </span>
                       )}
-                      <time dateTime={message.created_at} className="ml-auto tabular-nums">
+                      <span aria-hidden="true">·</span>
+                      <time dateTime={message.created_at} className="tabular-nums">
                         {clockTime(message.created_at)}
                       </time>
+                      <span className="flex-1" aria-hidden="true" />
                       {note && !message.redacted && !props.paused && ticket.status !== "closed" && (
                         <button
                           type="button"
-                          className="font-medium text-note-ink underline-offset-2 hover:underline"
+                          className="rounded-full px-2 py-0.5 font-semibold text-note-ink transition-colors hover:bg-note"
                           onClick={() => {
                             setReplyTo(message);
                             setMode("internal");
@@ -390,13 +445,27 @@ export function Conversation(props: Props) {
                         <ConfirmButton label="Redact" question="Remove this text for good?" onConfirm={() => props.onRedact(message.id)} />
                       )}
                     </header>
-                    {message.redacted ? (
-                      <p className="italic text-muted">This message was redacted.</p>
-                    ) : (
-                      <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{note ? <MentionText text={message.body ?? ""} me={me.membership_id} /> : message.body}</p>
-                    )}
-                    <AttachmentList attachments={message.attachments} labels={FILE_LABELS} getLink={api.attachmentLink} />
-                    {delivery && <p className={`mt-2.5 text-xs ${delivery.tone}`}>{delivery.text}</p>}
+                    <div
+                      className={`mt-1 rounded-2xl rounded-tl-md px-4 py-3 ${
+                        note
+                          ? "border border-note-line bg-note/70"
+                          : fromCustomer
+                            ? "bg-stage"
+                            : system
+                              ? "border border-dashed border-line-strong"
+                              : "border border-line bg-surface shadow-card"
+                      }`}
+                    >
+                      {message.redacted ? (
+                        <p className="text-[14px] italic text-muted">This message was redacted.</p>
+                      ) : (
+                        <p className={`whitespace-pre-wrap leading-relaxed ${system && !note ? "text-[14px] text-muted" : "text-[15px] text-ink"}`}>
+                          {note ? <MentionText text={message.body ?? ""} me={me.membership_id} /> : message.body}
+                        </p>
+                      )}
+                      <AttachmentList attachments={message.attachments} labels={FILE_LABELS} getLink={api.attachmentLink} />
+                    </div>
+                    {delivery && <p className={`mt-1.5 px-1 text-xs ${delivery.tone}`}>{delivery.text}</p>}
                   </div>
                 </article>
               );
@@ -406,46 +475,50 @@ export function Conversation(props: Props) {
         </div>
 
         {props.paused && (
-          <div className="shrink-0 px-6 pb-5">
-            <p className="mx-auto flex max-w-3xl items-start gap-2.5 rounded-2xl border border-line bg-canvas px-5 py-4 leading-relaxed text-muted">
-              <Lock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-              {props.me.demo ? (
-                <span>
-                  <span className="font-medium text-ink">This is where an agent replies.</span> In the demo you can read everything and nothing is
-                  sent or saved.{" "}
-                  <a href="/signup" className="font-medium text-ink underline underline-offset-2">
-                    Start free
-                  </a>{" "}
-                  to answer a request of your own.
-                </span>
-              ) : props.readOnlyRole ? (
-                <span>
-                  <span className="font-medium text-ink">Your role is read-only.</span> You can read everything here. Replying and changing a
-                  request are for people whose role allows it; a workspace administrator can change yours.
-                </span>
-              ) : (
-              <span>
-                <span className="font-medium text-ink">Replying is paused.</span> This workspace has no plan. Everything here can
-                still be read, and the customer's messages keep arriving. Replies start again as soon as{" "}
-                {me.role === "admin" ? "you choose a plan under Settings, Billing" : "an administrator chooses a plan"}.
+          <div className="shrink-0 px-6 pb-6 sm:px-8">
+            <div className="mx-auto flex max-w-3xl items-start gap-4 rounded-3xl border border-line bg-stage px-5 py-4">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface text-muted" aria-hidden="true">
+                <Lock size={16} />
               </span>
-              )}
-            </p>
+              <p className="min-w-0 flex-1 pt-1.5 text-[14px] leading-relaxed text-muted">
+                {props.me.demo ? (
+                  <span>
+                    <span className="font-semibold text-ink">This is where an agent replies.</span> In the demo you can read everything and nothing is
+                    sent or saved.{" "}
+                    <a href="/signup" className="font-semibold text-ink underline underline-offset-2">
+                      Start free
+                    </a>{" "}
+                    to answer a request of your own.
+                  </span>
+                ) : props.readOnlyRole ? (
+                  <span>
+                    <span className="font-semibold text-ink">Your role is read-only.</span> You can read everything here. Replying and changing a
+                    request are for people whose role allows it; a workspace administrator can change yours.
+                  </span>
+                ) : (
+                  <span>
+                    <span className="font-semibold text-ink">Replying is paused.</span> This workspace has no plan. Everything here can
+                    still be read, and the customer's messages keep arriving. Replies start again as soon as{" "}
+                    {me.role === "admin" ? "you choose a plan under Settings, Billing" : "an administrator chooses a plan"}.
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
         )}
 
         {!props.paused && ticket.status !== "closed" && (
-          <form onSubmit={send} className="shrink-0 px-6 pb-4">
+          <form onSubmit={send} className="shrink-0 px-6 pb-6 sm:px-8">
             <div
-              className={`mx-auto max-w-3xl rounded-2xl border transition-colors ${
-                internal ? "border-note-line bg-note" : "border-line-strong bg-surface shadow-card focus-within:border-ink"
+              className={`mx-auto max-w-3xl rounded-3xl border transition-colors ${
+                internal ? "border-note-line bg-note/60" : "border-line-strong bg-surface shadow-card focus-within:border-ink/40"
               }`}
             >
-              <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+              <div className="flex flex-wrap items-center gap-2 px-3.5 pt-3.5">
                 <div
                   role="tablist"
                   aria-label="Message type"
-                  className={`inline-flex rounded-xl p-1 text-xs ${internal ? "bg-note-line/50" : "bg-sunken"}`}
+                  className={`inline-flex rounded-full p-1 text-[13px] ${internal ? "bg-note-line/50" : "bg-stage"}`}
                 >
                   {(["public", "internal"] as const).map((option) => (
                     <button
@@ -454,7 +527,7 @@ export function Conversation(props: Props) {
                       role="tab"
                       aria-selected={mode === option}
                       onClick={() => setMode(option)}
-                      className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 font-semibold transition-colors ${
                         mode === option
                           ? `bg-surface shadow-sm ${option === "internal" ? "text-note-ink" : "text-ink"}`
                           : internal
@@ -462,83 +535,86 @@ export function Conversation(props: Props) {
                             : "text-muted hover:text-ink"
                       }`}
                     >
+                      {option === "public" ? <Mail size={13} aria-hidden="true" /> : <Lock size={13} aria-hidden="true" />}
                       {option === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
                     </button>
                   ))}
                 </div>
 
-                {props.savedReplies.length > 0 && (
-                  <select
-                    aria-label="Insert a saved reply"
-                    value=""
-                    onChange={(event) => {
-                      const chosen = props.savedReplies.find((reply) => reply.id === event.target.value);
-                      if (chosen) setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${chosen.body}` : chosen.body));
-                    }}
-                    className="h-8 rounded-lg border border-line bg-surface px-2 text-xs font-medium text-muted"
-                  >
-                    <option value="">Insert saved reply…</option>
-                    {props.savedReplies.map((reply) => (
-                      <option key={reply.id} value={reply.id}>
-                        {reply.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {props.articles.length > 0 && articleBase && (
-                  <select
-                    aria-label="Insert a link to an article"
-                    value=""
-                    onChange={(event) => {
-                      const chosen = props.articles.find((article) => article.id === event.target.value);
-                      if (!chosen) return;
-                      const line = `${chosen.title}: ${articleBase}/articles/${chosen.slug}`;
-                      setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${line}` : line));
-                    }}
-                    className="h-8 max-w-44 rounded-lg border border-line bg-surface px-2 text-xs font-medium text-muted"
-                  >
-                    <option value="">Link an article…</option>
-                    {props.articles.map((article) => (
-                      <option key={article.id} value={article.id}>
-                        {article.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {draft.trim() && savingTitle === null && (
-                  <button type="button" onClick={() => setSavingTitle("")} className={quietButton}>
-                    Save as saved reply
-                  </button>
-                )}
-                {savingTitle !== null && (
-                  <span className="flex items-center gap-1">
-                    <input
-                      autoFocus
-                      aria-label="Saved reply title"
-                      value={savingTitle}
-                      onChange={(event) => setSavingTitle(event.target.value)}
-                      placeholder="Title"
-                      className="h-8 w-40 rounded-lg border border-line bg-surface px-2 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={!savingTitle.trim()}
-                      onClick={() => void props.onSaveReply(savingTitle.trim(), draft.trim()).then(() => setSavingTitle(null))}
-                      className="h-8 rounded-lg border border-line bg-surface px-2.5 text-xs font-medium disabled:opacity-50"
+                <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+                  {props.savedReplies.length > 0 && (
+                    <select
+                      aria-label="Insert a saved reply"
+                      value=""
+                      onChange={(event) => {
+                        const chosen = props.savedReplies.find((reply) => reply.id === event.target.value);
+                        if (chosen) setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${chosen.body}` : chosen.body));
+                      }}
+                      className={COMPOSER_SELECT}
                     >
-                      Save
+                      <option value="">Insert saved reply…</option>
+                      {props.savedReplies.map((reply) => (
+                        <option key={reply.id} value={reply.id}>
+                          {reply.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {props.articles.length > 0 && articleBase && (
+                    <select
+                      aria-label="Insert a link to an article"
+                      value=""
+                      onChange={(event) => {
+                        const chosen = props.articles.find((article) => article.id === event.target.value);
+                        if (!chosen) return;
+                        const line = `${chosen.title}: ${articleBase}/articles/${chosen.slug}`;
+                        setDraft((current) => (current.trim() ? `${current.trimEnd()}\n\n${line}` : line));
+                      }}
+                      className={COMPOSER_SELECT}
+                    >
+                      <option value="">Link an article…</option>
+                      {props.articles.map((article) => (
+                        <option key={article.id} value={article.id}>
+                          {article.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  {draft.trim() && savingTitle === null && (
+                    <button type="button" onClick={() => setSavingTitle("")} className={quietButton}>
+                      Save as saved reply
                     </button>
-                    <button type="button" onClick={() => setSavingTitle(null)} className={quietButton}>
-                      Cancel
-                    </button>
-                  </span>
-                )}
+                  )}
+                  {savingTitle !== null && (
+                    <span className="flex items-center gap-1.5">
+                      <input
+                        autoFocus
+                        aria-label="Saved reply title"
+                        value={savingTitle}
+                        onChange={(event) => setSavingTitle(event.target.value)}
+                        placeholder="Title"
+                        className="h-8 w-40 rounded-full border border-line bg-surface px-3 text-xs placeholder:text-muted"
+                      />
+                      <button
+                        type="button"
+                        disabled={!savingTitle.trim()}
+                        onClick={() => void props.onSaveReply(savingTitle.trim(), draft.trim()).then(() => setSavingTitle(null))}
+                        className="h-8 rounded-full bg-ink px-3.5 text-xs font-semibold text-white transition-colors hover:bg-ink/85 disabled:opacity-50"
+                      >
+                        Save
+                      </button>
+                      <button type="button" onClick={() => setSavingTitle(null)} className={quietButton}>
+                        Cancel
+                      </button>
+                    </span>
+                  )}
+                </div>
               </div>
 
               {internal && replyTo && (
-                <p className="mx-3 mt-2 flex items-center gap-2 rounded-lg bg-note-line/40 px-3 py-1.5 text-xs text-note-ink">
+                <p className="mx-4 mt-3 flex items-center gap-2 rounded-xl bg-note-line/40 px-3.5 py-2 text-xs text-note-ink">
                   <span className="min-w-0 flex-1 truncate">
                     Answering {replyTo.author_name ?? "a note"}: {plainMentions(replyTo.body ?? "").slice(0, 80)}
                   </span>
@@ -557,13 +633,13 @@ export function Conversation(props: Props) {
                 rows={3}
                 label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
                 placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see. Type @ to ask a colleague or a team."}
-                className="bare block max-h-64 min-h-20 w-full resize-y bg-transparent px-4 py-3 text-[15px] leading-relaxed outline-none placeholder:text-muted"
+                className="bare block max-h-64 min-h-24 w-full resize-y bg-transparent px-5 py-3.5 text-[15px] leading-relaxed outline-none placeholder:text-muted"
               />
 
               {(aiDraft || uploads.files.length > 0 || uploads.error !== null) && (
-                <div className="px-4 pb-2">
+                <div className="px-5 pb-3">
                   {aiDraft && (
-                    <p className="rounded-xl bg-primary-soft px-3 py-2 text-xs leading-relaxed text-primary-ink">
+                    <p className="rounded-2xl bg-primary-soft px-4 py-3 text-xs leading-relaxed text-primary-ink">
                       AI draft, built from {aiDraft.answer.based_on.messages} messages
                       {aiDraft.answer.based_on.verified_facts > 0 && `, ${aiDraft.answer.based_on.verified_facts} verified facts`}
                       {aiDraft.answer.based_on.saved_replies > 0 && ` and your saved replies`}. Read and edit it before you send:
@@ -611,7 +687,7 @@ export function Conversation(props: Props) {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3">
+              <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-3.5 py-3 ${internal ? "border-note-line/70" : "border-line"}`}>
                 <AttachButton labels={FILE_LABELS} uploading={uploads.uploading} onPick={(files) => void uploads.add(files)} />
                 {aiOn && open && (
                   <button type="button" disabled={drafting} onClick={() => void draftWithAi()} className={quietButton}>
@@ -619,13 +695,23 @@ export function Conversation(props: Props) {
                     {drafting ? "Drafting…" : "Draft with AI"}
                   </button>
                 )}
+                <p className={`flex min-w-0 flex-1 basis-48 items-center justify-end gap-1.5 text-xs ${internal ? "font-medium text-note-ink" : "text-muted"}`}>
+                  {internal ? <Lock size={12} className="shrink-0" aria-hidden="true" /> : <Mail size={12} className="shrink-0" aria-hidden="true" />}
+                  <span className="min-w-0">
+                    {internal
+                      ? "Team only. The customer never sees this."
+                      : ticket.customer_email_undeliverable || !ticket.customer_email
+                        ? `Visible to ${customer} in the help center. No email can be sent.`
+                        : `Visible to ${customer}, who is notified by email.`}
+                  </span>
+                </p>
                 <button
                   type="submit"
                   disabled={sending || !draft.trim()}
                   className={
                     internal
-                      ? "ml-auto inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-note-ink px-4 text-sm font-semibold text-white disabled:opacity-50"
-                      : `${primaryPill} ml-auto`
+                      ? "inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-note-ink px-4 text-sm font-semibold text-white transition-colors hover:bg-note-ink/90 disabled:opacity-50"
+                      : primaryPill
                   }
                 >
                   {mode === "public" ? "Send reply" : "Add note"}
@@ -633,18 +719,6 @@ export function Conversation(props: Props) {
                 </button>
               </div>
             </div>
-            <p
-              className={`mx-auto mt-2 flex max-w-3xl items-center justify-end gap-1.5 px-1 text-xs ${
-                internal ? "font-medium text-note-ink" : "text-muted"
-              }`}
-            >
-              {internal && <Lock size={12} className="shrink-0" aria-hidden="true" />}
-              {internal
-                ? "Team only. The customer never sees this."
-                : ticket.customer_email_undeliverable || !ticket.customer_email
-                  ? `Visible to ${customer} in the help center. No email can be sent.`
-                  : `Visible to ${customer}, who is notified by email.`}
-            </p>
           </form>
         )}
       </main>

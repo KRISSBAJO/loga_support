@@ -1,8 +1,24 @@
-import { ArrowLeft, ChartColumn, ListChecks } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Building2,
+  CalendarDays,
+  ChartColumn,
+  CircleCheck,
+  Inbox,
+  Layers,
+  ListChecks,
+  Receipt,
+  Tags,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { DeskHeader, Toolbar } from "../components/DeskKit.tsx";
 import { Dialog } from "../components/Dialog.tsx";
-import { Eyebrow, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { EmptyState, IconTile, Segmented, SETTINGS_CARD } from "../components/SettingsKit.tsx";
 import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice } from "../lib/api.ts";
 import { pillButton } from "../lib/ui.tsx";
 
@@ -10,8 +26,12 @@ import { pillButton } from "../lib/ui.tsx";
 // taken from the request history, and the ones drawn as buttons open to the
 // requests behind them.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const PERIODS = [7, 30, 90] as const;
+const PERIOD_OPTIONS = PERIODS.map((period) => [period, `Last ${period} days`] as const);
+
+// Table headings in the quiet capitals the settings pages use.
+const TH = "py-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted";
+const TD = "py-3 text-[14px]";
 
 // The two series of the daily chart. Categorical colours, checked for
 // colour-blind separation; text beside them stays in ink.
@@ -92,47 +112,46 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
       </nav>
 
       <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
-        <div className="mx-auto max-w-5xl px-6 py-8 sm:px-10 sm:py-12">
-          <button onClick={onBack} className={`${pillButton} mb-8 md:hidden`}>
+        <div className="mx-auto max-w-5xl px-5 py-8 sm:px-10 sm:py-10">
+          <button onClick={onBack} className={`${pillButton} mb-6 md:hidden`}>
             <ArrowLeft size={15} aria-hidden="true" />
             Inbox
           </button>
 
-          <PageHeading trail="Reports" title={me.desk === "employee" ? "Employee support" : me.desks.length > 1 ? "Customer support" : "How support is going"}>
-            Counted from each request's history
-            {report ? `, in whole days in ${report.range.timezone.replace(/_/g, " ")} time` : ""}. Open a number to see the requests behind it.
-          </PageHeading>
+          <DeskHeader
+            icon={ChartColumn}
+            eyebrow="Reports"
+            title={me.desk === "employee" ? "Employee support" : me.desks.length > 1 ? "Customer support" : "How support is going"}
+            description={
+              <>
+                Counted from each request's history
+                {report ? `, in whole days in ${report.range.timezone.replace(/_/g, " ")} time` : ""}. Open a number to see the requests behind it.
+              </>
+            }
+          />
 
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-            <div role="radiogroup" aria-label="Period" className="inline-flex rounded-xl bg-sunken p-1">
-              {PERIODS.map((period) => (
-                <button
-                  key={period}
-                  role="radio"
-                  aria-checked={days === period}
-                  onClick={() => setDays(period)}
-                  className={`rounded-lg px-3.5 py-1.5 font-medium transition-colors ${days === period ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
-                >
-                  Last {period} days
-                </button>
-              ))}
-            </div>
-            {report && (
-              <p className="text-xs text-muted">
-                {dayLabel(report.range.from)} to {dayLabel(report.range.to)}
-              </p>
-            )}
-          </div>
+          <Toolbar
+            actions={
+              report && (
+                <span className="inline-flex items-center gap-1.5 text-[13px] text-muted">
+                  <CalendarDays size={14} aria-hidden="true" />
+                  {dayLabel(report.range.from)} to {dayLabel(report.range.to)}
+                </span>
+              )
+            }
+          >
+            <Segmented label="Period" options={PERIOD_OPTIONS} value={days} onChange={setDays} />
+          </Toolbar>
 
           {failed && (
-            <p role="alert" className="rounded-2xl bg-danger-soft px-4 py-3 text-danger">
+            <p role="alert" className="mt-3 rounded-2xl bg-danger-soft px-4 py-3 text-[14px] text-danger">
               {failed}
             </p>
           )}
           {!report && !failed && <Loading />}
 
           {report && totals && (
-            <div className="space-y-6">
+            <div className="mt-5 space-y-6">
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Tile label="Received" value={totals.received} hint={change(totals.received, report.previous.received, days)} onOpen={() => setOpened("received")} />
                 <Tile label="Resolved" value={totals.resolved} hint={change(totals.resolved, report.previous.resolved, days)} onOpen={() => setOpened("resolved")} />
@@ -167,7 +186,7 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
                   <Tile label="Open now" value={report.open_now.open} hint={`${report.open_now.unassigned} unassigned, ${report.open_now.overdue} overdue`} />
                 )}
               </div>
-              <p className="-mt-2 text-xs text-muted">
+              <p className="-mt-2 px-1 text-[13px] leading-relaxed text-muted">
                 {report.working_hours ? "Times count working hours only." : "Times count every hour, because no working hours are set."}
                 {report.has_resolution_target &&
                   ` Open now: ${report.open_now.open}, of which ${report.open_now.unassigned} unassigned and ${report.open_now.overdue} overdue.`}
@@ -176,13 +195,14 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
               <DailyChart days={report.days} />
 
               <div className="grid gap-6 lg:grid-cols-2">
-                <Breakdown title={me.desk === "employee" ? "By service" : "By application"} unnamed="Problem report" slices={report.by_source} total={totals.received} />
-                <Breakdown title="By topic" unnamed="No topic" slices={report.by_topic} total={totals.received} />
+                <Breakdown icon={Inbox} title={me.desk === "employee" ? "By service" : "By application"} unnamed="Problem report" slices={report.by_source} total={totals.received} />
+                <Breakdown icon={Tags} title="By topic" unnamed="No topic" slices={report.by_topic} total={totals.received} />
                 {report.by_organization.length > 0 && (
-                  <Breakdown title="By organization" unnamed="No organization" slices={report.by_organization} total={totals.received} />
+                  <Breakdown icon={Building2} title="By organization" unnamed="No organization" slices={report.by_organization} total={totals.received} />
                 )}
-                <Breakdown title="By queue" unnamed="No queue" slices={report.by_queue} total={totals.received} />
+                <Breakdown icon={Layers} title="By queue" unnamed="No queue" slices={report.by_queue} total={totals.received} />
                 <Breakdown
+                  icon={CircleCheck}
                   title="How requests were resolved"
                   unnamed="No reason given"
                   slices={report.resolution_reasons}
@@ -191,76 +211,78 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
                 />
               </div>
 
-              <section className={`${CARD} px-6 py-6 sm:px-7`}>
-                <Eyebrow>By person</Eyebrow>
+              <ChartCard icon={Users} title="By person" description={`Replies to ${people} and requests resolved, for each teammate.`}>
                 {report.people.length === 0 ? (
-                  <p className="mt-3 text-muted">Nobody replied or resolved a request in this period.</p>
+                  <EmptyState icon={Users} title="Nobody yet">
+                    Nobody replied or resolved a request in this period.
+                  </EmptyState>
                 ) : (
-                  <table className="mt-3 w-full">
+                  <table className="w-full">
                     <thead>
-                      <tr className="text-left text-xs text-muted">
-                        <th className="py-2 font-medium">Name</th>
-                        <th className="py-2 text-right font-medium">Replies to {people}</th>
-                        <th className="py-2 text-right font-medium">Resolved</th>
+                      <tr className="text-left">
+                        <th className={TH}>Name</th>
+                        <th className={`${TH} text-right`}>Replies to {people}</th>
+                        <th className={`${TH} text-right`}>Resolved</th>
                       </tr>
                     </thead>
                     <tbody>
                       {report.people.map((person) => (
                         <tr key={person.id} className="border-t border-line">
-                          <td className="py-2.5 font-medium">{person.name}</td>
-                          <td className="py-2.5 text-right tabular-nums">{person.replies}</td>
-                          <td className="py-2.5 text-right tabular-nums">{person.resolved}</td>
+                          <td className={`${TD} font-semibold`}>{person.name}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{person.replies}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{person.resolved}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 )}
-              </section>
+              </ChartCard>
 
               {me.desk !== "employee" && (
-                <section className={`${CARD} px-6 py-6 sm:px-7`}>
-                  <Eyebrow>Requests per 1,000 transactions</Eyebrow>
+                <ChartCard
+                  icon={Receipt}
+                  title="Requests per 1,000 transactions"
+                  description="Support volume against how busy your product was."
+                  note={report.per_thousand.length > 0 ? "Only days the application reported are counted, on both sides." : undefined}
+                >
                   {report.per_thousand.length === 0 ? (
-                    <p className="mt-3 max-w-2xl leading-relaxed text-muted">
-                      This shows support volume against how busy your product was. Your application has not said how many transactions it
-                      handled in this period. It can send a daily count from its backend; see{" "}
+                    <EmptyState icon={Receipt} title="No transaction counts yet">
+                      Your application has not said how many transactions it handled in this period. It can send a daily count from its
+                      backend; see{" "}
                       <a href="/docs#transaction-counts" className="font-medium text-primary-ink underline underline-offset-2">
                         Transaction counts
                       </a>{" "}
                       in the integration guide.
-                    </p>
+                    </EmptyState>
                   ) : (
-                    <table className="mt-3 w-full">
+                    <table className="w-full">
                       <thead>
-                        <tr className="text-left text-xs text-muted">
-                          <th className="py-2 font-medium">Application</th>
-                          <th className="py-2 text-right font-medium">Transactions</th>
-                          <th className="py-2 text-right font-medium">Requests</th>
-                          <th className="py-2 text-right font-medium">Per 1,000</th>
+                        <tr className="text-left">
+                          <th className={TH}>Application</th>
+                          <th className={`${TH} text-right`}>Transactions</th>
+                          <th className={`${TH} text-right`}>Requests</th>
+                          <th className={`${TH} text-right`}>Per 1,000</th>
                         </tr>
                       </thead>
                       <tbody>
                         {report.per_thousand.map((row) => (
                           <tr key={`${row.application}/${row.environment}`} className="border-t border-line">
-                            <td className="py-2.5">
-                              <span className="font-medium">{row.application}</span>
+                            <td className={TD}>
+                              <span className="font-semibold">{row.application}</span>
                               {row.environment !== "production" && <span className="text-muted"> ({row.environment})</span>}
-                              <span className="block text-xs text-muted">
+                              <span className="mt-0.5 block text-xs text-muted">
                                 {row.days_reported} {row.days_reported === 1 ? "day" : "days"} reported
                               </span>
                             </td>
-                            <td className="py-2.5 text-right tabular-nums">{row.transactions.toLocaleString()}</td>
-                            <td className="py-2.5 text-right tabular-nums">{row.requests}</td>
-                            <td className="py-2.5 text-right text-base font-medium tabular-nums">{row.per_thousand}</td>
+                            <td className={`${TD} text-right tabular-nums`}>{row.transactions.toLocaleString()}</td>
+                            <td className={`${TD} text-right tabular-nums`}>{row.requests}</td>
+                            <td className={`${TD} text-right text-[15px] font-semibold tabular-nums`}>{row.per_thousand}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   )}
-                  {report.per_thousand.length > 0 && (
-                    <p className="mt-3 text-xs text-muted">Only days the application reported are counted, on both sides.</p>
-                  )}
-                </section>
+                </ChartCard>
               )}
             </div>
           )}
@@ -272,21 +294,53 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
   );
 }
 
-/** One headline number. With `onOpen` it is a button that lists the requests behind it. */
+/**
+ * One headline number, drawn as the kit's Stat tile with a quiet line of
+ * context under it. The kit's Stat has no such line and is never a button, so
+ * the tile is defined here. With `onOpen` it is a button that lists the
+ * requests behind it.
+ */
 function Tile(props: { label: string; value: ReactNode; hint: string; onOpen?: () => void; alert?: boolean }) {
   const body = (
     <>
-      <span className="block text-xs font-medium text-muted">{props.label}</span>
-      <span className={`mt-2 block text-[1.75rem] font-medium leading-none tracking-tight tabular-nums ${props.alert ? "text-danger" : ""}`}>{props.value}</span>
-      <span className="mt-2 block text-xs leading-snug text-muted">{props.hint}</span>
+      <span className="flex items-start justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{props.label}</span>
+        {props.onOpen && (
+          <ArrowUpRight size={14} className="mt-px shrink-0 text-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+        )}
+      </span>
+      <span className={`mt-1.5 block text-2xl font-semibold tabular-nums tracking-tight ${props.alert ? "text-danger" : "text-ink"}`}>{props.value}</span>
+      <span className="mt-1.5 block text-[13px] leading-snug text-muted">{props.hint}</span>
     </>
   );
-  const frame = "rounded-2xl border border-line bg-surface p-4 text-left";
+  const frame = "flex flex-col rounded-2xl border border-line bg-surface px-4 py-3.5 text-left";
   if (!props.onOpen) return <div className={frame}>{body}</div>;
   return (
-    <button onClick={props.onOpen} className={`${frame} transition-colors hover:border-line-strong hover:bg-canvas`} title="See the requests behind this number">
+    <button onClick={props.onOpen} className={`group ${frame} transition-colors hover:border-line-strong hover:bg-canvas`} title="See the requests behind this number">
       {body}
     </button>
+  );
+}
+
+/** A chart or table in its own card: an icon tile, a clear title and a line about it, then the content, ruled off. */
+function ChartCard(props: { icon: LucideIcon; title: string; description?: string; aside?: ReactNode; note?: string | undefined; children: ReactNode }) {
+  return (
+    <section className={SETTINGS_CARD}>
+      <header className="flex flex-wrap items-start justify-between gap-3 px-6 pb-4 pt-5 sm:px-7">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <IconTile icon={props.icon} size="sm" tone="plain" />
+          <div className="min-w-0">
+            <h2 className="text-[15px] font-semibold tracking-tight">{props.title}</h2>
+            {props.description && <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{props.description}</p>}
+          </div>
+        </div>
+        {props.aside}
+      </header>
+      <div className="border-t border-line px-6 py-5 sm:px-7">
+        {props.children}
+        {props.note && <p className="mt-4 text-[13px] text-muted">{props.note}</p>}
+      </div>
+    </section>
   );
 }
 
@@ -301,10 +355,12 @@ function DailyChart({ days }: { days: Report["days"] }) {
   const tick = (index: number) => index === 0 || index === days.length - 1 || index === Math.floor((days.length - 1) / 2);
 
   return (
-    <section className={`${CARD} px-6 py-6 sm:px-7`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Eyebrow>Each day</Eyebrow>
-        <div className="flex items-center gap-4 text-xs text-muted">
+    <ChartCard
+      icon={ChartColumn}
+      title="Each day"
+      description="Requests received and resolved, day by day."
+      aside={
+        <div className="flex items-center gap-4 pt-1 text-[13px] text-muted">
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2.5 rounded-sm" style={{ background: RECEIVED }} aria-hidden="true" />
             Received
@@ -314,9 +370,9 @@ function DailyChart({ days }: { days: Report["days"] }) {
             Resolved
           </span>
         </div>
-      </div>
-
-      <div className="mt-5 flex gap-3">
+      }
+    >
+      <div className="flex gap-3">
         <div className="flex h-44 w-6 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-muted" aria-hidden="true">
           {marks.map((mark) => (
             <span key={mark} className="-translate-y-1/2 leading-none">
@@ -376,30 +432,30 @@ function DailyChart({ days }: { days: Report["days"] }) {
         </div>
       </div>
 
-      <details className="mt-4 text-xs">
-        <summary className="cursor-pointer font-medium text-muted hover:text-ink">Show as a table</summary>
+      <details className="mt-5 border-t border-line pt-4">
+        <summary className="cursor-pointer text-[13px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline">Show as a table</summary>
         <div className="quiet-scroll mt-3 max-h-64 overflow-y-auto">
-          <table className="w-full">
+          <table className="w-full max-w-md text-[13px]">
             <thead>
-              <tr className="text-left text-muted">
-                <th className="py-1.5 font-medium">Day</th>
-                <th className="py-1.5 text-right font-medium">Received</th>
-                <th className="py-1.5 text-right font-medium">Resolved</th>
+              <tr className="text-left">
+                <th className={TH}>Day</th>
+                <th className={`${TH} text-right`}>Received</th>
+                <th className={`${TH} text-right`}>Resolved</th>
               </tr>
             </thead>
             <tbody>
               {[...days].reverse().map((day) => (
                 <tr key={day.day} className="border-t border-line">
-                  <td className="py-1.5">{dayLabel(day.day, true)}</td>
-                  <td className="py-1.5 text-right tabular-nums">{day.received}</td>
-                  <td className="py-1.5 text-right tabular-nums">{day.resolved}</td>
+                  <td className="py-2">{dayLabel(day.day, true)}</td>
+                  <td className="py-2 text-right tabular-nums">{day.received}</td>
+                  <td className="py-2 text-right tabular-nums">{day.resolved}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </details>
-    </section>
+    </ChartCard>
   );
 }
 
@@ -413,33 +469,34 @@ function Bar({ value, top, colour }: { value: number; top: number; colour: strin
   );
 }
 
-/** Requests split one way, as a ranked list with a bar for each share. */
-function Breakdown(props: { title: string; unnamed: string; slices: ReportSlice[]; total: number; empty?: string }) {
+/** Requests split one way, as a ranked list with a bar for each share. One series, so one colour: the accent. */
+function Breakdown(props: { icon: LucideIcon; title: string; unnamed: string; slices: ReportSlice[]; total: number; empty?: string }) {
   const most = Math.max(1, ...props.slices.map((slice) => slice.requests));
   return (
-    <section className={`${CARD} px-6 py-6 sm:px-7`}>
-      <Eyebrow>{props.title}</Eyebrow>
+    <ChartCard icon={props.icon} title={props.title}>
       {props.slices.length === 0 ? (
-        <p className="mt-3 text-muted">{props.empty ?? "No requests arrived in this period."}</p>
+        <EmptyState icon={props.icon} title="Nothing to show">
+          {props.empty ?? "No requests arrived in this period."}
+        </EmptyState>
       ) : (
-        <ul className="mt-4 space-y-3">
+        <ul className="space-y-3.5">
           {props.slices.map((slice) => (
             <li key={slice.id ?? slice.name ?? "none"}>
-              <div className="flex items-baseline justify-between gap-3">
-                <span className={`truncate ${slice.name === null ? "text-muted" : "font-medium"}`}>{slice.name === null ? props.unnamed : slice.name.replace(/_/g, " ")}</span>
-                <span className="shrink-0 tabular-nums">
+              <div className="flex items-baseline justify-between gap-3 text-[14px]">
+                <span className={`truncate ${slice.name === null ? "text-muted" : "font-semibold"}`}>{slice.name === null ? props.unnamed : slice.name.replace(/_/g, " ")}</span>
+                <span className="shrink-0 font-semibold tabular-nums">
                   {slice.requests}
-                  <span className="ml-2 inline-block w-9 text-right text-xs text-muted">{props.total > 0 ? `${Math.round((slice.requests / props.total) * 100)}%` : ""}</span>
+                  <span className="ml-2 inline-block w-9 text-right text-xs font-normal text-muted">{props.total > 0 ? `${Math.round((slice.requests / props.total) * 100)}%` : ""}</span>
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 rounded-full bg-sunken">
-                <div className="h-full rounded-full" style={{ width: `${(slice.requests / most) * 100}%`, background: RECEIVED }} />
+              <div className="mt-1.5 h-1.5 rounded-full bg-stage">
+                <div className="h-full rounded-full bg-primary-ink" style={{ width: `${(slice.requests / most) * 100}%` }} />
               </div>
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </ChartCard>
   );
 }
 
@@ -478,16 +535,18 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
       onClose={onClose}
     >
       <div className="quiet-scroll mt-6 max-h-[55vh] overflow-y-auto">
-        {failed && <p className="text-danger">The list could not be loaded.</p>}
+        {failed && <p className="rounded-2xl bg-danger-soft px-4 py-3 text-[14px] text-danger">The list could not be loaded.</p>}
         {!result && !failed && <Loading />}
-        {result && result.requests.length === 0 && <p className="text-muted">None in this period.</p>}
+        {result && result.requests.length === 0 && (
+          <EmptyState icon={ListChecks} title="None in this period." />
+        )}
         {result && result.requests.length > 0 && (
           <ul>
             {result.requests.map((request) => (
               <li key={request.event_id} className="border-t border-line first:border-t-0">
-                <a href={`/?ticket=${request.id}`} className="flex items-baseline gap-3 rounded-lg px-1 py-2.5 hover:bg-canvas">
+                <a href={`/?ticket=${request.id}`} className="flex items-baseline gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-canvas">
                   <span className="shrink-0 font-mono text-xs text-muted">{request.reference}</span>
-                  <span className="min-w-0 flex-1 truncate font-medium">{request.subject}</span>
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{request.subject}</span>
                   <span className="shrink-0 text-xs tabular-nums text-muted">
                     {new Date(request.at).toLocaleString(undefined, { timeZone: result.range.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                   </span>
@@ -497,7 +556,7 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
           </ul>
         )}
       </div>
-      <div className="mt-6 flex justify-end">
+      <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-line pt-5">
         {result?.next_cursor && <button disabled={loadingMore} onClick={loadMore} className={pillButton}>{loadingMore ? "Loading…" : "Load older events"}</button>}
         <button onClick={onClose} className={pillButton}>
           Close

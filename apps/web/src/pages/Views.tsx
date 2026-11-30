@@ -2,7 +2,9 @@ import { ArrowLeft, Bookmark, Check, Clock, ListFilter, Lock, Pencil, Plus, Tras
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { SeverityTag } from "../components/AlertCard.tsx";
 import { Loading } from "../components/Loading.tsx";
-import { NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { DESK_ROW, DeskHeader, LIST_CARD, Meta, RowTile } from "../components/DeskKit.tsx";
+import { NavHeading, NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { EmptyState, Field, FIELD_LABEL, FormPage, SectionHeading, StatusPill } from "../components/SettingsKit.tsx";
 import { api, ApiError, type Integration, type Me, type Severity } from "../lib/api.ts";
 import { discovery, laterChoices, type Reminder, type SavedView, type ViewFilters, type ViewInput, type ViewRecord, type ViewRow, type ViewSort } from "../lib/discovery.ts";
 import { clockTime, dueLabel, timeAgo } from "../lib/time.ts";
@@ -13,7 +15,6 @@ import { fieldClass, pillButton, primaryPill, quietButton, Switch } from "../lib
 // asks again, so what it shows is always the request, alert or incident as it
 // stands. "Later" is here too: what this person has put aside for themselves.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const RECORD: Record<ViewRecord, string> = { requests: "Requests", alerts: "Alerts", incidents: "Incidents" };
 const COLUMNS: Record<ViewRecord, { id: string; label: string }[]> = {
   requests: [
@@ -63,7 +64,15 @@ function Cell({ column, row }: { column: string; row: ViewRow }) {
   if (column === "severity") return <SeverityTag severity={value as Severity} />;
   if (column === "waiting_on") return <>{WAITING[String(value)] ?? String(value)}</>;
   if (column === "reference") return <span className="font-mono text-xs">{String(value)}</span>;
-  if (column === "subject" || column === "title") return <span className="font-medium">{String(value)}</span>;
+  if (column === "subject" || column === "title") return <span className="text-[14px] font-semibold tracking-tight">{String(value)}</span>;
+  if (column === "status") {
+    const state = String(value);
+    return (
+      <StatusPill tone={state === "resolved" || state === "closed" ? "good" : state === "open" || state === "firing" ? "primary" : "plain"}>
+        <span className="capitalize">{state.replace(/_/g, " ")}</span>
+      </StatusPill>
+    );
+  }
   return <span className="capitalize">{String(value)}</span>;
 }
 
@@ -160,7 +169,7 @@ export function Views({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onO
 
       <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto ${page.kind === "home" ? "hidden md:block" : ""}`}>
         <div className="mx-auto max-w-5xl px-5 py-8 sm:px-10 sm:py-10">
-          {page.kind !== "home" && (
+          {page.kind !== "home" && page.kind !== "edit" && (
             <button onClick={() => setPage({ kind: "home" })} className={`${quietButton} -ml-2 mb-3 md:hidden`}>
               <ArrowLeft size={14} aria-hidden="true" />
               All views
@@ -169,25 +178,72 @@ export function Views({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onO
 
           {page.kind === "home" && (
             <>
-              <PageHeading trail="Views" title="Lists you keep">
-                A view is a filter you save: your escalations, what is waiting on another team, alerts nobody has picked up. It always shows the records as they are now.
-              </PageHeading>
-              <button type="button" className={primaryPill} onClick={() => setPage({ kind: "edit", view: null })}>
-                <Plus size={15} aria-hidden="true" />
-                New view
-              </button>
+              <DeskHeader
+                icon={ListFilter}
+                eyebrow="Views"
+                title="Lists you keep"
+                description="A view is a filter you save: your escalations, what is waiting on another team, alerts nobody has picked up. It always shows the records as they are now."
+                actions={
+                  <button type="button" className={primaryPill} onClick={() => setPage({ kind: "edit", view: null })}>
+                    <Plus size={15} aria-hidden="true" />
+                    New view
+                  </button>
+                }
+              />
+              {views === null && <Loading />}
+              {views !== null && views.length === 0 && (
+                <EmptyState icon={Bookmark} title="No views yet">
+                  Save a filter you come back to, and it lists what matches whenever you open it.
+                </EmptyState>
+              )}
+              {views !== null && views.length > 0 && (
+                <div className="space-y-8">
+                  {[
+                    { title: "My views", list: mine },
+                    { title: "Shared by the team", list: shared },
+                  ]
+                    .filter((group) => group.list.length > 0)
+                    .map((group) => (
+                      <section key={group.title}>
+                        <h2 className={`${FIELD_LABEL} mb-2.5 px-1`}>{group.title}</h2>
+                        <ul className={LIST_CARD}>
+                          {group.list.map((view) => (
+                            <li key={view.id}>
+                              <button type="button" onClick={() => setPage({ kind: "view", id: view.id })} className={`${DESK_ROW} w-full items-center text-left`}>
+                                <RowTile icon={view.shared ? UsersRound : Bookmark} tone={view.mine ? "primary" : "plain"} />
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-[15px] font-semibold tracking-tight">{view.name}</span>
+                                  <Meta>{[RECORD[view.record], view.shared ? (view.mine ? "Shared by you" : `Shared by ${view.owner_name}`) : "Only you"]}</Meta>
+                                </span>
+                                {view.shared && <StatusPill tone="muted">Shared</StatusPill>}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                </div>
+              )}
               {missing.length > 0 && (
-                <>
-                  <h2 className="mb-2 mt-8 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Worth having</h2>
-                  <div className="grid gap-2 sm:grid-cols-3">
+                <section className="mt-10">
+                  <h2 className={`${FIELD_LABEL} mb-2.5 px-1`}>Worth having</h2>
+                  <div className="grid gap-3 sm:grid-cols-3">
                     {missing.map((entry) => (
-                      <button key={entry.name} type="button" onClick={() => setPage({ kind: "edit", view: null, from: entry })} className="rounded-2xl border border-line px-4 py-3 text-left hover:border-line-strong">
-                        <span className="block font-semibold">{entry.name}</span>
-                        <span className="mt-0.5 block text-muted">{RECORD[entry.record]}</span>
+                      <button
+                        key={entry.name}
+                        type="button"
+                        onClick={() => setPage({ kind: "edit", view: null, from: entry })}
+                        className="group flex items-start gap-3 rounded-2xl border border-dashed border-line-strong px-4 py-4 text-left transition-colors hover:border-solid hover:bg-canvas"
+                      >
+                        <RowTile icon={Plus} />
+                        <span className="min-w-0">
+                          <span className="block font-semibold leading-snug">{entry.name}</span>
+                          <span className="mt-0.5 block text-[13px] text-muted">{RECORD[entry.record]}</span>
+                        </span>
                       </button>
                     ))}
                   </div>
-                </>
+                </section>
               )}
             </>
           )}
@@ -210,18 +266,20 @@ export function Views({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onO
           {page.kind === "view" && !open && <Loading />}
           {page.kind === "view" && open && (
             <>
-              <div className="mb-5 flex flex-wrap items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-                    {RECORD[open.view.record]} · {open.view.shared ? `shared by ${open.view.mine ? "you" : open.view.owner_name}` : "only you"}
-                  </p>
-                  <h1 className="mt-1 text-[1.75rem] font-medium leading-tight tracking-[-0.03em]">{open.view.name}</h1>
-                  <p className="mt-1 text-muted">
-                    {open.total} {open.total === 1 ? "match" : "matches"}
+              <DeskHeader
+                icon={open.view.shared ? UsersRound : Bookmark}
+                eyebrow={`${RECORD[open.view.record]} · ${open.view.shared ? `shared by ${open.view.mine ? "you" : open.view.owner_name}` : "only you"}`}
+                title={open.view.name}
+                description={
+                  <>
+                    <span className="font-semibold text-ink">
+                      {open.total} {open.total === 1 ? "match" : "matches"}
+                    </span>
                     {open.total > open.rows.length ? `, showing the first ${open.rows.length}` : ""}. Checked again every 20 seconds.
-                  </p>
-                </div>
-                {(open.view.mine || me.role === "admin") && (
+                  </>
+                }
+                actions={
+                  (open.view.mine || me.role === "admin") && (
                   <>
                     <button type="button" className={pillButton} onClick={() => setPage({ kind: "edit", view: open.view })}>
                       <Pencil size={14} aria-hidden="true" />
@@ -242,17 +300,20 @@ export function Views({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onO
                       Remove
                     </button>
                   </>
-                )}
-              </div>
+                  )
+                }
+              />
               {open.rows.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-line-strong px-5 py-12 text-center text-muted">Nothing matches this view right now.</p>
+                <EmptyState icon={ListFilter} title="Nothing matches this view right now">
+                  It is checked again every 20 seconds, so new matches appear here on their own.
+                </EmptyState>
               ) : (
-                <div className="overflow-x-auto rounded-2xl border border-line">
-                  <table className="w-full text-left">
+                <div className="overflow-x-auto rounded-3xl border border-line bg-surface shadow-card">
+                  <table className="w-full text-left text-[13px]">
                     <thead>
-                      <tr className="border-b border-line bg-canvas text-[11px] uppercase tracking-[0.06em] text-muted">
+                      <tr className="border-b border-line bg-canvas/70 text-[11px] uppercase tracking-[0.09em] text-muted">
                         {open.view.columns.map((column) => (
-                          <th key={column} scope="col" className="whitespace-nowrap px-4 py-2.5 font-semibold">
+                          <th key={column} scope="col" className="whitespace-nowrap px-5 py-3 font-semibold">
                             {COLUMNS[open.view.record].find((entry) => entry.id === column)?.label ?? column.replace(/^field:/, "")}
                           </th>
                         ))}
@@ -260,9 +321,9 @@ export function Views({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onO
                     </thead>
                     <tbody>
                       {open.rows.map((row) => (
-                        <tr key={row.id} tabIndex={0} role="link" onClick={() => openRow(open.view.record, row)} onKeyDown={(event) => event.key === "Enter" && openRow(open.view.record, row)} className="cursor-pointer border-b border-line last:border-0 hover:bg-canvas focus-visible:bg-canvas">
+                        <tr key={row.id} tabIndex={0} role="link" onClick={() => openRow(open.view.record, row)} onKeyDown={(event) => event.key === "Enter" && openRow(open.view.record, row)} className="cursor-pointer border-b border-line transition-colors last:border-0 hover:bg-canvas focus-visible:bg-canvas">
                           {open.view.columns.map((column) => (
-                            <td key={column} className={`px-4 py-3 ${column === "subject" || column === "title" ? "min-w-56" : "whitespace-nowrap"}`}>
+                            <td key={column} className={`px-5 py-3.5 align-middle ${column === "subject" || column === "title" ? "min-w-56" : "whitespace-nowrap"}`}>
                               <Cell column={column} row={row} />
                             </td>
                           ))}
@@ -304,57 +365,79 @@ function Later(props: { reminders: Reminder[] | null; onChanged: () => void; onF
     }, props.onFail);
   return (
     <>
-      <PageHeading trail="Views" title="Later">
-        What you have put aside for yourself. A reminder is yours alone: it does not move a request, change its owner, or stop the clock on the team's reply.
-      </PageHeading>
+      <DeskHeader
+        icon={Clock}
+        eyebrow="Views"
+        title="Later"
+        description="What you have put aside for yourself. A reminder is yours alone: it does not move a request, change its owner, or stop the clock on the team's reply."
+      />
       {props.reminders === null && <Loading />}
       {props.reminders !== null && props.reminders.length === 0 && (
-        <p className="rounded-2xl border border-dashed border-line-strong px-5 py-12 text-center text-muted">Nothing put aside. Use “Remind me” on a request, an alert or a line in Activity.</p>
+        <EmptyState icon={Clock} title="Nothing put aside">
+          Use “Remind me” on a request, an alert or a line in Activity.
+        </EmptyState>
       )}
-      <ul className="space-y-2">
-        {props.reminders?.map((reminder) => {
-          const due = reminder.due_at ? new Date(reminder.due_at) : null;
-          const past = due !== null && due.getTime() <= Date.now();
-          const title = reminder.reference ? `${reminder.reference} · ${reminder.subject}` : (reminder.alert_title ?? reminder.incident_title ?? (reminder.channel_name ? `#${reminder.channel_name}: ${reminder.post_excerpt ?? ""}` : null));
-          return (
-            <li key={reminder.id} className={`${CARD} px-5 py-4`}>
-              <div className="flex flex-wrap items-start gap-3">
-                <div className="min-w-0 flex-1 basis-64">
+      {props.reminders !== null && props.reminders.length > 0 && (
+        <ul className={LIST_CARD}>
+          {props.reminders.map((reminder) => {
+            const due = reminder.due_at ? new Date(reminder.due_at) : null;
+            const past = due !== null && due.getTime() <= Date.now();
+            const title = reminder.reference ? `${reminder.reference} · ${reminder.subject}` : (reminder.alert_title ?? reminder.incident_title ?? (reminder.channel_name ? `#${reminder.channel_name}: ${reminder.post_excerpt ?? ""}` : null));
+            return (
+              <li key={reminder.id} className={`${DESK_ROW} flex-wrap ${past ? "bg-danger-soft/30" : ""}`}>
+                <RowTile icon={Clock} tone={past ? "danger" : "plain"} />
+                <div className="min-w-0 flex-1 basis-56">
                   {reminder.accessible && title ? (
-                    <button type="button" onClick={() => props.onOpen(reminder)} className="block w-full truncate text-left font-semibold hover:underline">
+                    <button type="button" onClick={() => props.onOpen(reminder)} className="block w-full truncate text-left text-[15px] font-semibold tracking-tight hover:underline">
                       {title}
                     </button>
                   ) : (
-                    <p className="flex items-center gap-2 text-muted">
+                    <p className="flex items-center gap-2 text-[13px] text-muted">
                       <Lock size={14} aria-hidden="true" />
                       You no longer have access to what this was about.
                     </p>
                   )}
-                  {reminder.note && <p className="mt-0.5">{reminder.note}</p>}
-                  <p className={`mt-1 text-xs ${past ? "font-medium text-danger" : "text-muted"}`}>{due ? `${past ? "Was due" : "Comes back"} ${clockTime(reminder.due_at!)}` : "No time set"}</p>
+                  {reminder.note && <p className="mt-1 text-[13px] leading-relaxed text-ink/80">{reminder.note}</p>}
+                  <div className="mt-2">
+                    {due ? (
+                      <StatusPill tone={past ? "danger" : "muted"} dot={past}>
+                        {past ? "Was due" : "Comes back"} {clockTime(reminder.due_at!)}
+                      </StatusPill>
+                    ) : (
+                      <StatusPill tone="muted">No time set</StatusPill>
+                    )}
+                  </div>
                 </div>
-                <button type="button" className={pillButton} onClick={() => setMoving(moving === reminder.id ? null : reminder.id)} aria-expanded={moving === reminder.id}>
-                  <Clock size={14} aria-hidden="true" />
-                  Move
-                </button>
-                <button type="button" className={pillButton} onClick={() => void act(discovery.changeReminder(reminder.id, { done: true }), "Done")}>
-                  <Check size={14} aria-hidden="true" />
-                  Done
-                </button>
-              </div>
-              {moving === reminder.id && (
-                <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-3">
-                  {laterChoices().map((choice) => (
-                    <button key={choice.label} type="button" className={pillButton} onClick={() => void act(discovery.changeReminder(reminder.id, { due_at: choice.at.toISOString() }), `Comes back ${choice.label.toLowerCase()}`)}>
-                      {choice.label}
-                    </button>
-                  ))}
+                <div className="flex shrink-0 items-center gap-1">
+                  <button type="button" className={quietButton} onClick={() => setMoving(moving === reminder.id ? null : reminder.id)} aria-expanded={moving === reminder.id}>
+                    <Clock size={13} aria-hidden="true" />
+                    Move
+                  </button>
+                  <button type="button" className={quietButton} onClick={() => void act(discovery.changeReminder(reminder.id, { done: true }), "Done")}>
+                    <Check size={13} aria-hidden="true" />
+                    Done
+                  </button>
                 </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {moving === reminder.id && (
+                  <div className="flex w-full flex-wrap items-center gap-1.5 pl-[3.125rem]">
+                    <span className={`${FIELD_LABEL} mr-1`}>Bring it back</span>
+                    {laterChoices().map((choice) => (
+                      <button
+                        key={choice.label}
+                        type="button"
+                        className="inline-flex h-8 items-center rounded-full border border-line-strong bg-surface px-3 text-xs font-medium transition-colors hover:bg-canvas"
+                        onClick={() => void act(discovery.changeReminder(reminder.id, { due_at: choice.at.toISOString() }), `Comes back ${choice.label.toLowerCase()}`)}
+                      >
+                        {choice.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }
@@ -403,63 +486,78 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
       setBusy(false);
     }
   }
-  const select = "mt-1.5 " + fieldClass;
+  const select = fieldClass;
   return (
-    <>
-      <button type="button" onClick={props.onBack} className={`${quietButton} -ml-2 mb-3 hidden md:inline-flex`}>
-        <ArrowLeft size={14} aria-hidden="true" />
-        Back
-      </button>
-      <PageHeading trail="Views" title={props.view ? "Change a view" : "New view"}>
-        Choose what it lists and how it is narrowed. The count beside Save is what it matches right now, for you.
-      </PageHeading>
-      <form onSubmit={save} className={`${CARD} max-w-2xl px-6 py-6`}>
-        <label className="block font-medium">
-          Name
-          <input className={select} value={name} onChange={(event) => setName(event.target.value)} placeholder="Waiting on Engineering" maxLength={80} required autoFocus />
-        </label>
-        <fieldset className="mt-5">
-          <legend className="font-medium">Lists</legend>
-          <div className="mt-2 inline-flex rounded-xl bg-sunken p-1" role="radiogroup">
-            {(Object.keys(RECORD) as ViewRecord[]).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={record === option}
-                disabled={props.view !== null && option !== record}
-                onClick={() => {
-                  setRecord(option);
-                  setFilters({});
-                  setColumns([]);
-                  setSort(option === "alerts" ? "severity" : "updated");
-                }}
-                className={`rounded-lg px-3.5 py-1.5 font-medium transition-colors disabled:opacity-40 ${record === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
-              >
-                {RECORD[option]}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+    <FormPage
+      back={{ label: props.view ? "Back to the view" : "All views", onClick: props.onBack }}
+      icon={props.view ? Pencil : ListFilter}
+      title={props.view ? "Change a view" : "New view"}
+      description="Choose what it lists and how it is narrowed. The count beside Save is what it matches right now, for you."
+      onSubmit={save}
+      note={
+        matches === null ? (
+          ""
+        ) : (
+          <span className="inline-flex items-center gap-2">
+            <StatusPill tone="primary" dot>
+              Matches {matches} right now
+            </StatusPill>
+          </span>
+        )
+      }
+      actions={
+        <>
+          <button type="button" className={pillButton} onClick={props.onBack}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || !name.trim()} className={primaryPill}>
+            Save view
+          </button>
+        </>
+      }
+    >
+      <Field label="Name">
+        <input className={select} value={name} onChange={(event) => setName(event.target.value)} placeholder="Waiting on Engineering" maxLength={80} required autoFocus />
+      </Field>
 
-        <p className="mt-6 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
-          <ListFilter size={13} aria-hidden="true" />
-          Narrowed by
-        </p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+      <fieldset>
+        <legend className={FIELD_LABEL}>Lists</legend>
+        <div className="mt-2 inline-grid auto-cols-fr grid-flow-col gap-1 rounded-full bg-stage p-1" role="radiogroup">
+          {(Object.keys(RECORD) as ViewRecord[]).map((option) => (
+            <button
+              key={option}
+              type="button"
+              role="radio"
+              aria-checked={record === option}
+              disabled={props.view !== null && option !== record}
+              onClick={() => {
+                setRecord(option);
+                setFilters({});
+                setColumns([]);
+                setSort(option === "alerts" ? "severity" : "updated");
+              }}
+              className={`h-8 whitespace-nowrap rounded-full px-4 text-xs font-semibold transition-colors disabled:opacity-40 ${record === option ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink"}`}
+            >
+              {RECORD[option]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <div>
+        <SectionHeading icon={ListFilter} title="Narrowed by" />
+        <div className="mt-4 grid gap-x-4 gap-y-5 sm:grid-cols-2">
           {record === "requests" && (
             <>
-              <label className="font-medium">
-                Status
+              <Field label="Status">
                 <select className={select} value={filters.status ?? "open"} onChange={(event) => set({ status: event.target.value as ViewFilters["status"] })}>
                   <option value="open">Open</option>
                   <option value="resolved">Resolved</option>
                   <option value="closed">Closed</option>
                   <option value="any">Any</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                Owner
+              </Field>
+              <Field label="Owner">
                 <select className={select} value={filters.assignee ?? ""} onChange={(event) => set({ assignee: event.target.value || undefined })}>
                   <option value="">Anyone</option>
                   <option value="me">Whoever is looking</option>
@@ -470,9 +568,8 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="font-medium">
-                Queue
+              </Field>
+              <Field label="Queue">
                 <select className={select} value={filters.team_id ?? ""} onChange={(event) => set({ team_id: event.target.value || undefined })}>
                   <option value="">Any</option>
                   {teams.map((team) => (
@@ -481,18 +578,16 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="font-medium">
-                Waiting on
+              </Field>
+              <Field label="Waiting on">
                 <select className={select} value={filters.waiting_on ?? ""} onChange={(event) => set({ waiting_on: (event.target.value || undefined) as ViewFilters["waiting_on"] })}>
                   <option value="">Anyone</option>
                   <option value="team">Us</option>
                   <option value="customer">Them</option>
                   <option value="third_party">Someone else</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                Priority
+              </Field>
+              <Field label="Priority">
                 <select className={select} value={filters.priority ?? ""} onChange={(event) => set({ priority: (event.target.value || undefined) as ViewFilters["priority"] })}>
                   <option value="">Any</option>
                   <option value="urgent">Urgent</option>
@@ -500,33 +595,29 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
                   <option value="normal">Normal</option>
                   <option value="low">Low</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                Reply
+              </Field>
+              <Field label="Reply">
                 <select className={select} value={filters.due ?? ""} onChange={(event) => set({ due: (event.target.value || undefined) as ViewFilters["due"] })}>
                   <option value="">Whenever it is due</option>
                   <option value="soon">Due within the hour, or late</option>
                   <option value="overdue">Late</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                Incident
+              </Field>
+              <Field label="Incident">
                 <select className={select} value={filters.in_incident === undefined ? "" : String(filters.in_incident)} onChange={(event) => set({ in_incident: event.target.value === "" ? undefined : event.target.value === "true" })}>
                   <option value="">Either</option>
                   <option value="true">Part of an incident</option>
                   <option value="false">Not part of one</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                Subject contains
+              </Field>
+              <Field label="Subject contains">
                 <input className={select} value={filters.text ?? ""} onChange={(event) => set({ text: event.target.value || undefined })} maxLength={100} />
-              </label>
+              </Field>
             </>
           )}
           {record === "alerts" && (
             <>
-              <label className="font-medium">
-                State
+              <Field label="State">
                 <select className={select} value={filters.state ?? "open"} onChange={(event) => set({ state: event.target.value as ViewFilters["state"] })}>
                   <option value="open">Firing</option>
                   <option value="unacknowledged">Firing, nobody on it</option>
@@ -535,19 +626,17 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
                   <option value="suppressed">Silenced</option>
                   <option value="all">All</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                At least
+              </Field>
+              <Field label="At least">
                 <select className={select} value={filters.min_severity ?? ""} onChange={(event) => set({ min_severity: (event.target.value || undefined) as Severity | undefined })}>
                   <option value="">Any severity</option>
                   <option value="warning">Warning</option>
                   <option value="high">High</option>
                   <option value="critical">Critical</option>
                 </select>
-              </label>
+              </Field>
               {apps.length > 0 && (
-                <label className="font-medium">
-                  From the app
+                <Field label="From the app">
                   <select className={select} value={filters.integration_id ?? ""} onChange={(event) => set({ integration_id: event.target.value || undefined })}>
                     <option value="">Any</option>
                     {apps.map((app) => (
@@ -556,22 +645,20 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
                       </option>
                     ))}
                   </select>
-                </label>
+                </Field>
               )}
             </>
           )}
           {record === "incidents" && (
             <>
-              <label className="font-medium">
-                Status
+              <Field label="Status">
                 <select className={select} value={filters.status ?? "open"} onChange={(event) => set({ status: event.target.value as ViewFilters["status"] })}>
                   <option value="open">Still going</option>
                   <option value="resolved">Resolved</option>
                   <option value="any">Any</option>
                 </select>
-              </label>
-              <label className="font-medium">
-                Lead
+              </Field>
+              <Field label="Lead">
                 <select className={select} value={filters.lead ?? ""} onChange={(event) => set({ lead: event.target.value || undefined })}>
                   <option value="">Anyone</option>
                   <option value="me">Whoever is looking</option>
@@ -581,11 +668,10 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
                     </option>
                   ))}
                 </select>
-              </label>
+              </Field>
             </>
           )}
-          <label className="font-medium">
-            Sorted by
+          <Field label="Sorted by">
             <select className={select} value={sort} onChange={(event) => setSort(event.target.value as ViewSort)}>
               <option value="updated">Last changed</option>
               <option value="created">Newest</option>
@@ -593,43 +679,41 @@ function ViewForm(props: { me: Me; view: SavedView | null; from?: ViewInput | un
               {record === "requests" && <option value="priority">Priority</option>}
               {record === "alerts" && <option value="severity">Most serious</option>}
             </select>
-          </label>
+          </Field>
         </div>
+      </div>
 
-        <fieldset className="mt-6">
-          <legend className="font-medium">
-            Columns <span className="font-normal text-muted">(none chosen: the usual ones)</span>
-          </legend>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {all.map((column) => {
-              const on = chosen.includes(column.id);
-              return (
-                <button key={column.id} type="button" role="checkbox" aria-checked={on} onClick={() => setColumns(on ? chosen.filter((id) => id !== column.id) : [...chosen, column.id])} className={`h-8 rounded-full border px-3 text-xs font-medium ${on ? "border-ink bg-ink text-white" : "border-line-strong hover:border-ink"}`}>
-                  {column.label}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
+      <fieldset>
+        <legend className={FIELD_LABEL}>
+          Columns <span className="ml-1 font-medium normal-case tracking-normal">(none chosen: the usual ones)</span>
+        </legend>
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {all.map((column) => {
+            const on = chosen.includes(column.id);
+            return (
+              <button
+                key={column.id}
+                type="button"
+                role="checkbox"
+                aria-checked={on}
+                onClick={() => setColumns(on ? chosen.filter((id) => id !== column.id) : [...chosen, column.id])}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${on ? "bg-ink text-white" : "bg-stage text-muted hover:text-ink"}`}
+              >
+                {on && <Check size={12} aria-hidden="true" />}
+                {column.label}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
 
-        <div className="mt-6">
-          <label className="flex items-center gap-3">
-            <Switch checked={shared} label="Share with the team" onChange={setShared} />
-            <span>
-              <span className="font-medium">Share with the team.</span> <span className="text-muted">Each person sees only what they are allowed to open.</span>
-            </span>
-          </label>
-        </div>
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          <button type="submit" disabled={busy || !name.trim()} className={primaryPill}>
-            Save view
-          </button>
-          <button type="button" className={pillButton} onClick={props.onBack}>
-            Cancel
-          </button>
-          <span className="text-muted">{matches === null ? "" : `Matches ${matches} right now`}</span>
-        </div>
-      </form>
-    </>
+      <label className="flex items-start justify-between gap-6 border-t border-line pt-6">
+        <span className="min-w-0">
+          <span className="block font-semibold">Share with the team</span>
+          <span className="mt-0.5 block text-[13px] leading-relaxed text-muted">Each person sees only what they are allowed to open.</span>
+        </span>
+        <Switch checked={shared} label="Share with the team" onChange={setShared} />
+      </label>
+    </FormPage>
   );
 }
