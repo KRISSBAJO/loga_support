@@ -4,6 +4,7 @@ import { connectLive, disconnectLive, useLive } from "./lib/live.ts";
 import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
 import { Activity } from "./pages/Activity.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
+import { Calendar } from "./pages/Calendar.tsx";
 import { Channels } from "./pages/Channels.tsx";
 import { Customers } from "./pages/Customers.tsx";
 import { Directory } from "./pages/Directory.tsx";
@@ -33,7 +34,7 @@ function takeBillingReturn(): BillingReturn | null {
 }
 const billingReturn = takeBillingReturn();
 
-type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts" | "search" | "views";
+type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts" | "search" | "views" | "calendar";
 
 /** Opens a request from somewhere that is not the inbox: on the desk it belongs to, at the note that was meant. */
 function openTicket(ticketId: string, desk: string, messageId?: string | null): void {
@@ -43,7 +44,7 @@ function openTicket(ticketId: string, desk: string, messageId?: string | null): 
 function takeOpeningScreen(): Screen | null {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("screen");
-  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts" && asked !== "search" && asked !== "views") return null;
+  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts" && asked !== "search" && asked !== "views" && asked !== "calendar") return null;
   params.delete("screen");
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
@@ -287,6 +288,22 @@ export function App() {
       />
     );
   }
+  if (screen === "calendar") {
+    return (
+      <Calendar
+        me={me}
+        onBack={() => setScreen("inbox")}
+        onOpenTicket={openTicket}
+        onOpenThread={(channelId, threadId) => {
+          setOpening({ channelId, threadId });
+          setScreen("channels");
+        }}
+        onOpenAlert={openAlert}
+        onOpenIncident={openIncident}
+        onSessionExpired={() => setMe(null)}
+      />
+    );
+  }
   if (screen === "reports") {
       return <Reports me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
@@ -303,6 +320,7 @@ export function App() {
           setScreen("alerts");
         }}
       onOpenActivity={() => setScreen("activity")}
+      onOpenCalendar={() => setScreen("calendar")}
       onOpenChannels={(channelId, threadId) => {
         setOpening(channelId ? { channelId, threadId: threadId ?? null } : undefined);
         setScreen("channels");

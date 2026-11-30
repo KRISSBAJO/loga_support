@@ -1207,6 +1207,76 @@ export interface Viewer {
   state: "viewing" | "typing";
 }
 
+// ---- Calendar: the desk's own time ----
+
+/** The request behind a reply or resolution coming due. */
+export interface CalendarTicket {
+  id: string;
+  reference: string;
+  subject: string;
+  desk: Desk;
+  priority: Priority;
+  waiting_on: string;
+  customer_name: string | null;
+  queue: { id: string; name: string; color: string } | null;
+  assignee: { id: string; name: string } | null;
+  /** Assigned to the person asking. */
+  mine: boolean;
+}
+
+export type CalendarReminderTarget =
+  | { type: "ticket"; id: string; desk: Desk }
+  | { type: "alert"; id: string }
+  | { type: "incident"; id: string }
+  | { type: "thread"; channel_id: string; thread_id: string | null };
+
+export type CalendarItem =
+  | { kind: "reply_due"; id: string; at: string; late: boolean; ticket: CalendarTicket }
+  | { kind: "resolution_due"; id: string; at: string; late: boolean; ticket: CalendarTicket }
+  | { kind: "reminder"; id: string; reminder_id: string | number; at: string; note: string | null; accessible: boolean; title: string; target: CalendarReminderTarget }
+  | { kind: "planned_work"; id: string; from: string; to: string; title: string; reason: string | null; service: string | null; app: { id: string; name: string } }
+  | { kind: "incident"; id: string; incident_id: string; from: string; to: string | null; title: string; status: string; desk: Desk; lead_name: string | null }
+  | { kind: "alert"; id: string; alert_id: string; at: string; title: string; severity: Severity; status: string; acknowledged: boolean; app_name: string }
+  | { kind: "away"; id: string; person: { id: string; name: string }; until: string };
+
+export type CalendarKind = CalendarItem["kind"];
+
+/** One turn on a rota, or cover laid over it. */
+export interface CalendarOnCall {
+  schedule_id: string;
+  schedule_name: string;
+  membership_id: string;
+  name: string;
+  from: string;
+  to: string;
+  cover: boolean;
+  /** The cover's own id, to remove it. */
+  cover_id?: string;
+  reason?: string | null;
+}
+
+export interface CalendarRange {
+  from: string;
+  to: string;
+  /** The workspace's time zone, for showing every time. */
+  timezone: string;
+  /** Opening hours by weekday. An empty object means the desk works round the clock. */
+  working_hours: Partial<Record<Weekday, [string, string][]>>;
+  holidays: { day: string; name: string }[];
+  items: CalendarItem[];
+  on_call: CalendarOnCall[];
+  people: { id: string; name: string }[];
+  queues: { id: string; name: string; color: string }[];
+  me: { id: string; name: string };
+}
+
+export interface CalendarHistoryDay {
+  day: string;
+  received: number;
+  resolved: number;
+  missed: number;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -1363,6 +1433,13 @@ export const api = {
   removeOncallSchedule: (id: string) => request<void>(`/v1/admin/oncall/schedules/${id}`, { method: "DELETE" }),
   addOncallCover: (id: string, body: { membership_id: string; starts_at: string; ends_at: string; reason?: string }) => request<{ id: string }>(`/v1/admin/oncall/schedules/${id}/overrides`, { method: "POST", body }),
   removeOncallCover: (id: string, coverId: string) => request<void>(`/v1/admin/oncall/schedules/${id}/overrides/${coverId}`, { method: "DELETE" }),
+  calendar: (from: string, to: string) => request<CalendarRange>(`/v1/agent/calendar?${new URLSearchParams({ from, to })}`),
+  calendarHistory: (from: string, to: string) => request<{ days: CalendarHistoryDay[] }>(`/v1/agent/calendar/history?${new URLSearchParams({ from, to })}`),
+  calendarFeed: () => request<{ enabled: boolean; created_at: string | null }>("/v1/staff/calendar-feed"),
+  /** A new private address for calendar apps. It is shown this once; any earlier one stops working. */
+  createCalendarFeed: () => request<{ url: string }>("/v1/staff/calendar-feed", { method: "POST", body: {} }),
+  removeCalendarFeed: () => request<void>("/v1/staff/calendar-feed", { method: "DELETE" }),
+  moveReminder: (id: string, dueAt: string) => request<void>(`/v1/agent/reminders/${id}`, { method: "PATCH", body: { due_at: dueAt } }),
   escalationPolicies: () => request<{ policies: EscalationPolicy[] }>("/v1/admin/escalation-policies"),
   createEscalationPolicy: (body: EscalationPolicyInput) => request<EscalationPolicy>("/v1/admin/escalation-policies", { method: "POST", body }),
   saveEscalationPolicy: (id: string, body: EscalationPolicyInput) => request<EscalationPolicy>(`/v1/admin/escalation-policies/${id}`, { method: "PUT", body }),

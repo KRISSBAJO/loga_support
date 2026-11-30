@@ -986,7 +986,52 @@ The value is one of eight names. Draw the queue's name on the soft colour in the
 
 A new queue takes the colour its workspace has used least; the catch-all queue is `slate`. An administrator can change it in the web desk. Treat an unknown name as `slate`.
 
-## 18. Not available yet
+## 18. Calendar
+
+The desk's own time in one call: replies and resolutions coming due, the person's reminders, who is on call and who is away, closed days, planned work, incidents and alerts. Read as the person asking, on the desk in `x-desk`, by the same rules as the lists it comes from.
+
+```
+GET /v1/agent/calendar?from=2026-12-01T00:00:00Z&to=2026-12-08T00:00:00Z     (at most 62 days)
+```
+
+```json
+{
+  "from": "...", "to": "...", "timezone": "Africa/Lagos",
+  "working_hours": { "mon": [["09:00","17:00"]], "tue": [["09:00","17:00"]] },
+  "holidays": [{ "day": "2026-12-25", "name": "Christmas Day" }],
+  "items": [
+    { "kind": "reply_due", "id": "reply:<ticket id>", "at": "...", "late": false,
+      "ticket": { "id": "...", "reference": "OMO-1042", "subject": "...", "desk": "customer", "priority": "high", "waiting_on": "team",
+                  "customer_name": "Maya Brooks", "queue": { "id": "...", "name": "Payments", "color": "blue" },
+                  "assignee": { "id": "...", "name": "Tunde" }, "mine": true } },
+    { "kind": "resolution_due", "...": "same shape" },
+    { "kind": "reminder", "id": "reminder:41", "reminder_id": "41", "at": "...", "note": "Chase finance", "accessible": true, "title": "OMO-1042",
+      "target": { "type": "ticket", "id": "...", "desk": "customer" } },
+    { "kind": "planned_work", "id": "planned:...", "from": "...", "to": "...", "title": "Grafana: planned work", "reason": "Database upgrade", "service": null, "app": { "id": "...", "name": "Grafana" } },
+    { "kind": "incident", "id": "incident:...", "incident_id": "...", "from": "...", "to": null, "title": "Exports failing", "status": "investigating", "desk": "customer", "lead_name": "Ngozi" },
+    { "kind": "alert", "id": "alert:...", "alert_id": "...", "at": "...", "title": "API is down", "severity": "critical", "status": "firing", "acknowledged": false, "app_name": "Grafana" },
+    { "kind": "away", "id": "away:<person id>", "person": { "id": "...", "name": "Kemi" }, "until": "2026-12-04" }
+  ],
+  "on_call": [{ "schedule_id": "...", "schedule_name": "Primary", "membership_id": "...", "name": "Tunde", "from": "...", "to": "...", "cover": false }],
+  "people": [{ "id": "...", "name": "Tunde" }],
+  "queues": [{ "id": "...", "name": "Payments", "color": "blue" }],
+  "me": { "id": "...", "name": "Tunde" }
+}
+```
+
+- A **reply** is listed only while it is the team's turn to speak; a **resolution** only while its clock is running. `late` means its time has passed.
+- **Reminders** are only the person's own. `accessible: false` means it is about something they can no longer open: show the title as given, and nothing else.
+- **On call** has one entry per turn of each rota in the window, and one per cover (`cover: true`), which takes precedence over the turn it overlaps.
+- **Away** says until when; the start is not recorded.
+- Times are ISO 8601 in UTC. Draw them in `timezone`.
+
+`GET /v1/agent/calendar/history?from=&to=` gives `{ "days": [{ "day": "2026-11-30", "received": 7, "resolved": 3, "missed": 1 }] }`, by the workspace's clock: requests in, resolved, and reply targets missed.
+
+To act from the calendar, use the calls already described: move a reminder with `PATCH /v1/agent/reminders/:id` `{ "due_at": "..." }`, hand a request over with `POST /v1/agent/tickets/:id/assign`, open what an item points at with its id.
+
+**A feed for calendar apps.** `POST /v1/staff/calendar-feed` → `201 { "url": "https://…/v1/calendar/feed/cal_….ics" }`, shown once. Google Calendar, Outlook and Apple Calendar can subscribe to it: it holds the person's own on-call turns and reminders for the last week and the next eight, named by reference, never with a customer's words. Asking again makes a new address and the old one stops; `DELETE /v1/staff/calendar-feed` turns it off; `GET` says whether one is on. On a phone, offer the address to the system calendar rather than drawing it yourself.
+
+## 19. Not available yet
 
 So nobody builds against something that is not there:
 

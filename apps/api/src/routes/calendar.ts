@@ -33,6 +33,8 @@ interface Turn {
   from: Date;
   to: Date;
   cover: boolean;
+  /** The cover's own id, to remove it. */
+  cover_id?: string;
   reason?: string | null;
 }
 
@@ -45,8 +47,8 @@ async function onCallTurns(tx: Tx, from: Date, to: Date, only?: string): Promise
                        WHERE om.schedule_id = s.id), '[]') AS members
        FROM oncall_schedules s ORDER BY lower(s.name)`,
   );
-  const covers = await tx.query<{ schedule_id: string; membership_id: string; name: string; starts_at: Date; ends_at: Date; reason: string | null }>(
-    `SELECT o.schedule_id, o.membership_id, m.display_name AS name, o.starts_at, o.ends_at, o.reason
+  const covers = await tx.query<{ id: string; schedule_id: string; membership_id: string; name: string; starts_at: Date; ends_at: Date; reason: string | null }>(
+    `SELECT o.id, o.schedule_id, o.membership_id, m.display_name AS name, o.starts_at, o.ends_at, o.reason
        FROM oncall_overrides o JOIN staff_memberships m ON m.id = o.membership_id AND m.deactivated_at IS NULL
       WHERE o.ends_at > $1 AND o.starts_at < $2 ORDER BY o.starts_at`,
     [from, to],
@@ -63,7 +65,7 @@ async function onCallTurns(tx: Tx, from: Date, to: Date, only?: string): Promise
       }
     }
     for (const cover of covers.rows.filter((row) => row.schedule_id === schedule.id)) {
-      turns.push({ schedule_id: schedule.id, schedule_name: schedule.name, membership_id: cover.membership_id, name: cover.name, from: cover.starts_at, to: cover.ends_at, cover: true, reason: cover.reason });
+      turns.push({ schedule_id: schedule.id, schedule_name: schedule.name, membership_id: cover.membership_id, name: cover.name, from: cover.starts_at, to: cover.ends_at, cover: true, cover_id: cover.id, reason: cover.reason });
     }
   }
   return only ? turns.filter((turn) => turn.membership_id === only) : turns;
