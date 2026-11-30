@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loading } from "../components/Loading.tsx";
 import { NotifyControls } from "../components/NotifyControls.tsx";
+import { PasswordChange } from "../components/PasswordChange.tsx";
 import { api, type StaffPreferences } from "../lib/api.ts";
 
 const CHOICES: { key: keyof StaffPreferences; label: string; detail: string }[] = [
@@ -80,6 +81,8 @@ export function Preferences({ onClose }: { onClose: () => void }) {
             That could not be saved. Please try again.
           </p>
         )}
+
+        <PasswordChange />
 
         <div className="mt-6 text-right">
           <button onClick={onClose} className="rounded-full border border-line-strong bg-surface px-4 py-2 font-medium transition-colors hover:bg-canvas">

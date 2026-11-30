@@ -167,3 +167,47 @@ describe("signing in with an emailed link", () => {
     assert.equal((await post("/v1/staff/sessions/link", { token: "an-invented-token-an-invented-token" })).statusCode, 401);
   });
 });
+
+describe("choosing a new password", () => {
+  const cookieOf = (response: { cookies: { name: string; value: string }[] }) => `lxp_staff=${response.cookies.find((cookie) => cookie.name === "lxp_staff")!.value}`;
+  const password = (method: "GET" | "PUT", cookie: string, payload?: object) => app.inject({ method, url: "/v1/staff/password", headers: { cookie }, ...(payload ? { payload } : {}) });
+  const me = (cookie: string) => app.inject({ method: "GET", url: "/v1/staff/me", headers: { cookie } });
+  const NEXT = `next-${unique()}-password`;
+  const LATER = `later-${unique()}-password`;
+
+  test("needs the current one, and ends every other session of theirs", async () => {
+    const here = cookieOf(await post("/v1/staff/sessions", { email: solo, password: PASSWORD }));
+    const elsewhere = cookieOf(await post("/v1/staff/sessions", { email: solo, password: PASSWORD }));
+    assert.equal((await password("GET", here)).json().needs_current, true);
+    assert.equal((await password("PUT", here, { new_password: NEXT })).statusCode, 422, "no proof of who is asking");
+    assert.equal((await password("PUT", here, { new_password: NEXT, current_password: "not-the-password" })).statusCode, 422);
+    assert.equal((await password("PUT", here, { new_password: "short", current_password: PASSWORD })).statusCode, 400);
+    assert.equal((await app.inject({ method: "PUT", url: "/v1/staff/password", payload: { new_password: NEXT } })).statusCode, 401);
+
+    assert.equal((await password("PUT", here, { new_password: NEXT, current_password: PASSWORD })).statusCode, 204);
+    assert.equal((await me(here)).statusCode, 200, "this browser stays signed in");
+    assert.equal((await me(elsewhere)).statusCode, 401, "the other one is signed out");
+    assert.equal((await post("/v1/staff/sessions", { email: solo, password: PASSWORD })).statusCode, 401, "the old password is dead");
+    assert.equal((await post("/v1/staff/sessions", { email: solo, password: NEXT })).statusCode, 204);
+    const audit = await ownerPool.query("SELECT 1 FROM audit_log WHERE action = 'staff.password_changed' AND actor_id = (SELECT m.id FROM staff_memberships m JOIN staff_users u ON u.id = m.staff_user_id WHERE u.email = $1)", [solo]);
+    assert.equal(audit.rowCount, 1);
+  });
+
+  test("someone who forgot it comes in by an emailed link and sets a new one, once, within half an hour", async () => {
+    const byLink = cookieOf(await post("/v1/staff/sessions/link", { token: (await emailedToken(solo))! }));
+    assert.equal((await password("GET", byLink)).json().needs_current, false);
+    assert.equal((await password("PUT", byLink, { new_password: LATER })).statusCode, 204);
+    assert.equal((await post("/v1/staff/sessions", { email: solo, password: LATER })).statusCode, 204);
+    // The link proved who they were once. Changing it again needs the password they just chose.
+    assert.equal((await password("PUT", byLink, { new_password: NEXT })).statusCode, 422);
+
+    // A link from an hour ago proves nothing now.
+    const stale = cookieOf(await post("/v1/staff/sessions/link", { token: (await emailedToken(solo))! }));
+    await ownerPool.query("UPDATE staff_sessions SET created_at = now() - interval '31 minutes' WHERE by_link AND staff_user_id = (SELECT id FROM staff_users WHERE email = $1)", [solo]);
+    assert.equal((await password("GET", stale)).json().needs_current, true);
+    assert.equal((await password("PUT", stale, { new_password: NEXT })).statusCode, 422);
+    // And a password sign-in never counts as a link.
+    const plain = cookieOf(await post("/v1/staff/sessions", { email: solo, password: LATER }));
+    assert.equal((await password("GET", plain)).json().needs_current, true);
+  });
+});

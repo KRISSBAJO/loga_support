@@ -186,6 +186,8 @@ export async function signInWithLink(
   }
   const result = await enter(pool, staffUserId, input.workspace);
   if (!result) throw expired();
+  // Coming in by a link sent to their email proves who they are: for a while they may choose a new password without the old one.
+  if ("session" in result) await pool.query("UPDATE staff_sessions SET by_link = true WHERE token_hash = $1", [hashToken(result.session.token)]);
   return result;
 }
 
