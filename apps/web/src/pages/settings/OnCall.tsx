@@ -1,11 +1,11 @@
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, PhoneCall, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarClock, PhoneCall, Plus, Trash2, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Loading } from "../../components/Loading.tsx";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type DirectoryPerson, type EscalationPolicy, type Me, type OncallSchedule } from "../../lib/api.ts";
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
-import { fieldClass, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
+import { Avatar, fieldClass, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
 import { ConfirmButton } from "../Settings.tsx";
 
 // On call: rotas (who is on, in turn) and chains (who is paged about an
@@ -172,6 +172,16 @@ function Back({ onClick }: { onClick: () => void }) {
   );
 }
 
+const TURNS: [number, string][] = [
+  [1, "1 day"],
+  [2, "2 days"],
+  [3, "3 days"],
+  [7, "1 week"],
+  [14, "2 weeks"],
+  [28, "4 weeks"],
+];
+const shortDay = (date: Date) => date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+
 function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[]; onBack: () => void; onError: (caught: unknown) => void }) {
   const [name, setName] = useState(props.rota?.name ?? "");
   const [days, setDays] = useState(props.rota?.shift_days ?? 7);
@@ -198,65 +208,137 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
     }
   }
   const spare = props.people.filter((person) => !order.includes(person.id));
+
+  // Who is on when, as the server will work it out: turns of `days` days from when the rota began, in this order.
+  const turnMs = days * 86_400_000;
+  const began = props.rota ? Date.parse(props.rota.starts_at) : new Date().setHours(0, 0, 0, 0);
+  const current = Math.max(0, Math.floor((Date.now() - began) / turnMs));
+  const coming = order.length
+    ? Array.from({ length: Math.min(5, Math.max(order.length, 3)) }, (_, step) => {
+        const turn = current + step;
+        return { id: order[turn % order.length]!, from: new Date(began + turn * turnMs), to: new Date(began + (turn + 1) * turnMs), now: step === 0 };
+      })
+    : [];
+
   return (
     <>
       <Back onClick={props.onBack} />
-      <form onSubmit={save} className={`${CARD} max-w-2xl space-y-5 px-6 py-6 sm:px-7`}>
-        <h2 className="text-xl font-medium tracking-tight">{props.rota ? `Edit ${props.rota.name}` : "New rota"}</h2>
-        <label className="block font-medium">
-          Name
-          <input className={`${fieldClass} mt-2`} value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required placeholder="Production, primary" />
-        </label>
-        <label className="block font-medium">
-          Each person is on for
-          <select className={`${fieldClass} mt-2 w-48`} value={days} onChange={(event) => setDays(Number(event.target.value))}>
-            {[1, 2, 3, 7, 14, 28].map((count) => (
-              <option key={count} value={count}>
-                {count === 1 ? "One day" : count === 7 ? "One week" : count === 14 ? "Two weeks" : count === 28 ? "Four weeks" : `${count} days`}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div>
-          <p className="font-medium">In this order</p>
-          {order.length === 0 && <p className="mt-2 text-muted">Nobody yet. Add the first person below.</p>}
-          <ol className="mt-2 space-y-1.5">
-            {order.map((id, index) => (
-              <li key={id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
-                <span className="w-5 text-muted">{index + 1}</span>
-                <span className="min-w-0 flex-1 truncate font-medium">{nameOf(id)}</span>
-                <button type="button" className={quietButton} disabled={index === 0} aria-label={`Move ${nameOf(id)} earlier`} onClick={() => move(index, -1)}>
-                  <ArrowUp size={14} aria-hidden="true" />
-                </button>
-                <button type="button" className={quietButton} disabled={index === order.length - 1} aria-label={`Move ${nameOf(id)} later`} onClick={() => move(index, 1)}>
-                  <ArrowDown size={14} aria-hidden="true" />
-                </button>
-                <button type="button" className={quietButton} aria-label={`Take ${nameOf(id)} out`} onClick={() => setOrder(order.filter((entry) => entry !== id))}>
-                  <Trash2 size={14} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ol>
-          {spare.length > 0 && (
-            <select className={`${fieldClass} mt-3 w-64`} value="" aria-label="Add a person to the rota" onChange={(event) => event.target.value && setOrder([...order, event.target.value])}>
-              <option value="">Add a person…</option>
-              {spare.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.display_name}
-                </option>
-              ))}
-            </select>
-          )}
+      <form onSubmit={save} className={`${CARD} max-w-4xl overflow-hidden`}>
+        <header className="flex items-start gap-4 border-b border-line px-7 py-6">
+          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-primary-soft text-primary-ink" aria-hidden="true">
+            <CalendarClock size={19} />
+          </span>
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">{props.rota ? `Edit ${props.rota.name}` : "New rota"}</h2>
+            <p className="mt-1 text-muted">People take turns being on call. Whoever's turn it is gets paged first.</p>
+          </div>
+        </header>
+
+        <div className="grid md:grid-cols-[1fr_18rem]">
+          <div className="space-y-7 px-7 py-6">
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Name</span>
+              <input className={`${fieldClass} mt-2 h-11 text-[15px]`} value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required placeholder="Production, primary" />
+            </label>
+
+            <fieldset>
+              <legend className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Each turn lasts</legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {TURNS.map(([count, label]) => (
+                  <button
+                    key={count}
+                    type="button"
+                    aria-pressed={days === count}
+                    onClick={() => setDays(count)}
+                    className={`h-9 rounded-full border px-4 text-[13px] font-semibold transition-colors ${
+                      days === count ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink hover:border-line-strong"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Who takes turns</p>
+                {order.length > 0 && <p className="text-xs text-muted">{order.length} {order.length === 1 ? "person" : "people"}, in this order</p>}
+              </div>
+              <ol className="mt-2 space-y-1.5">
+                {order.map((id, index) => (
+                  <li key={id} className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5">
+                    <span className="w-5 text-center text-xs font-semibold text-muted">{index + 1}</span>
+                    <Avatar name={nameOf(id)} size="sm" tone={index === 0 ? "ink" : "plain"} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{nameOf(id)}</span>
+                    <span className="flex items-center">
+                      <button type="button" className={quietButton} disabled={index === 0} aria-label={`Move ${nameOf(id)} earlier`} onClick={() => move(index, -1)}>
+                        <ArrowUp size={14} aria-hidden="true" />
+                      </button>
+                      <button type="button" className={quietButton} disabled={index === order.length - 1} aria-label={`Move ${nameOf(id)} later`} onClick={() => move(index, 1)}>
+                        <ArrowDown size={14} aria-hidden="true" />
+                      </button>
+                      <button type="button" className={quietButton} aria-label={`Take ${nameOf(id)} out`} onClick={() => setOrder(order.filter((entry) => entry !== id))}>
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {spare.length > 0 && (
+                <label className="mt-2 flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-line-strong px-3 py-2.5 text-muted transition-colors hover:border-ink hover:text-ink">
+                  <span className="grid size-7 place-items-center rounded-full bg-stage" aria-hidden="true">
+                    <UserPlus size={14} />
+                  </span>
+                  <select className="h-7 min-w-0 flex-1 cursor-pointer bg-transparent font-medium outline-none" value="" aria-label="Add a person to the rota" onChange={(event) => event.target.value && setOrder([...order, event.target.value])}>
+                    <option value="">{order.length === 0 ? "Add the first person…" : "Add another person…"}</option>
+                    {spare.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+          </div>
+
+          <aside className="border-t border-line bg-stage px-6 py-6 md:border-l md:border-t-0" aria-label="Coming up">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Coming up</p>
+            {coming.length === 0 ? (
+              <p className="mt-3 text-[13px] leading-relaxed text-muted">Add people and you'll see here who is on call, and when.</p>
+            ) : (
+              <ol className="mt-3 space-y-3">
+                {coming.map((turn) => (
+                  <li key={turn.from.getTime()} className="flex items-start gap-3">
+                    <Avatar name={nameOf(turn.id)} size="sm" tone={turn.now ? "ink" : "plain"} />
+                    <div className="min-w-0">
+                      <p className="flex items-center gap-2 truncate text-[13px] font-semibold">
+                        {nameOf(turn.id)}
+                        {turn.now && <span className="rounded-full bg-verified-soft px-1.5 py-0.5 text-[10px] font-semibold text-verified">On now</span>}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {shortDay(turn.from)} → {shortDay(turn.to)}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </aside>
         </div>
-        <p className="text-[13px] text-muted">Turns change at the same time of day the rota began. Changing the order or the length changes whose turn it is now, so check who is on call after saving.</p>
-        <div className="flex gap-3">
-          <button type="submit" className={primaryPill} disabled={busy || !name.trim()}>
-            {props.rota ? "Save" : "Make the rota"}
-          </button>
-          <button type="button" className={pillButton} onClick={props.onBack}>
-            Cancel
-          </button>
-        </div>
+
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-7 py-4">
+          <p className="max-w-md text-xs leading-relaxed text-muted">Turns change at the time of day the rota began. Changing the order or the length changes whose turn it is now.</p>
+          <div className="flex gap-2">
+            <button type="button" className={pillButton} onClick={props.onBack}>
+              Cancel
+            </button>
+            <button type="submit" className={primaryPill} disabled={busy || !name.trim()}>
+              {props.rota ? "Save rota" : "Make the rota"}
+            </button>
+          </div>
+        </footer>
       </form>
     </>
   );
