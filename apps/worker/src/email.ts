@@ -101,6 +101,37 @@ export function mailerTransport(mailer: Transporter, from: string, description: 
  */
 export function createTransport(env: NodeJS.ProcessEnv): EmailTransport {
   const provider = (env.EMAIL_PROVIDER ?? env.EMAIL_TRANSPORT ?? "console").trim().toLowerCase();
+  if (provider === "resend") {
+    // Resend uses the same sending key for its API and its SMTP service.
+    const key = env.RESEND_API_KEY || (env.SMTP_HOST === "smtp.resend.com" && env.SMTP_PASSWORD);
+    const from = env.MAIL_FROM;
+    if (!key || !from) throw new Error("Resend requires a sending key and MAIL_FROM.");
+    return {
+      description: `Resend HTTPS as ${from}`,
+      async send(email) {
+        if (email.sender) {
+          // Workspace-owned DKIM keys are applied locally by the SMTP transport.
+          return smtpTransport(env).send(email);
+        }
+        const name = email.fromName.replace(/["\\\r\n]/g, " ");
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(15000),
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: `"${name}" <${from}>`,
+            to: [email.to],
+            subject: email.subject,
+            text: email.text,
+            reply_to: email.replyTo,
+            headers: email.messageId ? { "Message-ID": email.messageId } : undefined,
+          }),
+        });
+        if (!response.ok) throw new Error(`Resend email request failed (HTTP ${response.status}).`);
+      },
+    };
+  }
   if (provider === "console") return consoleTransport;
   if (env.SMTP_HOST?.trim()) return smtpTransport(env);
 
