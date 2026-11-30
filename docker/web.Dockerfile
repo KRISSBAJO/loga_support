@@ -7,12 +7,15 @@ RUN pnpm install --frozen-lockfile --filter @logaxp/web
 COPY apps/web apps/web
 RUN pnpm --filter @logaxp/web build && chmod -R a+rX apps/web/dist
 
+
 FROM node:22-slim AS homepage
 WORKDIR /landing
+ARG VITE_HELP_CENTER_URL=https://logaxp.help-staging.logaxp.com
 COPY landing/package.json landing/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY landing/ ./
 RUN npm run build -- --base=/homepage/ && chmod -R a+rX dist
+
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY --from=build /app/apps/web/dist/ /usr/share/nginx/html/
