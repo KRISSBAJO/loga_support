@@ -743,23 +743,149 @@ Every sentence is ready to show as it is. `outcome` is `applied`, `would_apply` 
 
 ## 13. Keeping up to date
 
-Nothing is pushed yet. Ask again:
+The server now says when something changes, so an open app does not have to keep asking.
 
-| What | How often the web desk asks |
+Hold `GET /v1/agent/stream?desk=<desk>` open (server-sent events, same cookie). Each event has a name and no content worth trusting: it says *that* something of a kind changed, and the app then reads what it is allowed to see with the ordinary calls.
+
+| Event | Means | Then ask |
+|---|---|---|
+| `changed` | A request in this workspace changed | `GET /v1/agent/events?after=<cursor>`, or the list again |
+| `activity` | Something new is in **my** Activity. Sent only to me | `GET /v1/agent/activity/unread`, and the list if it is on screen |
+| `channels` | Someone posted in a channel somewhere in the workspace | The channel list, and the open channel or thread |
+| `alerts` | An alert was raised or changed | `GET /v1/agent/alerts/unacknowledged`, and the list or open alert |
+| `presence` | Who is looking at a request (`ticket_id`, `viewers`) | Nothing: the event carries it |
+
+Several events can arrive together; wait a quarter of a second and refresh once. The stream ends after a while and on any network change: reconnect, and refresh once on reconnecting. Keep a slow timer as well (the web desk uses 60 seconds for Activity, 45 for alerts, 30 for an open channel), because a connection can go quiet without closing. Close the stream in the background; push covers that.
+
+## 14. Notifications on a device
+
+One thing that happens to a person is one line in Activity (section 7), one notification, and one recorded outcome for each way it was sent or held back. The server decides whether to interrupt: the channel's setting, the kinds the person chose, do not disturb, quiet hours. The app only registers the device, shows what arrives, and says when it was opened.
+
+### Registering the phone
+
+After the person allows notifications, get the Expo push token and send it. Sending the same token again is harmless; do it on every sign-in and whenever the token changes.
+
+```
+POST /v1/staff/devices
+{ "kind": "expo", "token": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]", "label": "Pixel 9" }
+-> 201 { "id": "<device uuid>" }
+```
+
+`422 not_a_push_token` if it is not an Expo token. `422 too_many_devices` at twenty. Keep the returned `id`: on sign-out, call `DELETE /v1/staff/devices/<id>` (204) **before** ending the session, or the phone goes on being notified for an account that is no longer signed in on it. A device belongs to one person in one workspace; someone in two workspaces registers in each.
+
+A token Expo reports as no longer registered is removed by the server on the next send. The app need do nothing.
+
+### What arrives
+
+The server sends this to Expo for each notification:
+
+```json
+{
+  "to": "ExponentPushToken[...]",
+  "title": "Tunde mentioned you in #payments-help",
+  "data": { "url": "https://desk.example.com/?channel=<uuid>&thread=<post id>", "tag": "activity-128" },
+  "sound": "default",
+  "priority": "default",
+  "channelId": "default"
+}
+```
+
+- **`title` is all there is to show.** There is no body, on purpose: a notification says what happened and where, never what someone wrote, because it passes through Apple's or Google's servers. Do not fetch the message to fill in a preview on the lock screen.
+- **`data.tag`** is `activity-<id>` for anything from Activity, `test` for a test. Use it as the notification's identifier so that a second push about the same thing (three more replies in the same thread) replaces the first instead of stacking.
+- **`data.url`** says where it leads. Read the query string, not the host:
+
+  | Query | Open |
+  |---|---|
+  | `channel=<uuid>&thread=<post id>` | That thread in that channel (`thread` may be absent: the channel) |
+  | `ticket=<uuid>` and optionally `desk=employee` | That request, on that desk |
+  | `alert=<uuid>` | That alert |
+  | `incident=<uuid>` | That incident |
+  | `screen=activity` | Activity |
+
+- **Escalations** arrive with `"priority": "high"` and `"channelId": "urgent"`. Create two Android notification channels, `default` and `urgent`, so a person can give escalations their own sound. Nothing else uses `urgent`.
+
+### Opened
+
+When the person taps a notification, say so, then navigate:
+
+```
+POST /v1/staff/notifications/opened
+{ "activity_id": "128" }        (the number from data.tag)
+-> 204
+```
+
+That marks the line in Activity read, so it is read on the web and on every other device too, and records that the notification was seen. Being delivered to the phone is not being seen; only this call is. It is safe to send twice, and safe to send for something already read. Reading the thing some other way (section 7's `POST /v1/agent/activity/read`) does the same for Activity.
+
+After it, refresh the unread count and set the app's badge from `GET /v1/agent/activity/unread`. The server does not send a badge number.
+
+### The person's own settings
+
+```
+GET /v1/staff/notifications/settings
+{
+  "dnd_until": "2026-11-30T15:00:00.000Z" | null,  "dnd_now": false,
+  "quiet_from": "22:00" | null,  "quiet_to": "07:00" | null,  "quiet_now": false,
+  "urgent_breaks_quiet": true,
+  "push_kinds": ["mention", "reply", "assigned", "escalation", "reminder"],
+  "digest": "off" | "daily" | "weekly",
+  "timezone": "Africa/Lagos",
+  "devices": [{ "id": "...", "kind": "expo" | "web", "label": "Pixel 9", "created_at": "...", "last_sent_at": "..." | null }],
+  "push": { "web_public_key": "..." | null }
+}
+```
+
+`PUT /v1/staff/notifications/settings` takes any of these and returns the same shape. Send only what changed.
+
+| Field | Meaning |
 |---|---|
-| `GET /v1/agent/activity/unread` | every 20 seconds while visible |
-| An open channel's posts, an open thread | every 6 seconds while visible |
-| `GET /v1/agent/alerts/unacknowledged` | every 20 seconds while visible |
-| The alert list, an open alert | every 15 seconds while visible |
-| The request list | `GET /v1/agent/events?after=<cursor>` returns request events since a cursor; the web desk also holds `GET /v1/agent/stream` (server-sent events) open. Either works; start with the list call on a timer. |
+| `dnd_minutes` | Pause for this many minutes from now (up to seven days). `0` resumes |
+| `quiet_from`, `quiet_to` | Quiet hours every day, `"HH:MM"` by the **workspace's** clock (`timezone`), and may run past midnight. Send both, or both `null` to have none. `422 quiet_hours_incomplete`, `422 quiet_hours_empty` |
+| `urgent_breaks_quiet` | Whether an escalation still notifies during a pause or quiet hours |
+| `push_kinds` | Which kinds are pushed. The whole list each time |
+| `digest` | A summary of what is unread, by email, at eight each morning or each Monday |
 
-Stop asking while the app is in the background.
+These are the same settings the web desk shows, so a change on the phone shows there. Do not keep a second copy of quiet hours on the device and filter locally: the server has already decided, and a held notification is not sent later, it waits in Activity.
 
-## 14. Not available yet
+`web_public_key` is for browsers. The mobile app ignores it.
+
+### One channel
+
+`PUT /v1/agent/channels/<id>/notify` with `{ "notify": "all" | "mentions" | "none" }` (204; `404 not_a_member` if they have not joined). Each channel in section 8 now carries `my_notify` with the current value, or `null` when the person is not a member. Muting stops the interruption, not the record: a mention in a muted channel is still in Activity.
+
+### A test, and the record
+
+`POST /v1/staff/notifications/test` sends "This is a test" to every device the person has, whatever quiet they have asked for, and answers with how each went:
+
+```json
+{ "sent": 1, "deliveries": [{ "route": "push_mobile", "status": "sent", "reason": null, "device_label": "Pixel 9" }] }
+```
+
+`GET /v1/staff/notifications` (optionally `?before=<id>`, fifty at a time, newest first) is the person's own record, good for a "why was I not told?" screen:
+
+```json
+{ "notifications": [{
+  "id": "341", "kind": "mention", "title": "Tunde mentioned you in #payments-help", "url": "...", "urgent": false,
+  "created_at": "...", "opened_at": null,
+  "deliveries": [
+    { "route": "push_mobile", "status": "held", "reason": "It is within your quiet hours.", "device": null },
+    { "route": "email", "status": "sent", "reason": null, "device": null }
+  ]
+}] }
+```
+
+`route` is `push_web`, `push_mobile` or `email` today (`sms`, `whatsapp` and `teams` are reserved). `status` is `sent` (handed to the provider), `failed`, `held` (the person asked for quiet) or `skipped` (a setting, or nowhere to send it); `reason` is a sentence that can be shown as it is.
+
+### What is pushed today
+
+Mentions, replies in a conversation the person is in, things handed to them, escalations (an alert nobody acknowledged, a reply about to be late) and reminders they set: everything that makes a line in Activity. A new alert in a channel the person merely belongs to is not pushed unless it mentions or is handed to them.
+
+## 15. Not available yet
 
 So nobody builds against something that is not there:
 
-- **Push notifications.** There is no device registration and nothing is sent to a phone. Activity must be polled.
+- **On-call schedules, escalation chains, SMS, WhatsApp and Microsoft Teams** as ways to be reached are the next phase. Nothing in section 14 changes shape when they arrive: they are more `route` values.
+- **A badge count in the push itself.** Set it from the unread count.
+- **Rich or actionable notifications** (reply or acknowledge from the lock screen) are not built.
 - **A bearer token for staff.** Sign-in is the cookie described above.
 - **Single sign-on from a native app** has not been tried.
 - **Connecting apps, alert rules, planned work and Slack** are administration, done in the web desk under Settings (`/v1/admin/integrations`, `/v1/admin/slack`). They are not part of this contract; ask if the mobile app needs them.

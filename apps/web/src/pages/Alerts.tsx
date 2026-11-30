@@ -1,3 +1,4 @@
+import { useLive } from "../lib/live.ts";
 import { ArrowLeft, BellOff, CheckCircle2, Eye, Hash, MessageSquare, Siren, TriangleAlert, UserRound } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -91,9 +92,10 @@ export function Alerts({ me, openingId, onBack, onOpenThread, onOpenIncident, on
   useEffect(() => {
     setAlerts(null);
     void load();
-    const timer = window.setInterval(() => !document.hidden && void load(), 15_000);
+    const timer = window.setInterval(() => !document.hidden && void load(), 45_000);
     return () => window.clearInterval(timer);
   }, [load]);
+  useLive(["alerts"], () => !document.hidden && void load());
   const changed = () => {
     void load();
     onChanged();
@@ -218,9 +220,10 @@ function OneAlert(props: {
   useEffect(() => {
     void load();
     void api.directory().then((result) => setPeople(result.people), () => undefined);
-    const timer = window.setInterval(() => !document.hidden && void load(), 15_000);
+    const timer = window.setInterval(() => !document.hidden && void load(), 45_000);
     return () => window.clearInterval(timer);
   }, [load]);
+  useLive(["alerts"], () => !document.hidden && void load());
 
   const act = (work: Promise<AlertDetail>, said: string) =>
     work.then((next) => {

@@ -339,6 +339,24 @@ Migration `0043_discovery_automation.sql`. Tested in `apps/api/test/discovery.te
 
 **One loading sign.** `components/Loading.tsx` is used everywhere something is being fetched: the mark's three pieces light in turn. Three sizes (`page`, `block`, `inline`); still for anyone who asks for reduced motion.
 
+## Notifications that reach people
+
+Phase 1 of two. One thing that happens to a person is one line in their Activity, one notification, and one recorded outcome for each way it was sent or held back.
+
+- **Push to a browser and to the mobile app.** A browser is reached through its maker's push service (the Web Push standard, encrypted here so only that browser can read it, with no third-party library); the mobile app through Expo. A person turns it on under **Notification preferences** in the desk, sees every device they can be reached on, removes any of them, and can send themselves a test.
+- **No content leaves.** A notification says what happened and where ("Tunde mentioned you in #payments-help") and nothing of what was written, because it passes through Apple's, Google's or Mozilla's servers. Tests assert the words are in none of the push, the phone payload or the email.
+- **Quiet when asked.** A pause for a while, quiet hours every day by the workspace's clock (past midnight too), and a choice of which kinds are worth a notification. An escalation still gets through unless the person says it should not. A channel can be set to everything, mentions only, or muted, from the channel's own header.
+- **A record of every decision.** Sent, failed, held for quiet, or skipped and why, per route. `GET /v1/staff/notifications` is the person's own; nobody reads another's.
+- **Opened is not delivered.** Opening a notification on any device marks the line in Activity read everywhere.
+- **A digest by email**: counts of what is still unread and a link, at eight each morning or each Monday, never when nothing is waiting.
+- **The open desk is told at once.** The server signals the desk when a person's Activity, a channel or an alert changes, over the one connection the inbox already held, so those screens no longer ask every few seconds. A signal carries no content; each desk then reads what it may see. Slow timers remain for a connection that has quietly gone.
+
+Set up: `pnpm push:keys` prints `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT`; put them in the environment of **both** the API and the worker, one pair per environment. Without them browser push is simply off and everything else works. `EXPO_ACCESS_TOKEN` is needed only if the Expo project has enhanced push security on.
+
+Migration `0047_notifications.sql`. Code in `packages/db/src/push.ts` and `notify.ts`, `apps/api/src/routes/notifications.ts`, the worker's `notify_person` and `send_digests` jobs, and `apps/web/public/sw.js`. Tested in `apps/api/test/notifications.test.ts`. The contract for the mobile app is section 14 of `docs/api/agent-api.md`.
+
+**Limits worth knowing.** Push has been tested against stand-ins for the push services, not delivered to a real browser or phone. Only what reaches Activity is pushed. A notification held for quiet is not sent later: it waits in Activity and in the digest. Email for a mention is not held by a pause. On-call schedules, escalation chains, workspace-wide policy, SMS, WhatsApp, Teams and an administrator's delivery log are phase 2.
+
 ## Site admin
 
 For the people who run the platform, at `/ops`. It is switched on by setting `OPERATOR_ACCESS_KEY` (32 characters or more).
