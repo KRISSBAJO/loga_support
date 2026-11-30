@@ -989,9 +989,31 @@ export interface Channel {
   archived_at: string | null;
   /** Null when this person can read the channel and has not joined it. */
   my_role: "owner" | "member" | null;
+  /** How much of this channel I am notified about. Null when I have not joined it. */
+  my_notify: ChannelNotify | null;
   member_count: number;
   unread: number;
 }
+export type ChannelNotify = "all" | "mentions" | "none";
+export type PushKind = "mention" | "reply" | "assigned" | "escalation" | "reminder";
+export interface NotificationSettings {
+  dnd_until: string | null;
+  dnd_now: boolean;
+  /** "22:00". Both set, or both null. By the workspace's clock. */
+  quiet_from: string | null;
+  quiet_to: string | null;
+  quiet_now: boolean;
+  urgent_breaks_quiet: boolean;
+  push_kinds: PushKind[];
+  digest: "off" | "daily" | "weekly";
+  timezone: string;
+  devices: { id: string; kind: "web" | "expo"; label: string | null; created_at: string; last_sent_at: string | null }[];
+  /** Null when browser notifications are not set up on this server. */
+  push: { web_public_key: string | null };
+}
+export type NewDevice =
+  | { kind: "web"; subscription: { endpoint: string; keys: { p256dh: string; auth: string } }; label?: string }
+  | { kind: "expo"; token: string; label?: string };
 export interface ChannelDetail extends Channel {
   members: { id: string; display_name: string; role: "owner" | "member"; active: boolean }[];
 }
@@ -1260,6 +1282,13 @@ export const api = {
 
   aiSummary: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/summary`, { method: "POST", body: {} }),
   aiDraft: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/draft`, { method: "POST", body: {} }),
+  notificationSettings: () => request<NotificationSettings>("/v1/staff/notifications/settings"),
+  saveNotificationSettings: (change: Partial<Pick<NotificationSettings, "quiet_from" | "quiet_to" | "urgent_breaks_quiet" | "push_kinds" | "digest">> & { dnd_minutes?: number }) =>
+    request<NotificationSettings>("/v1/staff/notifications/settings", { method: "PUT", body: change }),
+  addDevice: (device: NewDevice) => request<{ id: string }>("/v1/staff/devices", { method: "POST", body: device }),
+  removeDevice: (id: string) => request<void>(`/v1/staff/devices/${id}`, { method: "DELETE" }),
+  testNotification: () => request<{ sent: number; deliveries: { route: string; status: string; reason: string | null }[] }>("/v1/staff/notifications/test", { method: "POST", body: {} }),
+  setChannelNotify: (id: string, notify: ChannelNotify) => request<void>(`/v1/agent/channels/${id}/notify`, { method: "PUT", body: { notify } }),
   preferences: () => request<StaffPreferences>("/v1/staff/preferences"),
   savePreferences: (preferences: StaffPreferences) => request<void>("/v1/staff/preferences", { method: "PUT", body: preferences }),
 

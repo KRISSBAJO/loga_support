@@ -1,4 +1,4 @@
-import { applyRetention, deliverSlackMessage, fireDueReminders, purgeDueWorkspaces, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
+import { applyRetention, deliverSlackMessage, fireDueReminders, notifyPerson, purgeDueWorkspaces, sendDigests, tendAlerts, vapidFromEnv, type NotifyOptions, type NotifyPersonPayload, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -92,12 +92,21 @@ function isSignInLinkPayload(payload: unknown): payload is SendSignInLinkPayload
   return typeof candidate.workspaceId === "string" && typeof candidate.contactId === "string";
 }
 
+// How a member of staff is reached: push to their devices, and email through the same sender as everything else.
+const notifyOptions: NotifyOptions = {
+  webOrigin,
+  vapid: vapidFromEnv(process.env),
+  expoAccessToken: process.env.EXPO_ACCESS_TOKEN || null,
+  ...(process.env.EXPO_PUSH_URL ? { expoUrl: process.env.EXPO_PUSH_URL } : {}),
+  sendEmail: (email) => transport.send(email),
+};
+
 const runner = await run({
   connectionString: requireEnv("DATABASE_OWNER_URL"),
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`, `7 * * * * ${JOBS.refreshDemo}`, `23 * * * * ${JOBS.remindApprovers}`, `* * * * * ${JOBS.tendAlerts}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`, `7 * * * * ${JOBS.refreshDemo}`, `23 * * * * ${JOBS.remindApprovers}`, `* * * * * ${JOBS.tendAlerts}`, `5 * * * * ${JOBS.sendDigests}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -143,6 +152,16 @@ const runner = await run({
     [JOBS.recheckSendingDomains]: async (_payload, helpers) => {
       const lapsed = await recheckSendingDomains(appPool);
       if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
+    },
+    [JOBS.notifyPerson]: async (payload, helpers) => {
+      const job = payload as Partial<NotifyPersonPayload> | null;
+      if (typeof job?.workspaceId !== "string" || typeof job.activityId !== "string") throw new Error("Malformed notify_person payload");
+      const outcome = await notifyPerson(appPool, notifyOptions, { workspaceId: job.workspaceId, activityId: job.activityId });
+      if (outcome !== "nothing") helpers.logger.info(`notification for activity ${job.activityId}: ${outcome}`);
+    },
+    [JOBS.sendDigests]: async (_payload, helpers) => {
+      const sent = await sendDigests(appPool, notifyOptions);
+      if (sent > 0) helpers.logger.info(`sent ${sent} digest(s)`);
     },
     [JOBS.tendAlerts]: async (_payload, helpers) => {
       const reminded = await fireDueReminders(appPool);

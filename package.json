@@ -25,6 +25,7 @@
     "backup:verify": "pnpm --silent --filter @logaxp/db backup:verify",
     "ai:check": "pnpm --silent --filter @logaxp/api ai-check",
     "load:test": "pnpm --silent --filter @logaxp/api load-test",
-    "demo:setup": "pnpm --silent --filter @logaxp/api demo-setup"
+    "demo:setup": "pnpm --silent --filter @logaxp/api demo-setup",
+    "push:keys": "pnpm --silent --filter @logaxp/api push-keys"
   }
 }

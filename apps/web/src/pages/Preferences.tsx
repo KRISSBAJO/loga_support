@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Loading } from "../components/Loading.tsx";
+import { NotifyControls } from "../components/NotifyControls.tsx";
 import { api, type StaffPreferences } from "../lib/api.ts";
 
 const CHOICES: { key: keyof StaffPreferences; label: string; detail: string }[] = [
@@ -9,7 +10,7 @@ const CHOICES: { key: keyof StaffPreferences; label: string; detail: string }[] 
   { key: "notify_due_soon", label: "A reply on my ticket is due soon", detail: "A warning before the target is missed, if your workspace has set one." },
 ];
 
-/** The signed-in agent's own email notifications. Saved as each box is changed. */
+/** The signed-in agent's own notifications: on their devices, and by email. Saved as each thing is changed. */
 export function Preferences({ onClose }: { onClose: () => void }) {
   const [preferences, setPreferences] = useState<StaffPreferences | null>(null);
   const [failed, setFailed] = useState(false);
@@ -41,17 +42,21 @@ export function Preferences({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="preferences-title"
-        className="w-full max-w-md rounded-3xl border border-line bg-surface p-7 shadow-lift"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-line bg-surface p-7 shadow-lift"
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="preferences-title" className="text-xl font-medium tracking-tight">
-          Email me when
+          Notifications
         </h2>
-        <p className="mt-1 text-muted">These are your own notifications. They do not affect your teammates.</p>
+        <p className="mt-1 text-muted">These are your own. They do not affect your teammates.</p>
+
+        <NotifyControls />
+
+        <h3 className="mt-6 text-[13px] font-semibold uppercase tracking-wide text-muted">Email me when</h3>
 
         {preferences === null && !failed && <Loading />}
         {preferences && (
-          <ul className="mt-5 space-y-4">
+          <ul className="mt-3 space-y-4">
             {CHOICES.map((choice) => (
               <li key={choice.key}>
                 <label className="flex items-start gap-3">

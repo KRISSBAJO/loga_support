@@ -53,6 +53,7 @@ import { BRAND_NAME, BrandMark, siteUrl } from "../lib/brand.tsx";
 import { dueLabel, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { Avatar, IconButton, pillButton, primaryPill } from "../lib/ui.tsx";
+import { onLive } from "../lib/live.ts";
 import { Preferences } from "./Preferences.tsx";
 import type { SettingsSection } from "./Settings.tsx";
 
@@ -180,15 +181,15 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
 
   // Live push: "changed" means new ticket events exist for this workspace.
   useEffect(() => {
-    const stream = new EventSource(`/v1/agent/stream?desk=${me.desk}`);
-    stream.addEventListener("changed", () => void latestRefresh.current());
-    stream.addEventListener("presence", (event) => {
-      const update = JSON.parse((event as MessageEvent<string>).data) as { ticket_id: string; viewers: Viewer[] };
-      setPresence((current) => ({ ...current, [update.ticket_id]: update.viewers }));
+    const stopChanged = onLive("changed", () => void latestRefresh.current());
+    const stopPresence = onLive("presence", (data) => {
+      const update = data as { ticket_id: string; viewers: Viewer[] } | null;
+      if (update) setPresence((current) => ({ ...current, [update.ticket_id]: update.viewers }));
     });
     const fallback = window.setInterval(() => void latestRefresh.current(), FALLBACK_REFRESH_MS);
     return () => {
-      stream.close();
+      stopChanged();
+      stopPresence();
       window.clearInterval(fallback);
     };
   }, []);
