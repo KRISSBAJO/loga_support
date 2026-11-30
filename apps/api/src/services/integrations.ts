@@ -32,7 +32,7 @@ function newToken(): { token: string; hash: string; hint: string } {
 }
 
 const SUMMARY = `i.id, i.kind, i.name, i.icon, i.description, i.token_hint, i.previous_token_expires_at > now() AS old_secret_still_works, i.previous_token_expires_at,
-  i.allowed_events, i.allowed_fields, i.mapping, i.default_channel_id, i.escalate_after_minutes, i.escalate_to, i.created_at, i.disabled_at IS NULL AS enabled,
+  i.allowed_events, i.allowed_fields, i.mapping, i.default_channel_id, i.escalate_after_minutes, i.escalate_to, i.escalation_policy_id, i.created_at, i.disabled_at IS NULL AS enabled,
   i.last_success_at, i.last_failure_at, i.last_failure,
   COALESCE((SELECT json_agg(json_build_object('id', c.id, 'name', c.name, 'visibility', c.visibility) ORDER BY c.name)
               FROM integration_channels ic JOIN channels c ON c.id = ic.channel_id WHERE ic.integration_id = i.id), '[]') AS channels,
@@ -76,6 +76,8 @@ export interface IntegrationInput {
   mapping?: Record<string, string> | undefined;
   escalate_after_minutes?: number | null | undefined;
   escalate_to?: string | null | undefined;
+  /** A chain of people to page, in place of the single person above. */
+  escalation_policy_id?: string | null | undefined;
   enabled?: boolean | undefined;
 }
 
@@ -145,6 +147,12 @@ export async function updateIntegration(tx: Tx, actor: Actor, id: string, input:
   if (input.mapping !== undefined) await set("mapping", JSON.stringify(input.mapping));
   if (input.escalate_after_minutes !== undefined) await set("escalate_after_minutes", input.escalate_after_minutes);
   if (input.escalate_to !== undefined) await set("escalate_to", input.escalate_to);
+  if (input.escalation_policy_id !== undefined) {
+    if (input.escalation_policy_id && (await tx.query("SELECT 1 FROM escalation_policies WHERE id = $1", [input.escalation_policy_id])).rowCount === 0) {
+      throw new DomainError(422, "unknown_policy", "That chain no longer exists.");
+    }
+    await set("escalation_policy_id", input.escalation_policy_id);
+  }
   if (input.channel_ids !== undefined) await setChannels(tx, actor, id, input.channel_ids);
   if (input.default_channel_id !== undefined) await set("default_channel_id", input.default_channel_id);
   await checkDefault(tx, id);

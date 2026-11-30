@@ -429,6 +429,7 @@ export async function tendAlerts(pool: Pool): Promise<number> {
            LEFT JOIN teams t ON t.id = c.team_id
            LEFT JOIN staff_memberships who ON who.id = COALESCE(i.escalate_to, t.lead_id) AND who.deactivated_at IS NULL
           WHERE a.status = 'firing' AND NOT a.suppressed AND a.acknowledged_at IS NULL AND a.escalated_at IS NULL
+            AND i.escalation_policy_id IS NULL
             AND i.escalate_after_minutes IS NOT NULL AND a.fired_at <= now() - make_interval(mins => i.escalate_after_minutes)
           FOR UPDATE OF a SKIP LOCKED`,
       );
@@ -441,6 +442,45 @@ export async function tendAlerts(pool: Pool): Promise<number> {
         const words = `Nobody has acknowledged this in ${alert.minutes} minute${alert.minutes === 1 ? "" : "s"}.${alert.target_name ? ` Escalated to ${alert.target_name}.` : ""}`;
         await noteOnAlert(tx, { id: alert.id, workspaceId, integrationId: alert.integration_id, channelId: alert.channel_id, postId: alert.post_id }, "escalated", words);
         await queueSlackForAlert(tx, workspaceId, alert.id, "escalated", alert.target_name ? `to ${alert.target_name}.` : "");
+        touched += 1;
+      }
+
+      // An app with a chain: each step whose time has come pages its person, once, until someone acknowledges.
+      const due = await tx.query<{
+        id: string; integration_id: string; channel_id: string | null; post_id: string | null;
+        position: number; after_minutes: number; schedule_id: string | null; schedule_name: string | null; target: string | null; target_name: string | null;
+      }>(
+        `SELECT a.id, a.integration_id, a.channel_id, a.post_id::text AS post_id,
+                s.position, s.after_minutes, s.schedule_id, sch.name AS schedule_name, who.id AS target, who.display_name AS target_name
+           FROM alerts a
+           JOIN integrations i ON i.id = a.integration_id
+           JOIN escalation_steps s ON s.policy_id = i.escalation_policy_id
+           LEFT JOIN oncall_schedules sch ON sch.id = s.schedule_id
+           LEFT JOIN staff_memberships who ON who.id = COALESCE(s.membership_id, oncall_at(s.schedule_id)) AND who.deactivated_at IS NULL
+          WHERE a.status = 'firing' AND NOT a.suppressed AND a.acknowledged_at IS NULL
+            AND a.fired_at <= now() - make_interval(mins => s.after_minutes)
+            AND NOT EXISTS (SELECT 1 FROM alert_pages p WHERE p.alert_id = a.id AND p.fired_at = a.fired_at AND p.position = s.position)
+          ORDER BY a.id, s.position
+          FOR UPDATE OF a SKIP LOCKED`,
+      );
+      for (const page of due.rows) {
+        const taken = await tx.query(
+          // The firing's own timestamp is copied inside the database: read into JavaScript and back it would lose its microseconds and never match again.
+          "INSERT INTO alert_pages (workspace_id, alert_id, fired_at, position, membership_id, schedule_id) SELECT $1, a.id, a.fired_at, $3, $4, $5 FROM alerts a WHERE a.id = $2 ON CONFLICT DO NOTHING",
+          [workspaceId, page.id, page.position, page.target, page.schedule_id],
+        );
+        if (taken.rowCount === 0) continue;
+        if (page.after_minutes > 0) await tx.query("UPDATE alerts SET escalated_at = COALESCE(escalated_at, now()), updated_at = now() WHERE id = $1", [page.id]);
+        await tx.query("INSERT INTO alert_events (workspace_id, alert_id, kind, data) VALUES ($1, $2, 'escalated', $3)", [
+          workspaceId, page.id, JSON.stringify({ step: page.position, after_minutes: page.after_minutes, to: page.target_name, on_call_for: page.schedule_name }),
+        ]);
+        if (page.target) await tx.query("SELECT add_alert_activity($1, 'escalation', NULL, $2)", [page.target, page.id]);
+        const whom = page.target_name ? `${page.target_name}${page.schedule_name ? `, on call for ${page.schedule_name}` : ""}` : null;
+        const words =
+          (page.after_minutes > 0 ? `Nobody has acknowledged this in ${page.after_minutes} minute${page.after_minutes === 1 ? "" : "s"}. ` : "") +
+          (whom ? `Paged ${whom}.` : `Nobody is on call for ${page.schedule_name ?? "this step"}, so nobody was paged.`);
+        await noteOnAlert(tx, { id: page.id, workspaceId, integrationId: page.integration_id, channelId: page.channel_id, postId: page.post_id }, "escalated", words);
+        if (page.after_minutes > 0) await queueSlackForAlert(tx, workspaceId, page.id, "escalated", page.target_name ? `to ${page.target_name}.` : "");
         touched += 1;
       }
 
