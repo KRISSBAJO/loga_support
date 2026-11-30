@@ -18,9 +18,9 @@ interface Props {
 
 function Panel({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-xs font-medium text-muted">{title}</h3>
+    <section className="border-b border-line px-5 py-5 last:border-b-0">
+      <div className="mb-3.5 flex items-center justify-between gap-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">{title}</h3>
         {aside}
       </div>
       {children}
