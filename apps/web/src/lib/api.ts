@@ -327,8 +327,15 @@ export interface RolesOverview {
 
 /** The workspace's single sign-on connection. The client secret is never sent back. */
 export interface SsoConnection {
-  issuer: string;
-  client_id: string;
+  /** How the provider is spoken to. */
+  protocol: "oidc" | "saml";
+  /** OpenID Connect. Null for a SAML connection. */
+  issuer: string | null;
+  client_id: string | null;
+  /** SAML. Null for an OpenID Connect connection. */
+  saml_entry_point: string | null;
+  saml_idp_issuer: string | null;
+  saml_idp_cert: string | null;
   email_domains: string[];
   enabled: boolean;
   /** Add people the provider vouches for who are not on the team yet. */
@@ -347,9 +354,18 @@ export interface SsoOverview {
   callback_url: string;
   /** To give to the team. */
   sign_in_url: string;
+  /** For SAML: this workspace's own names, to give the provider, and when the provider's certificate runs out. */
+  saml: { entity_id: string; acs_url: string; metadata_url: string; certificate_expires_at: string | null };
 }
 
-export type SsoInput = Omit<SsoConnection, "updated_at" | "last_sign_in_at"> & { client_secret?: string };
+export type SsoInput = Pick<SsoConnection, "protocol" | "email_domains" | "enabled" | "auto_provision" | "default_desks" | "default_custom_role_id" | "enforced"> & {
+  issuer?: string;
+  client_id?: string;
+  client_secret?: string;
+  saml_entry_point?: string;
+  saml_idp_issuer?: string;
+  saml_idp_cert?: string;
+};
 
 /** The workspace's own address for its customer help center. */
 export interface DomainOverview {
@@ -378,6 +394,14 @@ export interface SendingOverview {
     last_check_error: string | null;
     record: { type: string; name: string; value: string };
   } | null;
+}
+
+/** Directory sync: where the identity provider calls, and whether it has a token to call with. */
+export interface ScimOverview {
+  base_url: string;
+  token: { created_at: string; last_used_at: string | null } | null;
+  /** People on the team who were added by the directory. */
+  managed: number;
 }
 
 /** How long the workspace keeps the content of closed requests. */
@@ -946,6 +970,9 @@ export const api = {
   saveDomain: (hostname: string) => request<DomainOverview>("/v1/admin/domain", { method: "PUT", body: { hostname } }),
   verifyDomain: () => request<DomainOverview>("/v1/admin/domain/verify", { method: "POST" }),
   removeDomain: () => request<void>("/v1/admin/domain", { method: "DELETE" }),
+  scim: () => request<ScimOverview>("/v1/admin/scim"),
+  makeScimToken: () => request<ScimOverview & { secret: string }>("/v1/admin/scim/token", { method: "POST" }),
+  removeScim: () => request<void>("/v1/admin/scim", { method: "DELETE" }),
   widgetSites: () => request<{ sites: string[] | null }>("/v1/admin/widget"),
   saveWidgetSites: (sites: string[] | null) => request<{ sites: string[] | null }>("/v1/admin/widget", { method: "PUT", body: { sites } }),
   sendingDomain: () => request<SendingOverview>("/v1/admin/sending-domain"),

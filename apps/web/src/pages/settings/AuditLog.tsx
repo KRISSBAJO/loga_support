@@ -19,6 +19,9 @@ const PERIODS = [
 const SAID: Record<string, string> = {
   "staff.signed_in": "Signed in",
   "staff.provisioned": "Was added to the team",
+  "scim.enabled": "Turned on directory sync",
+  "scim.token_replaced": "Made a new directory sync token",
+  "scim.disabled": "Turned off directory sync",
   "sso.updated": "Changed single sign-on",
   "sso.removed": "Removed single sign-on",
   "workspace.provisioned": "Workspace created",

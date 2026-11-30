@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
+import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
@@ -14,6 +14,7 @@ import { PeopleSettings } from "./settings/People.tsx";
 import { QueuesSettings } from "./settings/Queues.tsx";
 import { AuditLogSettings } from "./settings/AuditLog.tsx";
 import { AutomationSettings } from "./settings/Automation.tsx";
+import { DirectorySyncSettings } from "./settings/DirectorySync.tsx";
 import { CustomDomainSettings } from "./settings/CustomDomain.tsx";
 import { EmailSendingSettings } from "./settings/EmailSending.tsx";
 import { WidgetSitesSettings } from "./settings/WidgetSites.tsx";
@@ -56,6 +57,7 @@ const ALL_SECTIONS = [
   { id: "people", group: "Team", needs: "admin", label: "People", icon: UsersRound },
   { id: "roles", group: "Team", needs: "admin", label: "Roles", icon: ShieldCheck },
   { id: "sso", group: "Team", needs: "admin", label: "Single sign-on", icon: KeyRound },
+  { id: "directory", group: "Team", needs: "admin", label: "Directory sync", icon: RefreshCw },
   { id: "queues", group: "Desk", needs: "settings.manage", label: "Queues", icon: Layers },
   { id: "services", group: "Desk", needs: "settings.manage", label: "Services", icon: ClipboardList },
   { id: "employees", group: "Desk", needs: "settings.manage", label: "Employees", icon: IdCard },
@@ -203,6 +205,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <PeopleSettings me={me} onError={fail} />
           ) : section === "sso" ? (
             <SingleSignOnSettings me={me} onError={fail} />
+          ) : section === "directory" ? (
+            <DirectorySyncSettings onError={fail} />
           ) : section === "roles" ? (
             <RolesSettings onError={fail} />
           ) : section === "queues" ? (

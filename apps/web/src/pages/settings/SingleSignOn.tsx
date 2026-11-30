@@ -96,8 +96,8 @@ export function SingleSignOnSettings({ me, onError }: { me: Me; onError: (caught
           </span>
           <p className="mt-4 text-lg font-medium tracking-tight">Not set up</p>
           <p className="mx-auto mt-2 max-w-md leading-relaxed text-muted">
-            You will need an OpenID Connect application at your provider: its issuer address, client ID and client secret. Give the provider
-            the redirect address below.
+            You will need an application at your provider, set up for OpenID Connect or for SAML. Give the provider this workspace's
+            addresses, shown below, and bring back what it gives you.
           </p>
           <button onClick={() => setEditing(true)} className={`${primaryPill} mt-5`}>
             Set up single sign-on
@@ -118,8 +118,18 @@ export function SingleSignOnSettings({ me, onError }: { me: Me; onError: (caught
           </div>
           <dl>
             <Row label="Provider">
-              <span className="break-all font-mono text-[13px]">{connection.issuer}</span>
+              <span className="break-all font-mono text-[13px]">{connection.protocol === "saml" ? connection.saml_idp_issuer : connection.issuer}</span>
             </Row>
+            <Row label="Spoken to by">{connection.protocol === "saml" ? "SAML 2.0" : "OpenID Connect"}</Row>
+            {connection.protocol === "saml" && overview.saml.certificate_expires_at && (
+              <Row label="Provider's certificate">
+                {Date.parse(overview.saml.certificate_expires_at) - Date.now() < 30 * 86_400_000 ? (
+                  <span className="text-danger">Runs out {clockTime(overview.saml.certificate_expires_at)}. Paste the new one before then.</span>
+                ) : (
+                  `Good until ${new Date(overview.saml.certificate_expires_at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`
+                )}
+              </Row>
+            )}
             <Row label="Who may sign in">Anyone the provider vouches for at {connection.email_domains.join(", ")}</Row>
             <Row label="People not on the team yet">
               {connection.auto_provision
@@ -134,7 +144,13 @@ export function SingleSignOnSettings({ me, onError }: { me: Me; onError: (caught
 
       {overview && (
         <section className={`${CARD} mt-6 grid gap-5 px-6 py-5 sm:grid-cols-2`}>
-          <Copyable label="Redirect address, to give your provider" value={overview.callback_url} />
+          {connection?.protocol !== "saml" && <Copyable label="OpenID Connect: redirect address, to give your provider" value={overview.callback_url} />}
+          {connection?.protocol !== "oidc" && (
+            <>
+              <Copyable label="SAML: reply address (ACS URL), to give your provider" value={overview.saml.acs_url} />
+              <Copyable label="SAML: this workspace's name (entity ID, or audience)" value={overview.saml.entity_id} />
+            </>
+          )}
           <Copyable label="Sign-in address, to give your team" value={overview.sign_in_url} />
         </section>
       )}
@@ -170,8 +186,12 @@ function ConnectionForm(props: {
   onError: (caught: unknown) => void;
 }) {
   const existing = props.overview.connection;
+  const [protocol, setProtocol] = useState<"oidc" | "saml">(existing?.protocol ?? "oidc");
   const [issuer, setIssuer] = useState(existing?.issuer ?? "");
   const [clientId, setClientId] = useState(existing?.client_id ?? "");
+  const [entryPoint, setEntryPoint] = useState(existing?.saml_entry_point ?? "");
+  const [idpIssuer, setIdpIssuer] = useState(existing?.saml_idp_issuer ?? "");
+  const [certificate, setCertificate] = useState(existing?.saml_idp_cert ?? "");
   const [secret, setSecret] = useState("");
   const [domains, setDomains] = useState(existing?.email_domains.join(", ") ?? "");
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
@@ -185,9 +205,10 @@ function ConnectionForm(props: {
     setBusy(true);
     try {
       const saved = await api.saveSso({
-        issuer: issuer.trim(),
-        client_id: clientId.trim(),
-        ...(secret ? { client_secret: secret } : {}),
+        protocol,
+        ...(protocol === "saml"
+          ? { saml_entry_point: entryPoint.trim(), saml_idp_issuer: idpIssuer.trim(), saml_idp_cert: certificate.trim() }
+          : { issuer: issuer.trim(), client_id: clientId.trim(), ...(secret ? { client_secret: secret } : {}) }),
         email_domains: domains.split(/[\s,;]+/).filter(Boolean),
         enabled,
         auto_provision: autoProvision,
@@ -195,7 +216,7 @@ function ConnectionForm(props: {
         default_custom_role_id: roleId || null,
         enforced,
       });
-      toast.success("Saved. The provider answered and is who it says it is.");
+      toast.success(protocol === "saml" ? "Saved. Try it from a private window before you require it." : "Saved. The provider answered and is who it says it is.");
       props.onClose(saved);
     } catch (error) {
       props.onError(error);
@@ -222,15 +243,74 @@ function ConnectionForm(props: {
       <h1 className="mb-6 text-[2rem] font-medium leading-tight tracking-[-0.035em]">{existing ? "Edit the connection" : "Set up single sign-on"}</h1>
 
       <section className={`${CARD} space-y-5 px-6 py-6`}>
-        <label className="block font-medium">
-          Issuer address
-          <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={issuer} onChange={(event) => setIssuer(event.target.value)} placeholder="https://accounts.google.com" required />
-          <span className="mt-1.5 block text-xs font-normal text-muted">Exactly as your provider shows it. It must be an https address.</span>
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <p className="font-medium">How your provider is set up</p>
+          <div role="radiogroup" aria-label="How your provider is set up" className="mt-2 flex flex-wrap gap-2">
+            {(
+              [
+                ["oidc", "OpenID Connect"],
+                ["saml", "SAML 2.0"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={protocol === value}
+                onClick={() => setProtocol(value)}
+                className={`h-10 rounded-full border px-4 font-medium transition-colors ${protocol === value ? "border-ink bg-ink text-white" : "border-line-strong hover:bg-canvas"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {existing && existing.protocol !== protocol && (
+            <p className="mt-2 text-xs leading-relaxed text-muted">Saving replaces the {existing.protocol === "saml" ? "SAML" : "OpenID Connect"} connection you have now.</p>
+          )}
+        </div>
+        {protocol === "saml" && (
+          <>
+            <div className="grid gap-4 rounded-2xl bg-canvas p-4 sm:grid-cols-2">
+              <Copyable label="Reply address (ACS URL), to give your provider" value={props.overview.saml.acs_url} />
+              <Copyable label="This workspace's name (entity ID, or audience)" value={props.overview.saml.entity_id} />
+            </div>
+            <label className="block font-medium">
+              Sign-in address at your provider
+              <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={entryPoint} onChange={(event) => setEntryPoint(event.target.value)} placeholder="https://your-provider.example/app/sso/saml" required />
+              <span className="mt-1.5 block text-xs font-normal text-muted">Often called the SSO URL or SAML endpoint. It must be an https address.</span>
+            </label>
+            <label className="block font-medium">
+              Your provider's name for itself
+              <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={idpIssuer} onChange={(event) => setIdpIssuer(event.target.value)} placeholder="http://www.okta.com/exk123" required />
+              <span className="mt-1.5 block text-xs font-normal text-muted">Often called the issuer or the identity provider's entity ID. Copy it exactly.</span>
+            </label>
+            <label className="block font-medium">
+              Your provider's signing certificate
+              <textarea
+                className="mt-2 min-h-32 w-full rounded-xl border border-line bg-surface px-3 py-2.5 font-mono text-[12px] font-normal leading-relaxed placeholder:text-muted"
+                value={certificate}
+                onChange={(event) => setCertificate(event.target.value)}
+                placeholder="-----BEGIN CERTIFICATE-----"
+                spellCheck={false}
+                required
+              />
+              <span className="mt-1.5 block text-xs font-normal text-muted">
+                The X.509 certificate, pasted whole. It is public, not a secret. When your provider replaces it, paste the new one here.
+              </span>
+            </label>
+          </>
+        )}
+        {protocol === "oidc" && (
+          <label className="block font-medium">
+            Issuer address
+            <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={issuer} onChange={(event) => setIssuer(event.target.value)} placeholder="https://accounts.google.com" required />
+            <span className="mt-1.5 block text-xs font-normal text-muted">Exactly as your provider shows it. It must be an https address.</span>
+          </label>
+        )}
+        <div className={protocol === "oidc" ? "grid gap-4 sm:grid-cols-2" : "hidden"}>
           <label className="block font-medium">
             Client ID
-            <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={clientId} onChange={(event) => setClientId(event.target.value)} required />
+            <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={clientId} onChange={(event) => setClientId(event.target.value)} required={protocol === "oidc"} />
           </label>
           <label className="block font-medium">
             Client secret
@@ -240,8 +320,8 @@ function ConnectionForm(props: {
               className={`${fieldClass} mt-2 font-mono text-[13px]`}
               value={secret}
               onChange={(event) => setSecret(event.target.value)}
-              placeholder={existing ? "Leave empty to keep the one saved" : ""}
-              required={!existing}
+              placeholder={existing?.protocol === "oidc" ? "Leave empty to keep the one saved" : ""}
+              required={protocol === "oidc" && existing?.protocol !== "oidc"}
             />
           </label>
         </div>

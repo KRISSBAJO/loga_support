@@ -235,7 +235,26 @@ Release 5, part four. Under Settings, **Single sign-on**, an administrator conne
 - **Requiring it.** Agents then cannot use a password or an emailed link. Administrators still can, so a problem at the provider cannot lock a workspace out of its own settings.
 - The provider's addresses must be public https, by the same rule as webhooks. `WEB_ORIGIN` must be the address people reach the desk at, since the redirect address is built from it.
 
-Tested against a stand-in provider (`apps/api/test/sso.test.ts`); not yet tried against a real one. Not built: SAML, and directory sync (SCIM) for removing people automatically.
+Tested against a stand-in provider (`apps/api/test/sso.test.ts`); not yet tried against a real one.
+
+**SAML 2.0.** A connection is OpenID Connect or SAML, chosen on the same settings page; everything else about it (domains, adding people, requiring it) is the same. For SAML the administrator gives the provider this workspace's reply address (`/v1/staff/sso/saml/<slug>/acs`) and name (entity ID, `/v1/staff/sso/saml/<slug>`, which also serves the metadata), and pastes back the provider's sign-in address, its own name and its signing certificate. Nothing secret is stored.
+
+- Checking the signed XML is done by `@node-saml/node-saml`, not by code written here. What this application asks of it is in `apps/api/src/services/saml.ts`: the assertion must be signed with the certificate given, come from the provider named, be addressed to this workspace, be in date, answer a request this server made in the last ten minutes, and be used once.
+- A sign-in started at the provider (with no request from here) is refused. People start from the sign-in page or the workspace's sign-in address.
+- What a sign-in must remember between the request and the answer is kept in the database (`saml_cache`), so it survives a restart and works across more than one server.
+- The settings page shows when the provider's certificate runs out, in red in its last thirty days.
+
+Tested in `apps/api/test/saml.test.ts` with a stand-in provider that signs real assertions: a good one signs in; one signed by another key, unsigned, altered, wrapped around a second assertion, from another provider, for another workspace, out of date, unsolicited or replayed does not. Not yet tried against a real provider. Not built: encrypted assertions, signed requests, single logout, and a second certificate held ready for a provider's key change.
+
+## Directory sync (SCIM)
+
+Under Settings, **Directory sync**, an administrator turns it on and is shown a token once. The company's identity provider is given that token and the SCIM address (`<WEB_ORIGIN>/v1/scim/v2`), and from then on keeps the team in step with its directory.
+
+- **What it does.** `POST /Users` adds someone as an agent (with the role single sign-on gives newcomers, if one is set). `PATCH` or `PUT` with `active: false`, or `DELETE`, removes them: they are signed out at once and taken off their queues, and what they wrote is kept. `active: true` restores them. It can rename people and find them by `userName eq "…"` or `externalId eq "…"`. Both the Okta and the Microsoft Entra ways of writing a patch are read.
+- **What it cannot do.** Make an administrator, remove the workspace's last one, change an email address, or see anything of another workspace: the token alone says which workspace a call is for, and only its hash is stored. Roles, desks and queues are still set in the workspace; there are no SCIM groups.
+- Making a new token stops the old one at once. Turning it off leaves everyone on the team. Every change is in the audit log as made by "directory sync".
+
+Tested in `apps/api/test/scim.test.ts` by calling the endpoints as a provider would; not yet connected to a real provider. Not built: groups, and syncing employees of the employee desk.
 
 ## Custom domains
 

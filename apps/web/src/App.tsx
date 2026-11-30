@@ -6,6 +6,7 @@ import { Incidents } from "./pages/Incidents.tsx";
 import { Knowledge } from "./pages/Knowledge.tsx";
 import { Reports } from "./pages/Reports.tsx";
 import { Settings, type SettingsSection } from "./pages/Settings.tsx";
+import { siteUrl } from "./lib/brand.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
 
 // The agent desk. The customer portal and admin settings are separate
@@ -37,6 +38,19 @@ function takeOpeningScreen(): Screen | null {
 }
 const openingScreen = takeOpeningScreen();
 
+/** The home page's Sign in link says so (/?signin), so that someone who was looking at the demo gets the sign-in page and not the demo again. */
+function takeSignInRequest(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has("signin")) return false;
+  params.delete("signin");
+  const rest = params.toString();
+  window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+  return true;
+}
+const askedToSignIn = takeSignInRequest();
+
+let leftDemo = false;
+
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -45,7 +59,15 @@ export function App() {
 
   const loadSession = useCallback(async () => {
     try {
-      setMe(await api.me());
+      const found = await api.me();
+      // A demo visitor who asked to sign in leaves the demo first. Someone signed in to their own workspace just carries on.
+      if (found.demo && askedToSignIn && !leftDemo) {
+        leftDemo = true;
+        await api.signOut();
+        setMe(null);
+        return;
+      }
+      setMe(found);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setMe(null);
       else throw error;
@@ -124,9 +146,17 @@ function DemoBar() {
       <span>
         <strong className="font-semibold">You are in the demo.</strong> Look round as much as you like: nothing you do here is saved.
       </span>
-      <a href="/signup" className="rounded-full bg-primary px-3.5 py-1 font-semibold text-on-primary transition-colors hover:bg-primary-hover">
-        Start free with your own data
-      </a>
+      <span className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+        <a href="/signup" className="rounded-full bg-primary px-3.5 py-1 font-semibold text-on-primary transition-colors hover:bg-primary-hover">
+          Start free with your own data
+        </a>
+        <a href="/?signin" className="font-medium underline underline-offset-2 hover:no-underline">
+          Sign in
+        </a>
+        <a href={siteUrl()} target="_top" className="font-medium underline underline-offset-2 hover:no-underline">
+          Back to site
+        </a>
+      </span>
     </div>
   );
 }

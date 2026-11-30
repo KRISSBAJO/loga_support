@@ -4,7 +4,8 @@ import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff, STAFF_COOKIE } from "../lib/auth.ts";
 import { requireAdministrator } from "../lib/permissions.ts";
-import { deleteConnection, finishSso, getConnection, saveConnection, SsoError, startSso, type SsoDeps } from "../services/sso.ts";
+import { samlMetadata } from "../services/saml.ts";
+import { deleteConnection, finishSaml, finishSso, getConnection, saveConnection, SsoError, startSso, type SsoDeps } from "../services/sso.ts";
 
 // Single sign-on: the two addresses a sign-in passes through, and the
 // connection's settings. The settings are for administrators only, like
@@ -22,9 +23,14 @@ const callbackQuery = z.object({
   // Sent by the provider when the person cancels or it refuses them.
   error: z.string().max(200).optional(),
 });
+const slugParams = z.object({ slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/) });
 const connectionBody = z.object({
-  issuer: z.string().trim().min(8).max(500),
-  client_id: z.string().trim().min(1).max(300),
+  protocol: z.enum(["oidc", "saml"]).optional(),
+  issuer: z.string().trim().min(8).max(500).optional(),
+  client_id: z.string().trim().min(1).max(300).optional(),
+  saml_entry_point: z.string().trim().min(8).max(1_000).optional(),
+  saml_idp_issuer: z.string().trim().min(1).max(1_000).optional(),
+  saml_idp_cert: z.string().min(100).max(20_000).optional(),
   client_secret: z.string().min(1).max(2_000).optional(),
   email_domains: z.array(z.string().trim().min(1).max(253)).min(1).max(20),
   enabled: z.boolean(),
@@ -66,6 +72,38 @@ export function registerSsoApi(app: FastifyInstance, pool: Pool, config: Config,
       if (error instanceof SsoError) return reply.redirect(failed(error.code));
       throw error;
     }
+  });
+
+  // ---- SAML: each workspace has its own name and its own address for answers ----
+  void app.register(async (saml) => {
+    // A provider posts its answer as a web form. The body is read as text and parsed here,
+    // and is bounded: an assertion is a few kilobytes, never megabytes.
+    saml.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 256 * 1024 }, (_request, body, done) => {
+      done(null, Object.fromEntries(new URLSearchParams(body as string)));
+    });
+
+    /** What a provider can be pointed at to learn this workspace's names. Public: it holds nothing secret. */
+    saml.get("/v1/staff/sso/saml/:slug", async (request, reply) => {
+      const params = slugParams.safeParse(request.params);
+      if (!params.success) return reply.code(404).send();
+      return reply.type("application/xml").send(samlMetadata(config, params.data.slug));
+    });
+
+    /** Where the provider sends the browser back, carrying its answer. Starts the session, or says why not. */
+    saml.post("/v1/staff/sso/saml/:slug/acs", signInLimit, async (request, reply) => {
+      const params = slugParams.safeParse(request.params);
+      const answer = (request.body as { SAMLResponse?: unknown } | null)?.SAMLResponse;
+      if (!params.success || typeof answer !== "string" || answer.length === 0) return reply.redirect(failed("expired"), 303);
+      try {
+        const session = await finishSaml(pool, config, { slug: params.data.slug, samlResponse: answer });
+        reply.setCookie(STAFF_COOKIE, session.token, { httpOnly: true, sameSite: "lax", secure: config.production, path: "/", expires: session.expiresAt });
+        // 303: the browser fetches the desk afresh, and does not send the provider's form on to it.
+        return reply.redirect(`${home}/`, 303);
+      } catch (error) {
+        if (error instanceof SsoError) return reply.redirect(failed(error.code), 303);
+        throw error;
+      }
+    });
   });
 
   // ---- Settings ----

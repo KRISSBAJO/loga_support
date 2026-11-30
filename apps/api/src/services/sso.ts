@@ -6,6 +6,7 @@ import { createStaffSession } from "../lib/auth.ts";
 import { DomainError } from "../lib/errors.ts";
 import { hashPassword, hashToken, randomToken } from "../lib/secrets.ts";
 import { cleanDomains } from "./organizations.ts";
+import { certificateExpiry, cleanCertificate, readSamlAnswer, samlAddresses, samlSignInUrl, type SamlConnection } from "./saml.ts";
 
 // Single sign-on through a workspace's own identity provider, by OpenID
 // Connect's authorization-code flow with PKCE.
@@ -35,8 +36,15 @@ interface Actor {
 }
 
 export interface ConnectionInput {
-  issuer: string;
-  client_id: string;
+  /** How the provider is spoken to. OpenID Connect when left out. */
+  protocol?: "oidc" | "saml" | undefined;
+  /** OpenID Connect: the provider's issuer address and the client this application is there. */
+  issuer?: string | undefined;
+  client_id?: string | undefined;
+  /** SAML: where people are sent, the provider's name for itself, and the certificate it signs with. */
+  saml_entry_point?: string | undefined;
+  saml_idp_issuer?: string | undefined;
+  saml_idp_cert?: string | undefined;
   /** Left out on a later save to keep the one already stored. */
   client_secret?: string | undefined;
   email_domains: string[];
@@ -109,13 +117,15 @@ async function discover(issuer: string, config: Config, deps: SsoDeps): Promise<
 
 // ---- Settings ----------------------------------------------------------------
 
-const VISIBLE = `issuer, client_id, email_domains, enabled, auto_provision, default_desks, default_custom_role_id, enforced, updated_at, last_sign_in_at`;
+const VISIBLE = `protocol, issuer, client_id, saml_entry_point, saml_idp_issuer, saml_idp_cert, email_domains, enabled, auto_provision, default_desks, default_custom_role_id, enforced, updated_at, last_sign_in_at`;
 
 export async function getConnection(tx: Tx, config: Config) {
-  const { rows } = await tx.query(`SELECT ${VISIBLE} FROM sso_connections`);
-  const slug = await tx.query<{ slug: string }>("SELECT slug FROM workspaces");
+  const { rows } = await tx.query<{ saml_idp_cert: string | null }>(`SELECT ${VISIBLE} FROM sso_connections`);
+  const slug = await tx.query<{ slug: string }>("SELECT slug::text AS slug FROM workspaces");
   return {
     connection: rows[0] ?? null,
+    // For SAML: this workspace's own names, to give the provider, and when the provider's certificate runs out.
+    saml: { ...samlAddresses(config, slug.rows[0]!.slug), certificate_expires_at: rows[0]?.saml_idp_cert ? certificateExpiry(rows[0].saml_idp_cert) : null },
     // What the administrator registers with the provider, and gives to their team.
     callback_url: callbackUrl(config),
     sign_in_url: `${trimSlash(config.webOrigin)}/v1/staff/sso/start?workspace=${slug.rows[0]!.slug}`,
@@ -125,6 +135,9 @@ export async function getConnection(tx: Tx, config: Config) {
 export async function saveConnection(pool: Pool, config: Config, deps: SsoDeps, actor: Actor, input: ConnectionInput) {
   const domains = cleanDomains(input.email_domains);
   if (domains.length === 0) throw new DomainError(422, "domain_required", "Say which email domains may sign in this way.");
+  if (input.protocol === "saml") return saveSamlConnection(pool, config, actor, input, domains);
+  if (!input.issuer?.trim() || !input.client_id?.trim()) throw new DomainError(422, "invalid_issuer", "Enter the provider's issuer address and the client ID.");
+  const clientId = input.client_id.trim();
   let issuer: string;
   try {
     issuer = trimSlash(parseWebhookUrl(input.issuer.trim(), { allowPrivate: config.webhooksAllowPrivateTargets }).toString());
@@ -138,8 +151,9 @@ export async function saveConnection(pool: Pool, config: Config, deps: SsoDeps, 
     pool,
     actor.workspaceId,
     async (tx) => {
-      const existing = await tx.query<{ enforced: boolean }>("SELECT enforced FROM sso_connections FOR UPDATE");
-      if (!existing.rows[0] && !input.client_secret) throw new DomainError(422, "secret_required", "Enter the client secret the provider gave you.");
+      const existing = await tx.query<{ enforced: boolean; protocol: string }>("SELECT enforced, protocol FROM sso_connections FOR UPDATE");
+      // A connection that was SAML until now has no secret to keep.
+      if ((!existing.rows[0] || existing.rows[0].protocol !== "oidc") && !input.client_secret) throw new DomainError(422, "secret_required", "Enter the client secret the provider gave you.");
       if (input.default_custom_role_id && (await tx.query("SELECT 1 FROM roles WHERE id = $1", [input.default_custom_role_id])).rowCount === 0) {
         throw new DomainError(404, "role_not_found", "That role does not exist.");
       }
@@ -147,11 +161,12 @@ export async function saveConnection(pool: Pool, config: Config, deps: SsoDeps, 
         throw new DomainError(422, "desk_not_enabled", "Turn on the employee desk first.");
       }
       const secret = input.client_secret ? encryptSecret(input.client_secret, config.secretsKey) : null;
-      const values = [actor.workspaceId, issuer, input.client_id.trim(), domains, input.enabled, input.auto_provision, [...new Set(input.default_desks)].sort(), input.default_custom_role_id ?? null, input.enforced];
+      const values = [actor.workspaceId, issuer, clientId, domains, input.enabled, input.auto_provision, [...new Set(input.default_desks)].sort(), input.default_custom_role_id ?? null, input.enforced];
       if (existing.rows[0]) {
         // The secret is replaced only when a new one was typed.
         await tx.query(
-          `UPDATE sso_connections SET issuer = $2, client_id = $3, email_domains = $4, enabled = $5, auto_provision = $6,
+          `UPDATE sso_connections SET protocol = 'oidc', saml_entry_point = NULL, saml_idp_issuer = NULL, saml_idp_cert = NULL,
+                  issuer = $2, client_id = $3, email_domains = $4, enabled = $5, auto_provision = $6,
                   default_desks = $7, default_custom_role_id = $8, enforced = $9,
                   client_secret = COALESCE($10, client_secret), updated_at = now()
             WHERE workspace_id = $1`,
@@ -176,10 +191,58 @@ export async function saveConnection(pool: Pool, config: Config, deps: SsoDeps, 
   );
 }
 
+/** Saves a SAML connection. Nothing secret is involved: the provider's certificate is public. */
+async function saveSamlConnection(pool: Pool, config: Config, actor: Actor, input: ConnectionInput, domains: string[]) {
+  let entryPoint: string;
+  try {
+    entryPoint = parseWebhookUrl((input.saml_entry_point ?? "").trim(), { allowPrivate: config.webhooksAllowPrivateTargets }).toString();
+  } catch (error) {
+    throw new DomainError(422, "invalid_entry_point", error instanceof Error ? error.message : "That is not an address this can use.");
+  }
+  const idpIssuer = (input.saml_idp_issuer ?? "").trim();
+  if (!idpIssuer) throw new DomainError(422, "invalid_idp_issuer", "Enter the provider's own name for itself (its entity ID or issuer).");
+  const certificate = cleanCertificate(input.saml_idp_cert ?? "");
+
+  return withWorkspace(
+    pool,
+    actor.workspaceId,
+    async (tx) => {
+      if (input.default_custom_role_id && (await tx.query("SELECT 1 FROM roles WHERE id = $1", [input.default_custom_role_id])).rowCount === 0) {
+        throw new DomainError(404, "role_not_found", "That role does not exist.");
+      }
+      if (input.default_desks.includes("employee") && !(await tx.query<{ on: boolean }>("SELECT employee_desk AS on FROM workspaces")).rows[0]!.on) {
+        throw new DomainError(422, "desk_not_enabled", "Turn on the employee desk first.");
+      }
+      await tx.query(
+        `INSERT INTO sso_connections (workspace_id, protocol, saml_entry_point, saml_idp_issuer, saml_idp_cert, email_domains, enabled, auto_provision, default_desks, default_custom_role_id, enforced)
+         VALUES ($1, 'saml', $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         ON CONFLICT (workspace_id) DO UPDATE
+           SET protocol = 'saml', issuer = NULL, client_id = NULL, client_secret = NULL,
+               saml_entry_point = EXCLUDED.saml_entry_point, saml_idp_issuer = EXCLUDED.saml_idp_issuer, saml_idp_cert = EXCLUDED.saml_idp_cert,
+               email_domains = EXCLUDED.email_domains, enabled = EXCLUDED.enabled, auto_provision = EXCLUDED.auto_provision,
+               default_desks = EXCLUDED.default_desks, default_custom_role_id = EXCLUDED.default_custom_role_id, enforced = EXCLUDED.enforced,
+               updated_at = now()`,
+        [actor.workspaceId, entryPoint, idpIssuer, certificate, domains, input.enabled, input.auto_provision, [...new Set(input.default_desks)].sort(), input.default_custom_role_id ?? null, input.enforced],
+      );
+      // Sign-ins that were on their way through the old settings are dropped.
+      await tx.query("DELETE FROM sso_states WHERE workspace_id = $1", [actor.workspaceId]);
+      await tx.query("DELETE FROM saml_cache WHERE workspace_id = $1", [actor.workspaceId]);
+      await tx.query(
+        `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, data)
+         VALUES ($1, 'staff', $2, 'sso.updated', 'workspace', $1, $3)`,
+        [actor.workspaceId, actor.membershipId, JSON.stringify({ protocol: "saml", provider: idpIssuer, domains, enabled: input.enabled, required: input.enforced, adds_people: input.auto_provision })],
+      );
+      return getConnection(tx, config);
+    },
+    { unscoped: true },
+  );
+}
+
 export async function deleteConnection(tx: Tx, actor: Actor): Promise<void> {
   const removed = await tx.query("DELETE FROM sso_connections");
   if (removed.rowCount === 0) throw new DomainError(404, "not_configured", "Single sign-on is not set up.");
   await tx.query("DELETE FROM sso_states WHERE workspace_id = $1", [actor.workspaceId]);
+  await tx.query("DELETE FROM saml_cache WHERE workspace_id = $1", [actor.workspaceId]);
   await tx.query(
     `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id)
      VALUES ($1, 'staff', $2, 'sso.removed', 'workspace', $1)`,
@@ -189,15 +252,60 @@ export async function deleteConnection(tx: Tx, actor: Actor): Promise<void> {
 
 // ---- Signing in ----------------------------------------------------------------
 
-interface Stored {
+interface Stored extends SamlConnection {
+  protocol: "oidc" | "saml";
   issuer: string;
   client_id: string;
   client_secret: string;
+  slug: string;
 }
 const connectionOf = (pool: Pool, workspaceId: string) =>
-  withWorkspace(pool, workspaceId, (tx) => tx.query<Stored>("SELECT issuer, client_id, client_secret FROM sso_connections WHERE enabled"), { unscoped: true }).then(
-    (found) => found.rows[0] ?? null,
-  );
+  withWorkspace(
+    pool,
+    workspaceId,
+    (tx) =>
+      tx.query<Stored>(
+        `SELECT c.protocol, c.issuer, c.client_id, c.client_secret, c.saml_entry_point, c.saml_idp_issuer, c.saml_idp_cert, w.slug::text AS slug
+           FROM sso_connections c JOIN workspaces w ON w.id = c.workspace_id WHERE c.enabled`,
+      ),
+    { unscoped: true },
+  ).then((found) => found.rows[0] ?? null);
+
+/**
+ * The provider has vouched for this email address. Finds the person's place on
+ * the team, or gives them one if the connection says to, and starts a session.
+ * The database checks the address's domain against the connection once more.
+ */
+async function enter(pool: Pool, workspaceId: string, email: string, name: string): Promise<{ token: string; expiresAt: Date }> {
+  const entered = await pool.query<{ staff_user_id: string | null; membership_id: string | null; outcome: string }>("SELECT * FROM sso_enter($1, $2, $3, $4)", [
+    workspaceId,
+    email,
+    name,
+    await hashPassword(randomToken()),
+  ]);
+  const result = entered.rows[0]!;
+  if (result.outcome !== "signed_in" && result.outcome !== "provisioned") throw new SsoError(result.outcome);
+  return createStaffSession(pool, { staffUserId: result.staff_user_id!, workspaceId, membershipId: result.membership_id! });
+}
+
+/** A SAML provider has sent someone back to this workspace's own address. Checks the answer and starts their session. */
+export async function finishSaml(pool: Pool, config: Config, input: { slug: string; samlResponse: string }): Promise<{ token: string; expiresAt: Date }> {
+  const found = await pool.query<{ workspace_id: string; slug: string }>("SELECT * FROM saml_workspace_by_slug($1)", [input.slug]);
+  const workspace = found.rows[0];
+  if (!workspace) throw new SsoError("not_set_up");
+  const connection = await connectionOf(pool, workspace.workspace_id);
+  if (!connection || connection.protocol !== "saml") throw new SsoError("not_set_up");
+
+  let who: { email: string; name: string } | null;
+  try {
+    who = await readSamlAnswer(pool, config, { id: workspace.workspace_id, slug: workspace.slug }, connection, input.samlResponse);
+  } catch (error) {
+    console.error("single sign-on: the provider's SAML answer was refused:", error instanceof Error ? error.message : error);
+    throw new SsoError("provider_refused");
+  }
+  if (!who) throw new SsoError("no_email");
+  return enter(pool, workspace.workspace_id, who.email, who.name);
+}
 
 /** Works out which workspace someone means, sends nothing, and returns the provider's address to send them to. */
 export async function startSso(pool: Pool, config: Config, deps: SsoDeps, input: { workspace?: string | undefined; email?: string | undefined }): Promise<string> {
@@ -214,6 +322,15 @@ export async function startSso(pool: Pool, config: Config, deps: SsoDeps, input:
   if (!workspaceId) throw new SsoError("not_set_up");
   const connection = await connectionOf(pool, workspaceId);
   if (!connection) throw new SsoError("not_set_up");
+
+  if (connection.protocol === "saml") {
+    try {
+      return await samlSignInUrl(pool, config, { id: workspaceId, slug: connection.slug }, connection);
+    } catch (error) {
+      console.error("single sign-on: could not build the SAML request:", error instanceof Error ? error.message : error);
+      throw new SsoError("provider_unreachable");
+    }
+  }
 
   let provider: Provider;
   try {
@@ -256,7 +373,7 @@ export async function finishSso(pool: Pool, config: Config, deps: SsoDeps, input
   const started = spent.rows[0];
   if (!started) throw new SsoError("expired");
   const connection = await connectionOf(pool, started.workspace_id);
-  if (!connection) throw new SsoError("not_set_up");
+  if (!connection || connection.protocol !== "oidc") throw new SsoError("not_set_up");
 
   let claims: Record<string, unknown>;
   try {
@@ -300,13 +417,5 @@ export async function finishSso(pool: Pool, config: Config, deps: SsoDeps, input
   if (claims.email_verified === false || claims.email_verified === "false") throw new SsoError("email_unverified");
   const name = typeof claims.name === "string" && claims.name.trim() ? claims.name.trim() : email.split("@")[0]!;
 
-  const entered = await pool.query<{ staff_user_id: string | null; membership_id: string | null; outcome: string }>("SELECT * FROM sso_enter($1, $2, $3, $4)", [
-    started.workspace_id,
-    email,
-    name,
-    await hashPassword(randomToken()),
-  ]);
-  const result = entered.rows[0]!;
-  if (result.outcome !== "signed_in" && result.outcome !== "provisioned") throw new SsoError(result.outcome);
-  return createStaffSession(pool, { staffUserId: result.staff_user_id!, workspaceId: started.workspace_id, membershipId: result.membership_id! });
+  return enter(pool, started.workspace_id, email, name);
 }

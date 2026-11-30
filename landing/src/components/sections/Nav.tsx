@@ -21,9 +21,11 @@ export function Nav({ theme, onToggleTheme }: NavProps) {
   // Someone already signed in is offered their desk, not the sign-in page.
   const session = useDeskSession();
   const enter = session ? 'Open your desk' : 'Sign in';
+  // "Sign in" says so, so that a browser still holding a demo visit gets the sign-in page and not the demo again.
+  const enterUrl = session ? deskUrl : `${deskUrl}?signin`;
   const actions = (
     <>
-      <a className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle" href={deskUrl}>{enter}</a>
+      <a className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle" href={enterUrl}>{enter}</a>
       <a className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover" href="/demo">View demo</a>
     </>
   );
@@ -70,7 +72,7 @@ export function Nav({ theme, onToggleTheme }: NavProps) {
     >
       <div className="landing-container">
         <div className="hidden h-9 items-center justify-end gap-5 text-xs font-medium text-ink-2 lg:flex">
-          <a href={deskUrl} className={session ? 'font-semibold text-ink hover:underline' : 'hover:text-ink'} title={session ? `Signed in to ${session.workspace}` : undefined}>{enter}</a>
+          <a href={enterUrl} className={session ? 'font-semibold text-ink hover:underline' : 'hover:text-ink'} title={session ? `Signed in to ${session.workspace}` : undefined}>{enter}</a>
           <a href="#integrate" className="hover:text-ink">Developers</a>
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
