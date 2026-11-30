@@ -1,4 +1,4 @@
-import { ArrowUpRight, BriefcaseBusiness, ClipboardList, IdCard, Lock, Plus, Stamp, Trash2, TriangleAlert, Wrench } from "lucide-react";
+import { ArrowUpRight, BriefcaseBusiness, ClipboardList, FileUp, IdCard, Lock, Plus, Stamp, Trash2, TriangleAlert, Wrench } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog.tsx";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
@@ -14,6 +14,7 @@ import {
 import { toast } from "../../lib/toast.tsx";
 import { Avatar, fieldClass, pillButton, primaryPill, quietButton, Switch } from "../../lib/ui.tsx";
 import { ConfirmButton } from "../Settings.tsx";
+import { EmployeeImport } from "./EmployeeImport.tsx";
 
 // Employee Support, as an administrator sets it up: what employees can ask for,
 // who handles each thing, who the employees are and who approves for them.
@@ -570,6 +571,7 @@ function ServiceDialog(props: {
 export function EmployeesSettings({ me, onError, onChanged }: SectionProps) {
   const { overview, load } = useOverview(onError);
   const [editing, setEditing] = useState<AdminEmployee | "new" | null>(null);
+  const [importing, setImporting] = useState(false);
 
   const current = overview?.employees.filter((employee) => employee.active) ?? [];
   const left = overview?.employees.filter((employee) => !employee.active) ?? [];
@@ -577,6 +579,20 @@ export function EmployeesSettings({ me, onError, onChanged }: SectionProps) {
     const found = overview?.employees.find((employee) => employee.id === id);
     return found ? (found.name ?? found.email) : null;
   };
+
+  if (importing && overview?.enabled) {
+    return (
+      <EmployeeImport
+        onBack={() => setImporting(false)}
+        onError={onError}
+        onDone={(message) => {
+          setImporting(false);
+          toast.say(message);
+          void load();
+        }}
+      />
+    );
+  }
 
   return (
     <>
@@ -621,10 +637,16 @@ export function EmployeesSettings({ me, onError, onChanged }: SectionProps) {
                   {current.length} {current.length === 1 ? "person" : "people"}
                 </p>
               </div>
-              <button className={primaryPill} onClick={() => setEditing("new")}>
-                <Plus size={15} aria-hidden="true" />
-                Add employee
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button className={pillButton} onClick={() => setImporting(true)}>
+                  <FileUp size={15} aria-hidden="true" />
+                  Import a list
+                </button>
+                <button className={primaryPill} onClick={() => setEditing("new")}>
+                  <Plus size={15} aria-hidden="true" />
+                  Add employee
+                </button>
+              </div>
             </header>
             {current.length === 0 ? (
               <p className="border-t border-line px-6 py-10 text-center leading-relaxed text-muted sm:px-7">
@@ -645,6 +667,11 @@ export function EmployeesSettings({ me, onError, onChanged }: SectionProps) {
                       <p className="truncate text-xs text-muted">
                         {employee.email} · {nameOf(employee.manager_id) ? `Approved by ${nameOf(employee.manager_id)}` : "No manager set"}
                       </p>
+                      {employee.delegate_id && employee.delegate_until && (
+                        <p className="mt-0.5 truncate text-xs font-medium text-note-ink">
+                          Away: {nameOf(employee.delegate_id)} decides their approvals until {longDay(employee.delegate_until)}
+                        </p>
+                      )}
                     </div>
                     <button className={pillButton} onClick={() => setEditing(employee)}>
                       Edit
@@ -700,12 +727,17 @@ export function EmployeesSettings({ me, onError, onChanged }: SectionProps) {
   );
 }
 
+const longDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+const today = () => new Date().toISOString().slice(0, 10);
+
 function EmployeeDialog(props: { employee: AdminEmployee | null; employees: AdminEmployee[]; onClose: () => void; onSaved: (message: string) => void }) {
   const { employee } = props;
   const [name, setName] = useState(employee?.name ?? "");
   const [email, setEmail] = useState(employee?.email ?? "");
   const [department, setDepartment] = useState(employee?.department ?? "");
   const [managerId, setManagerId] = useState(employee?.manager_id ?? "");
+  const [delegateId, setDelegateId] = useState(employee?.delegate_id ?? "");
+  const [delegateUntil, setDelegateUntil] = useState(employee?.delegate_until ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -715,8 +747,12 @@ function EmployeeDialog(props: { employee: AdminEmployee | null; employees: Admi
     setError(null);
     const details = { name: name.trim(), department: department.trim() || null, manager_id: managerId || null };
     try {
-      if (employee) await api.updateEmployee(employee.id, details);
-      else await api.addEmployee({ ...details, email: email.trim() });
+      if (employee) {
+        await api.updateEmployee(employee.id, details);
+        if (delegateId !== (employee.delegate_id ?? "") || (delegateId && delegateUntil !== (employee.delegate_until ?? ""))) {
+          await api.setEmployeeDelegation(employee.id, delegateId || null, delegateId ? delegateUntil : null);
+        }
+      } else await api.addEmployee({ ...details, email: email.trim() });
       props.onSaved(employee ? `${details.name} was updated.` : `${details.name} can now sign in to the employee portal.`);
     } catch (caught) {
       setError(saveError(caught));
@@ -773,6 +809,48 @@ function EmployeeDialog(props: { employee: AdminEmployee | null; employees: Admi
           </select>
           <span className="mt-1.5 block text-xs font-normal leading-relaxed text-muted">Approves this person's requests when a service needs approval.</span>
         </label>
+        {employee && (
+          <fieldset className="mt-5">
+            <legend className="font-medium">
+              While they are away <span className="font-normal text-muted">(optional)</span>
+            </legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <select
+                aria-label="Who decides their approvals"
+                className={`${fieldClass} h-12 min-w-0 flex-1 basis-48 font-normal`}
+                value={delegateId}
+                onChange={(event) => {
+                  setDelegateId(event.target.value);
+                  if (event.target.value && !delegateUntil) setDelegateUntil(today());
+                }}
+              >
+                <option value="">They decide their own approvals</option>
+                {props.employees
+                  .filter((other) => other.id !== employee.id)
+                  .map((other) => (
+                    <option key={other.id} value={other.id}>
+                      {other.name ?? other.email} decides for them
+                    </option>
+                  ))}
+              </select>
+              {delegateId && (
+                <input
+                  type="date"
+                  aria-label="Until"
+                  className={`${fieldClass} h-12 w-auto! font-normal`}
+                  value={delegateUntil}
+                  min={today()}
+                  onChange={(event) => setDelegateUntil(event.target.value)}
+                  required
+                />
+              )}
+            </div>
+            <span className="mt-1.5 block text-xs font-normal leading-relaxed text-muted">
+              Requests waiting for their approval, and new ones, go to the colleague until the end of that day. They can also set this
+              themselves in the employee portal.
+            </span>
+          </fieldset>
+        )}
 
         {error && (
           <p role="alert" className="mt-4 rounded-xl bg-danger-soft px-4 py-2.5 text-danger">

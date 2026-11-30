@@ -1,6 +1,7 @@
 import { ChevronDown, Menu, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { navLinks, site } from '../../content/site';
+import { useDeskSession } from '../../hooks/useDeskSession';
 import { useScrollSpy } from '../../hooks/useScrollSpy';
 import type { Theme } from '../../hooks/useTheme';
 import { cn } from '../../lib/cn';
@@ -17,9 +18,12 @@ interface NavProps {
 
 export function Nav({ theme, onToggleTheme }: NavProps) {
   const deskUrl = import.meta.env.VITE_AGENT_DESK_URL || (import.meta.env.DEV ? 'http://localhost:4301/' : '/desk/');
+  // Someone already signed in is offered their desk, not the sign-in page.
+  const session = useDeskSession();
+  const enter = session ? 'Open your desk' : 'Sign in';
   const actions = (
     <>
-      <a className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle" href={deskUrl}>Sign in</a>
+      <a className="rounded-full border border-line-strong px-4 py-2 text-sm font-semibold text-ink hover:bg-subtle" href={deskUrl}>{enter}</a>
       <a className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover" href="/demo">View demo</a>
     </>
   );
@@ -66,7 +70,7 @@ export function Nav({ theme, onToggleTheme }: NavProps) {
     >
       <div className="landing-container">
         <div className="hidden h-9 items-center justify-end gap-5 text-xs font-medium text-ink-2 lg:flex">
-          <a href={deskUrl} className="hover:text-ink">Sign in</a>
+          <a href={deskUrl} className={session ? 'font-semibold text-ink hover:underline' : 'hover:text-ink'} title={session ? `Signed in to ${session.workspace}` : undefined}>{enter}</a>
           <a href="#integrate" className="hover:text-ink">Developers</a>
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>

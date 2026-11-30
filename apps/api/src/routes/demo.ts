@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { customerPortalHost, mintPortalLoginToken, withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { createStaffSession, STAFF_COOKIE } from "../lib/auth.ts";
+import { hashToken } from "../lib/secrets.ts";
 import { DomainError } from "../lib/errors.ts";
 import { exchangeLoginToken, markSessionEmbedded, PORTAL_COOKIE, requirePortal } from "../lib/portalAuth.ts";
 
@@ -37,6 +38,40 @@ export function registerDemoApi(app: FastifyInstance, pool: Pool, config: Config
       desks: found.desks,
       help_center_url: found.contact_id ? `${config.portalScheme}://${customerPortalHost(found.slug, config.portalBaseDomain)}` : null,
     };
+  });
+
+  /**
+   * Whether this browser is signed in to a workspace of its own, and which.
+   * For the marketing site's header, so it can say "Open your desk" to someone
+   * who already has one. Only that site may read the answer, it is given
+   * nothing else, and a visitor to the demo counts as not signed in.
+   */
+  app.get("/v1/session", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (origin && config.landingOrigins.includes(origin)) {
+      reply.header("access-control-allow-origin", origin).header("access-control-allow-credentials", "true").header("vary", "Origin");
+    }
+    reply.header("cache-control", "no-store");
+    const token = request.cookies[STAFF_COOKIE];
+    if (!token) return { signed_in: false };
+    const session = await pool.query<{ workspace_id: string; membership_id: string }>(
+      "SELECT workspace_id, membership_id FROM staff_sessions WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()",
+      [hashToken(token)],
+    );
+    const row = session.rows[0];
+    if (!row) return { signed_in: false };
+    const found = await withWorkspace(
+      pool,
+      row.workspace_id,
+      (tx) =>
+        tx.query<{ name: string }>(
+          `SELECT w.name FROM workspaces w JOIN staff_memberships m ON m.workspace_id = w.id
+            WHERE m.id = $1 AND m.deactivated_at IS NULL AND NOT m.demo_visitor`,
+          [row.membership_id],
+        ),
+      { unscoped: true },
+    );
+    return found.rows[0] ? { signed_in: true, workspace: found.rows[0].name } : { signed_in: false };
   });
 
   /** Signs the visitor in to the demo's desk. */

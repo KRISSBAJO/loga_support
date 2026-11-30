@@ -31,6 +31,8 @@ export interface Config {
   /** Unlocks the operations console. Unset, or shorter than 32 characters, and the console is off. */
   operatorAccessKey: string | null;
   production: boolean;
+  /** The marketing site's addresses. They alone may ask whether this browser is signed in. */
+  landingOrigins: string[];
   /** A registration sent sooner than this after the form was opened is a script's, not a person's. */
   signupMinSeconds: number;
   /** Requests per minute per client address. Tests raise these. */
@@ -57,6 +59,7 @@ export function loadConfig(): Config {
     ai: readAiSettings(process.env),
     operatorAccessKey: (process.env.OPERATOR_ACCESS_KEY ?? "").length >= 32 ? process.env.OPERATOR_ACCESS_KEY! : null,
     production: process.env.NODE_ENV === "production",
+    landingOrigins: (process.env.LANDING_ORIGINS ?? "http://localhost:4310,http://localhost:4311").split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean),
     signupMinSeconds: Number(process.env.SIGNUP_MIN_SECONDS ?? 3),
     rateLimits: { global: 600, signIn: 10, createTicket: 120, portalSignIn: 20, upload: 30, signup: 10, ai: 30 },
   };

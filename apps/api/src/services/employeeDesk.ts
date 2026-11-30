@@ -153,7 +153,9 @@ export async function employeeDeskOverview(tx: Tx) {
       ORDER BY (s.archived_at IS NOT NULL), s.position, s.created_at`,
   );
   const employees = await tx.query(
-    `SELECT e.id, c.display_name AS name, c.email::text AS email, e.department, e.manager_id, (e.deactivated_at IS NULL) AS active
+    `SELECT e.id, c.display_name AS name, c.email::text AS email, e.department, e.manager_id, (e.deactivated_at IS NULL) AS active,
+            CASE WHEN e.approvals_delegate_until >= current_date THEN e.approvals_delegate_id END AS delegate_id,
+            CASE WHEN e.approvals_delegate_until >= current_date THEN e.approvals_delegate_until::text END AS delegate_until
        FROM employees e JOIN contacts c ON c.id = e.contact_id
       ORDER BY (e.deactivated_at IS NOT NULL), lower(c.display_name)`,
   );
@@ -318,6 +320,155 @@ export async function saveEmployee(tx: Tx, actor: Actor, employeeId: string | nu
   return { id: id! };
 }
 
+// --- Importing a list of employees ----------------------------------------------------
+
+export interface ImportRow {
+  name: string;
+  email: string;
+  department?: string | null | undefined;
+  /** The email address of this person's manager, who is in the file or already listed. */
+  managerEmail?: string | null | undefined;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const MAX_IMPORT_ROWS = 500;
+
+/**
+ * Adds a file's worth of employees, or brings the ones already listed up to
+ * date, matching on email address. The whole file is checked first: if any
+ * line is wrong, nothing is changed and every problem is reported with its
+ * line, so the file can be fixed and sent again. Run unscoped.
+ */
+export async function importEmployees(tx: Tx, actor: Actor, rows: ImportRow[]): Promise<{ added: number; updated: number }> {
+  const listed = await tx.query<{ id: string; email: string }>("SELECT e.id, lower(c.email::text) AS email FROM employees e JOIN contacts c ON c.id = e.contact_id");
+  const known = new Map(listed.rows.map((row) => [row.email, row.id]));
+  const clean = rows.map((row) => ({
+    name: row.name.trim(),
+    email: row.email.trim().toLowerCase(),
+    department: row.department?.trim() || null,
+    managerEmail: row.managerEmail?.trim().toLowerCase() || null,
+  }));
+
+  const problems: { line: number; message: string }[] = [];
+  const inFile = new Set<string>();
+  for (const [index, row] of clean.entries()) {
+    const line = index + 1;
+    if (!row.name) problems.push({ line, message: "The name is missing." });
+    if (row.name.length > 120) problems.push({ line, message: "The name is longer than 120 characters." });
+    if (!row.email) problems.push({ line, message: "The email address is missing." });
+    else if (!EMAIL.test(row.email) || row.email.length > 254) problems.push({ line, message: `"${row.email}" is not an email address.` });
+    else if (inFile.has(row.email)) problems.push({ line, message: `${row.email} is in the file more than once.` });
+    inFile.add(row.email);
+    if (row.department && row.department.length > 80) problems.push({ line, message: "The department is longer than 80 characters." });
+  }
+  for (const [index, row] of clean.entries()) {
+    if (!row.managerEmail) continue;
+    if (row.managerEmail === row.email) problems.push({ line: index + 1, message: "Someone cannot be their own manager." });
+    else if (!inFile.has(row.managerEmail) && !known.has(row.managerEmail)) {
+      problems.push({ line: index + 1, message: `The manager ${row.managerEmail} is not in the file and is not already listed.` });
+    }
+  }
+  if (problems.length > 0) {
+    throw new DomainError(422, "import_problems", `${problems.length === 1 ? "One line needs" : `${problems.length} lines need`} fixing. Nothing was imported.`, {
+      problems: problems.slice(0, 50),
+    });
+  }
+
+  let added = 0;
+  let updated = 0;
+  for (const row of clean) {
+    const existing = known.get(row.email);
+    if (existing) {
+      await saveEmployee(tx, actor, existing, { name: row.name, department: row.department });
+      updated += 1;
+    } else {
+      known.set(row.email, (await saveEmployee(tx, actor, null, { name: row.name, email: row.email, department: row.department })).id);
+      added += 1;
+    }
+  }
+  // Managers last, when everyone in the file exists. A line with no manager leaves the one already set.
+  for (const row of clean) {
+    if (row.managerEmail) await tx.query("UPDATE employees SET manager_id = $2 WHERE id = $1", [known.get(row.email), known.get(row.managerEmail)]);
+  }
+  await audit(tx, actor, "employees.imported", { type: "workspace", id: actor.workspaceId }, { added, updated });
+  return { added, updated };
+}
+
+// --- Handing approvals to a colleague while away -----------------------------------------
+
+/**
+ * Who should decide, given who would normally: their stand-in, if they have
+ * handed their approvals to someone until a day that has not passed, and that
+ * someone is still here and is not the person asking.
+ */
+async function standIn(tx: Tx, approverId: string, requesterId: string): Promise<{ id: string; from: string | null }> {
+  const { rows } = await tx.query<{ id: string }>(
+    `SELECT d.id FROM employees e JOIN employees d ON d.id = e.approvals_delegate_id AND d.deactivated_at IS NULL
+      WHERE e.id = $1 AND e.approvals_delegate_until >= current_date AND d.id <> $2`,
+    [approverId, requesterId],
+  );
+  return rows[0] ? { id: rows[0].id, from: approverId } : { id: approverId, from: null };
+}
+
+/** Where someone's approvals are going, and who they could go to. */
+export async function delegation(tx: Tx, employeeId: string) {
+  const mine = await tx.query<{ delegate_id: string | null; delegate_name: string | null; until: string | null }>(
+    `SELECT e.approvals_delegate_id AS delegate_id, c.display_name AS delegate_name, e.approvals_delegate_until::text AS until
+       FROM employees e
+       LEFT JOIN employees d ON d.id = e.approvals_delegate_id
+       LEFT JOIN contacts c ON c.id = d.contact_id
+      WHERE e.id = $1 AND (e.approvals_delegate_until IS NULL OR e.approvals_delegate_until >= current_date)`,
+    [employeeId],
+  );
+  const people = await tx.query<{ id: string; name: string | null }>(
+    `SELECT e.id, c.display_name AS name FROM employees e JOIN contacts c ON c.id = e.contact_id
+      WHERE e.deactivated_at IS NULL AND e.id <> $1 ORDER BY lower(c.display_name)`,
+    [employeeId],
+  );
+  const row = mine.rows[0];
+  return { delegate: row?.delegate_id ? { id: row.delegate_id, name: row.delegate_name } : null, until: row?.delegate_id ? row.until : null, people: people.rows };
+}
+
+/**
+ * Hands someone's approvals to a colleague until a day, or takes them back
+ * (delegateId null). What is already waiting for them moves to the colleague
+ * and the colleague is told; taking them back moves nothing, so a decision the
+ * colleague is in the middle of stays theirs.
+ */
+export async function setDelegation(
+  tx: Tx,
+  workspaceId: string,
+  employeeId: string,
+  input: { delegateId: string | null; until: string | null },
+): Promise<void> {
+  if ((await tx.query("SELECT 1 FROM employees WHERE id = $1 FOR UPDATE", [employeeId])).rowCount === 0) throw notFound("Employee");
+  if (!input.delegateId) {
+    await tx.query("UPDATE employees SET approvals_delegate_id = NULL, approvals_delegate_until = NULL WHERE id = $1", [employeeId]);
+    return;
+  }
+  if (input.delegateId === employeeId) throw new DomainError(422, "invalid_delegate", "Choose someone other than yourself.");
+  if ((await tx.query("SELECT 1 FROM employees WHERE id = $1 AND deactivated_at IS NULL", [input.delegateId])).rowCount === 0) {
+    throw new DomainError(422, "invalid_delegate", "That person is not a current employee.");
+  }
+  const day = await tx.query<{ ok: boolean }>("SELECT $1::date BETWEEN current_date AND current_date + 366 AS ok", [input.until]);
+  if (!input.until || !day.rows[0]!.ok) throw new DomainError(422, "invalid_until", "Choose a last day between today and a year from now.");
+
+  await tx.query("UPDATE employees SET approvals_delegate_id = $2, approvals_delegate_until = $3 WHERE id = $1", [employeeId, input.delegateId, input.until]);
+  // What is already waiting goes too, except a request the colleague made themselves.
+  const moved = await tx.query<{ id: string; ticket_id: string }>(
+    `UPDATE approvals a SET approver_employee_id = $2, delegated_from_employee_id = COALESCE(a.delegated_from_employee_id, $1), reminded_at = NULL, reminders = 0
+       FROM tickets t
+      WHERE a.approver_employee_id = $1 AND a.status = 'pending' AND t.id = a.ticket_id
+        AND t.contact_id <> (SELECT contact_id FROM employees WHERE id = $2)
+  RETURNING a.id, a.ticket_id`,
+    [employeeId, input.delegateId],
+  );
+  for (const approval of moved.rows) {
+    await recordEvent(tx, workspaceId, approval.ticket_id, "approval.delegated", { type: "system", id: null }, { from: employeeId, to: input.delegateId });
+    await enqueueJob(tx, JOBS.notifyApprover, { workspaceId, approvalId: approval.id } satisfies NotifyApproverPayload);
+  }
+}
+
 // --- The employee portal ---------------------------------------------------------------
 
 /** What an employee can ask for. Only the question forms: never who handles them. */
@@ -385,6 +536,7 @@ export async function submitServiceRequest(
 
   // Who decides, if anyone must: the requester's manager, else the service's own approver.
   let approverId: string | null = null;
+  let delegatedFrom: string | null = null;
   if (service.requires_approval) {
     const manager = await tx.query<{ id: string | null }>(
       `SELECT m.id FROM employees e
@@ -396,6 +548,10 @@ export async function submitServiceRequest(
     if (!approverId || approverId === employee.employeeId) {
       throw new DomainError(422, "no_approver", "This needs approval and nobody is set to approve your requests. Please ask your administrator.");
     }
+    // Away, with their approvals handed to a colleague: the colleague decides.
+    const deciding = await standIn(tx, approverId, employee.employeeId);
+    approverId = deciding.id;
+    delegatedFrom = deciding.from;
   }
 
   const first = answers.find((answer) => typeof answer.value === "string")?.value as string | undefined;
@@ -423,8 +579,8 @@ export async function submitServiceRequest(
 
   if (approverId) {
     const approval = await tx.query<{ id: string }>(
-      "INSERT INTO approvals (workspace_id, ticket_id, approver_employee_id) VALUES ($1, $2, $3) RETURNING id",
-      [employee.workspaceId, ticket.id, approverId],
+      "INSERT INTO approvals (workspace_id, ticket_id, approver_employee_id, delegated_from_employee_id) VALUES ($1, $2, $3, $4) RETURNING id",
+      [employee.workspaceId, ticket.id, approverId, delegatedFrom],
     );
     await recordEvent(tx, employee.workspaceId, ticket.id, "approval.requested", { type: "contact", id: employee.contactId });
     await enqueueJob(tx, JOBS.notifyApprover, { workspaceId: employee.workspaceId, approvalId: approval.rows[0]!.id } satisfies NotifyApproverPayload);
@@ -441,7 +597,9 @@ export async function submitServiceRequest(
  */
 export async function listApprovals(tx: Tx, employeeId: string) {
   const { rows } = await tx.query(
-    `SELECT a.id, a.created_at, s.name AS service, c.display_name AS requester, e.department, t.form_values AS answers
+    `SELECT a.id, a.created_at, s.name AS service, c.display_name AS requester, e.department, t.form_values AS answers,
+            -- Whose decision it is, when this person is making it for a colleague who is away.
+            (SELECT fc.display_name FROM employees f JOIN contacts fc ON fc.id = f.contact_id WHERE f.id = a.delegated_from_employee_id) AS on_behalf_of
        FROM approvals a
        JOIN tickets t ON t.id = a.ticket_id
        JOIN services s ON s.id = t.service_id

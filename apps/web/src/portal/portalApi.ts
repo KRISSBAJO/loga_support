@@ -39,6 +39,15 @@ export interface ApprovalSummary {
   requester: string | null;
   department: string | null;
   answers: { label: string; value: string | boolean }[];
+  /** Whose decision this is, when it is being made for a colleague who is away. */
+  on_behalf_of?: string | null;
+}
+
+/** Where this person's approvals go while they are away. */
+export interface Delegation {
+  delegate: { id: string; name: string | null } | null;
+  until: string | null;
+  people: { id: string; name: string | null }[];
 }
 
 /** A published article, as a list shows it. */
@@ -169,6 +178,9 @@ export const portalApi = {
       tasks: { total: number; done: number };
     }>(`/v1/portal/requests/${reference}/progress`),
   approvals: () => request<{ approvals: ApprovalSummary[] }>("/v1/portal/approvals"),
+  delegation: () => request<Delegation>("/v1/portal/delegation"),
+  setDelegation: (delegateId: string | null, until: string | null) =>
+    request<Delegation>("/v1/portal/delegation", { method: "PUT", body: { delegate_id: delegateId, until } }),
   decide: (id: string, decision: "approved" | "declined", note: string) =>
     request<void>(`/v1/portal/approvals/${id}/decision`, { method: "POST", body: { decision, ...(note ? { note } : {}) } }),
   attachmentLink: (id: string) => request<{ url: string }>(`/v1/portal/attachments/${id}/link`),

@@ -88,7 +88,13 @@ Release 3b (BUILD_SPEC.md section 17). One workspace, two desks: Customer Suppor
 
 Who sees what is decided by the database, not by each query (`packages/db/migrations/0016_two_desks.sql`): every request carries its desk and, for staff, the person asking, and row-level security hides the rest. A customer-desk agent cannot reach an employee request by inbox, search, link, attachment, notification or AI. An employee request is seen by the staff named on its service and by administrators who have the employee desk; a confidential one only by the named staff, administrators included. The approver sees who is asking, for what, and the form's answers: not the conversation. Webhooks and the server API are customer desk only, and a workspace export leaves confidential cases out. `apps/api/test/two-desks.test.ts` is the release gate.
 
-Not built yet for the employee desk: importing employees from a directory or CSV, single sign-on, per-desk knowledge and reports, reminders for approvals nobody answers, and delegating approval while a manager is away.
+Three things keep the employee desk moving (`apps/api/test/employee-extras.test.ts`):
+
+- **Importing a list.** Settings, Employees, "Import a list": paste rows from a spreadsheet or choose a CSV file with name, work email, department and the manager's email. The page shows what it understood first. The server takes the whole list or none of it, naming each wrong line; someone already listed is brought up to date, matched by email. Up to 500 at a time, and nobody is emailed.
+- **Handing approvals to a colleague.** In the employee portal, "Going away?" sends a person's approvals to a colleague until the end of a day they choose; an administrator can set the same from the employee's details. What is already waiting moves too, the colleague is told whose decision it is, and nobody approves their own request through a stand-in. Taking it back moves nothing that has already been handed over.
+- **Reminders.** An approval nobody has answered is chased by email once a day, three times, each noted in the request's history. After that it is left for the team to follow up.
+
+Not built yet for the employee desk: importing from a directory, single sign-on for employees, and per-desk knowledge and reports.
 
 ## Antivirus scanning
 
@@ -267,6 +273,8 @@ Tested in `apps/api/test/sending-domain.test.ts` with a stand-in for DNS: the me
 - **Nobody is emailed.** The demo's people are made up: its sample replies are recorded as delivered, and a sign-in link asked for in its help center is not sent.
 - **It does not grow old.** The worker moves the demo's dates forward a whole number of days each day (`refresh_demo_workspace`), so what was due in two hours yesterday is due in two hours today.
 - There is one demo workspace. The live view on the landing page is a frame, which needs the landing page and the product to share a site (`www.example.com` and `app.example.com` do); "Open in a new tab" works regardless. Set `VITE_AGENT_DESK_URL` when building the landing page.
+
+**The landing header knows who is signed in.** It asks `GET /v1/session`, which says only whether this browser is signed in to a workspace of its own and that workspace's name; then "Sign in" becomes "Open your desk". Only the origins in `LANDING_ORIGINS` may read the answer, and a demo visitor counts as not signed in. Like the live view, it needs the landing page and the product to share a site.
 
 Tested in `apps/api/test/demo.test.ts`. Not built: an employee-portal side for visitors, and a way to reset the demo if its own staff change it.
 

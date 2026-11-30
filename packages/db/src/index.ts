@@ -109,6 +109,7 @@ export const JOBS = {
   recheckCustomDomains: "recheck_custom_domains",
   sweepAbandonedUploads: "sweep_abandoned_uploads",
   refreshDemo: "refresh_demo",
+  remindApprovers: "remind_approvers",
 } as const;
 
 /**
@@ -185,6 +186,46 @@ export async function warnOfDueResponses(pool: Pool): Promise<number> {
 export interface NotifyApproverPayload {
   workspaceId: string;
   approvalId: string;
+  /** True when this is not the first time of asking. */
+  reminder?: boolean;
+}
+
+/** An approval is chased once a day, this many times, and then left to the team to follow up. */
+export const APPROVAL_REMINDERS = 3;
+export const APPROVAL_REMINDER_HOURS = 24;
+
+/**
+ * Reminds approvers of requests still waiting for their decision: once a day
+ * for three days, each noted in the request's history. The demo's made-up
+ * people are not written to. Returns how many reminders were queued.
+ */
+export async function remindApprovers(pool: Pool): Promise<number> {
+  const workspaces = await pool.query<{ id: string }>("SELECT list_workspace_ids() AS id");
+  let reminded = 0;
+  for (const { id } of workspaces.rows) {
+    reminded += await withWorkspace(pool, id, async (tx) => {
+      const waiting = await tx.query<{ id: string }>(
+        `WITH due AS (
+           UPDATE approvals a SET reminded_at = now(), reminders = a.reminders + 1
+            WHERE a.status = 'pending' AND a.reminders < $1
+              AND COALESCE(a.reminded_at, a.created_at) < now() - make_interval(hours => $2)
+              AND NOT workspace_is_demo()
+        RETURNING a.id, a.workspace_id, a.ticket_id, a.reminders
+         ), noted AS (
+           INSERT INTO ticket_events (workspace_id, ticket_id, type, actor_type, data)
+           SELECT workspace_id, ticket_id, 'approval.reminded', 'system', jsonb_build_object('reminder', reminders) FROM due
+         )
+         SELECT id FROM due`,
+        [APPROVAL_REMINDERS, APPROVAL_REMINDER_HOURS],
+      );
+      for (const approval of waiting.rows) {
+        const payload: NotifyApproverPayload = { workspaceId: id, approvalId: approval.id, reminder: true };
+        await enqueueJob(tx, JOBS.notifyApprover, payload);
+      }
+      return waiting.rowCount ?? 0;
+    });
+  }
+  return reminded;
 }
 
 export interface DeliverNotificationPayload {

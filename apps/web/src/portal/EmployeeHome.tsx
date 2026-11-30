@@ -7,7 +7,7 @@ import { toast } from "../lib/toast.tsx";
 import { Switch } from "../lib/ui.tsx";
 import { ArticleShelf } from "./Articles.tsx";
 import { NeedsReply } from "./Home.tsx";
-import { fileLabels, portalApi, type ApprovalSummary, type CatalogService, type PortalMe, type RequestSummary } from "./portalApi.ts";
+import { fileLabels, portalApi, type ApprovalSummary, type CatalogService, type Delegation, type PortalMe, type RequestSummary } from "./portalApi.ts";
 import { StatusPill } from "./StatusPill.tsx";
 import { t } from "./strings.ts";
 
@@ -31,6 +31,8 @@ export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Pr
   const [approvals, setApprovals] = useState<ApprovalSummary[]>([]);
   const [emails, setEmails] = useState<boolean | null>(null);
   const [chosen, setChosen] = useState<CatalogService | null>(null);
+  const [delegation, setDelegation] = useState<Delegation | null>(null);
+  const [away, setAway] = useState(false);
 
   const fail = useCallback(
     (caught: unknown) => {
@@ -45,6 +47,7 @@ export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Pr
     portalApi.services().then((result) => setServices(result.services), fail);
     portalApi.requests().then((result) => setRequests(result.requests), fail);
     portalApi.preferences().then((result) => setEmails(result.email_notifications), fail);
+    portalApi.delegation().then(setDelegation, () => undefined);
     void loadApprovals();
   }, [fail, loadApprovals]);
 
@@ -54,6 +57,21 @@ export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Pr
       setEmails(!wanted);
       fail(caught);
     });
+  }
+
+  if (away && delegation) {
+    return (
+      <AwayPage
+        delegation={delegation}
+        onBack={() => setAway(false)}
+        onError={fail}
+        onSaved={(next) => {
+          setDelegation(next);
+          setAway(false);
+          void loadApprovals();
+        }}
+      />
+    );
   }
 
   const waiting = requests?.filter((request) => request.customer_status === "needs_your_reply") ?? [];
@@ -194,6 +212,25 @@ export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Pr
               <Switch checked={emails} label={t("home.emails.label")} onChange={changeEmails} />
             </div>
           )}
+          {delegation && (
+            <div className="mt-3 flex items-start justify-between gap-4 rounded-2xl bg-canvas p-4">
+              <div className="min-w-0">
+                <p className="font-medium">{t("emp.away.label")}</p>
+                <p className="mt-1 leading-relaxed text-muted">
+                  {delegation.delegate && delegation.until
+                    ? t("emp.away.set", { name: delegation.delegate.name ?? "—", day: longDay(delegation.until) })
+                    : t("emp.away.none")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAway(true)}
+                className="inline-flex h-9 shrink-0 items-center rounded-full border border-line-strong bg-surface px-4 text-sm font-medium transition-colors hover:bg-canvas"
+              >
+                {delegation.delegate ? t("emp.away.change") : t("emp.away.open")}
+              </button>
+            </div>
+          )}
         </section>
       </div>
     </>
@@ -201,6 +238,86 @@ export function EmployeeHome({ me, onOpen, onOpenArticle, onSessionExpired }: Pr
 }
 
 /** One request waiting for this person's yes or no. They see who, what and the answers: nothing else. */
+const longDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+
+/** Handing approvals to a colleague for a while. A page of its own, with a way back. */
+function AwayPage(props: { delegation: Delegation; onBack: () => void; onSaved: (next: Delegation) => void; onError: (caught: unknown) => void }) {
+  const { delegation } = props;
+  const today = new Date().toISOString().slice(0, 10);
+  const [who, setWho] = useState(delegation.delegate?.id ?? "");
+  const [until, setUntil] = useState(delegation.until ?? today);
+  const [busy, setBusy] = useState(false);
+
+  function save(delegateId: string | null) {
+    setBusy(true);
+    portalApi.setDelegation(delegateId, delegateId ? until : null).then(
+      (next) => {
+        toast.success(
+          next.delegate && next.until ? t("emp.away.saved", { name: next.delegate.name ?? "—", day: longDay(next.until) }) : t("emp.away.tookBack"),
+        );
+        props.onSaved(next);
+      },
+      (caught: unknown) => {
+        setBusy(false);
+        props.onError(caught);
+      },
+    );
+  }
+
+  return (
+    <section className="mx-auto max-w-xl rounded-3xl border border-line bg-surface p-6 shadow-card sm:p-8">
+      <button type="button" onClick={props.onBack} className="-ml-1 inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink">
+        <ArrowLeft size={15} aria-hidden="true" />
+        {t("emp.away.back")}
+      </button>
+      <h1 className="mt-4 text-3xl font-medium tracking-tight">{t("emp.away.title")}</h1>
+      <p className="mt-2 leading-relaxed text-muted">{t("emp.away.hint")}</p>
+      <form
+        className="mt-6"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          save(who);
+        }}
+      >
+        <label className="block font-medium">
+          {t("emp.away.who")}
+          <select className={fieldClass} value={who} onChange={(event) => setWho(event.target.value)} required>
+            <option value="">{t("emp.away.choose")}</option>
+            {delegation.people.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name ?? "—"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="mt-5 block font-medium">
+          {t("emp.away.until")}
+          <input type="date" className={fieldClass} value={until} min={today} onChange={(event) => setUntil(event.target.value)} required />
+        </label>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <button
+            type="submit"
+            disabled={busy || !who}
+            className="inline-flex h-11 items-center rounded-full bg-primary px-6 text-sm font-semibold text-on-primary transition-colors hover:bg-primary-hover disabled:opacity-50"
+          >
+            {t("emp.away.save")}
+          </button>
+          {delegation.delegate && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => save(null)}
+              className="inline-flex h-11 items-center rounded-full border border-line-strong bg-surface px-5 text-sm font-medium transition-colors hover:bg-canvas disabled:opacity-60"
+            >
+              {t("emp.away.takeBack")}
+            </button>
+          )}
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function ApprovalCard(props: { approval: ApprovalSummary; onDecided: () => Promise<void>; onError: (caught: unknown) => void }) {
   const { approval } = props;
   const [note, setNote] = useState("");
@@ -227,6 +344,7 @@ function ApprovalCard(props: { approval: ApprovalSummary; onDecided: () => Promi
         {approval.department ? ` · ${approval.department}` : ""}
       </p>
       <p className="mt-1.5 text-lg font-semibold leading-snug tracking-tight">{approval.service}</p>
+      {approval.on_behalf_of && <p className="mt-1 text-xs font-medium text-note-ink">{t("emp.approvals.for", { name: approval.on_behalf_of })}</p>}
       <dl className="mt-3 space-y-2.5">
         {approval.answers.map((answer) => (
           <div key={answer.label}>

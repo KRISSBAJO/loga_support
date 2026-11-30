@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowUpRight, BarChart3, BookOpen, Building2, Inbox, LifeBuoy, MessageSquareText, Siren, UsersRound, type LucideIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useDeskSession } from '../../hooks/useDeskSession';
 import { useTheme } from '../../hooks/useTheme';
 import { cn } from '../../lib/cn';
 import { Logo } from '../ui/Logo';
@@ -55,6 +56,8 @@ export function DemoPage() {
   const [topicId, setTopicId] = useState('inbox');
   // Wears whichever of light and dark the visitor chose on the home page.
   useTheme();
+  // Someone who already has a workspace is offered it, not a sign-up.
+  const session = useDeskSession();
 
   useEffect(() => {
     document.title = 'Live demo';
@@ -93,8 +96,8 @@ export function DemoPage() {
               <ArrowLeft size={15} aria-hidden="true" />
               Back to site
             </a>
-            <a href={`${deskUrl}signup`} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover">
-              Start free
+            <a href={session ? deskUrl : `${deskUrl}signup`} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover">
+              {session ? 'Open your desk' : 'Start free'}
             </a>
           </div>
         </div>

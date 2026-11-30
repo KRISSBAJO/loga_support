@@ -17,6 +17,10 @@ import {
   removeTask,
   requestProgress,
   saveEmployee,
+  importEmployees,
+  MAX_IMPORT_ROWS,
+  delegation,
+  setDelegation,
   saveService,
   submitServiceRequest,
   updateTask,
@@ -63,6 +67,21 @@ const employeeBody = z.object({
 });
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const importBody = z.object({
+  rows: z
+    .array(
+      z.object({
+        name: z.string().max(300),
+        email: z.string().max(400),
+        department: z.string().max(300).nullable().optional(),
+        manager_email: z.string().max(400).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(MAX_IMPORT_ROWS),
+});
+// Hand approvals to a colleague until a day, or (delegate_id null) take them back.
+const delegationBody = z.object({ delegate_id: z.uuid().nullable(), until: date.nullable().optional() });
 const newTaskBody = z.object({
   title: z.string().trim().min(1).max(200),
   assignee_id: z.uuid().nullable().optional(),
@@ -162,6 +181,26 @@ export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config
     return reply.code(201).send(created);
   });
 
+  /** A file's worth of employees at once. All of it, or none of it with the reasons. */
+  app.post("/v1/admin/employees/import", adminOnly, async (request) => {
+    const body = importBody.parse(request.body);
+    return setup(request, (tx) =>
+      importEmployees(
+        tx,
+        actorOf(request),
+        body.rows.map((row) => ({ name: row.name, email: row.email, department: row.department, managerEmail: row.manager_email })),
+      ),
+    );
+  });
+
+  /** An administrator hands someone's approvals to a colleague for them, or takes them back. */
+  app.put("/v1/admin/employees/:id/delegation", adminOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const body = delegationBody.parse(request.body);
+    await setup(request, (tx) => setDelegation(tx, request.staff!.workspaceId, id, { delegateId: body.delegate_id, until: body.until ?? null }));
+    return reply.code(204).send();
+  });
+
   app.patch("/v1/admin/employees/:id", adminOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     const body = employeeBody.parse(request.body);
@@ -219,6 +258,20 @@ export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config
   app.get("/v1/portal/approvals", employeeOnly, async (request) => ({
     approvals: await withWorkspace(pool, request.customer!.workspaceId, (tx) => listApprovals(tx, request.customer!.employeeId!)),
   }));
+
+  /** Where my approvals go while I am away. */
+  app.get("/v1/portal/delegation", employeeOnly, async (request) =>
+    withWorkspace(pool, request.customer!.workspaceId, (tx) => delegation(tx, request.customer!.employeeId!)),
+  );
+
+  app.put("/v1/portal/delegation", employeeOnly, async (request) => {
+    const body = delegationBody.parse(request.body);
+    const employee = employeeOf(request);
+    return withWorkspace(pool, employee.workspaceId, async (tx) => {
+      await setDelegation(tx, employee.workspaceId, employee.employeeId, { delegateId: body.delegate_id, until: body.until ?? null });
+      return delegation(tx, employee.employeeId);
+    });
+  });
 
   app.post("/v1/portal/approvals/:id/decision", employeeOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);

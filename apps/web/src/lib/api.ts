@@ -253,6 +253,16 @@ export interface AdminEmployee {
   department: string | null;
   manager_id: string | null;
   active: boolean;
+  /** While they are away: who decides their approvals, and until which day. Null when they decide their own. */
+  delegate_id: string | null;
+  delegate_until: string | null;
+}
+
+export interface EmployeeImportRow {
+  name: string;
+  email: string;
+  department: string | null;
+  manager_email: string | null;
 }
 
 export interface EmployeeDeskOverview {
@@ -819,11 +829,14 @@ export interface Viewer {
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
+  /** Anything more the server said about what went wrong, such as which lines of a file. */
+  readonly details: unknown;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -837,13 +850,13 @@ export async function request<T>(path: string, init: { method?: string; body?: u
   if (response.status === 204) return undefined as T;
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
+    const error = (payload as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
     // The desk this browser remembered has been taken away: forget it and start again in the one they have.
     if (error?.code === "desk_not_allowed" && chosenDesk()) {
       chooseDesk(null);
       window.location.assign("/");
     }
-    throw new ApiError(response.status, error?.code ?? "unknown", error?.message ?? "Something went wrong.");
+    throw new ApiError(response.status, error?.code ?? "unknown", error?.message ?? "Something went wrong.", error?.details);
   }
   return payload as T;
 }
@@ -985,6 +998,9 @@ export const api = {
   enableEmployeeDesk: () => request<void>("/v1/admin/employee-desk/enable", { method: "POST", body: {} }),
   createService: (draft: ServiceDraft) => request<{ id: string }>("/v1/admin/services", { method: "POST", body: draft }),
   updateService: (id: string, draft: ServiceDraft) => request<void>(`/v1/admin/services/${id}`, { method: "PATCH", body: draft }),
+  importEmployees: (rows: EmployeeImportRow[]) => request<{ added: number; updated: number }>("/v1/admin/employees/import", { method: "POST", body: { rows } }),
+  setEmployeeDelegation: (id: string, delegateId: string | null, until: string | null) =>
+    request<void>(`/v1/admin/employees/${id}/delegation`, { method: "PUT", body: { delegate_id: delegateId, until } }),
   addEmployee: (details: { name: string; email: string; department?: string | null; manager_id?: string | null }) =>
     request<{ id: string }>("/v1/admin/employees", { method: "POST", body: details }),
   updateEmployee: (id: string, change: { name?: string; department?: string | null; manager_id?: string | null; active?: boolean }) =>

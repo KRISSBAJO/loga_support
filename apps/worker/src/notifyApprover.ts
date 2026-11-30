@@ -25,9 +25,11 @@ export async function notifyApprover(
       service: string;
       workspace_name: string;
       workspace_slug: string;
+      on_behalf_of: string | null;
     }>(
       `SELECT a.status, ac.id AS approver_contact_id, ac.email::text AS email, rc.display_name AS requester,
-              s.name AS service, w.name AS workspace_name, w.slug::text AS workspace_slug
+              s.name AS service, w.name AS workspace_name, w.slug::text AS workspace_slug,
+              (SELECT fc.display_name FROM employees f JOIN contacts fc ON fc.id = f.contact_id WHERE f.id = a.delegated_from_employee_id) AS on_behalf_of
          FROM approvals a
          JOIN employees ae ON ae.id = a.approver_employee_id AND ae.deactivated_at IS NULL
          JOIN contacts ac ON ac.id = ae.contact_id AND ac.erased_at IS NULL
@@ -49,9 +51,10 @@ export async function notifyApprover(
       to: approval.email,
       workspaceId: payload.workspaceId,
       fromName: approval.workspace_name,
-      subject: `Waiting for your decision: ${approval.service}`,
+      subject: `${payload.reminder ? "Still waiting" : "Waiting"} for your decision: ${approval.service}`,
       text: [
-        `${who} has asked for “${approval.service}” and it needs your approval before work begins.`,
+        `${who} has asked for “${approval.service}” and it ${payload.reminder ? "is still waiting for" : "needs"} your approval before work begins.`,
+        ...(approval.on_behalf_of ? ["", `You are deciding this for ${approval.on_behalf_of}, who is away.`] : []),
         "",
         `See the request and decide: ${link}`,
         "",

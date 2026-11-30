@@ -135,6 +135,27 @@ describe("the public demo", () => {
     assert.equal((await staff("GET", demo.agent, "/v1/staff/me")).json().demo, false);
   });
 
+  test("the marketing site can tell someone with a workspace of their own, and nobody else can ask", async () => {
+    const ask = (cookie: string | null, origin?: string) =>
+      app.inject({ url: "/v1/session", headers: { ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) } });
+    const site = config.landingOrigins[0]!;
+
+    const mine = await ask(demo.agent, site);
+    assert.deepEqual(mine.json(), { signed_in: true, workspace: "Demo a" });
+    assert.equal(mine.headers["access-control-allow-origin"], site);
+    assert.equal(mine.headers["access-control-allow-credentials"], "true");
+
+    // A stranger, and a visitor to the demo, look the same: not signed in.
+    assert.deepEqual((await ask(null, site)).json(), { signed_in: false });
+    assert.deepEqual((await ask(visitor, site)).json(), { signed_in: false });
+    assert.deepEqual((await ask("lxp_staff=made-up", site)).json(), { signed_in: false });
+
+    // Another site's page gets no permission to read the answer.
+    const elsewhere = await ask(demo.agent, "https://evil.example");
+    assert.equal(elsewhere.headers["access-control-allow-origin"], undefined);
+    assert.equal(elsewhere.headers["access-control-allow-credentials"], undefined);
+  });
+
   test("the visitor reads what an agent reads", async () => {
     const list = await staff("GET", visitor, "/v1/agent/tickets?view=all");
     assert.equal(list.statusCode, 200, list.body);

@@ -451,7 +451,7 @@ describe("the release gate", () => {
     });
     assert.equal(next.statusCode, 201, next.body);
     const summary = (await portal("GET", manager.cookie, "/v1/portal/approvals")).json().approvals[0];
-    assert.deepEqual(Object.keys(summary).sort(), ["answers", "created_at", "department", "id", "requester", "service"]);
+    assert.deepEqual(Object.keys(summary).sort(), ["answers", "created_at", "department", "id", "on_behalf_of", "requester", "service"]);
     assert.equal(summary.requester, "Tunde");
     assert.ok(!JSON.stringify(summary).includes(next.json().reference));
     assert.equal((await portal("GET", manager.cookie, `/v1/portal/requests/${laptopReference}`)).statusCode, 404);
