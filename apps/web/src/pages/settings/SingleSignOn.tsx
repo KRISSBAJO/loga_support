@@ -1,4 +1,5 @@
 import { ArrowLeft, Copy, KeyRound, Pencil } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type Me, type RoleSummary, type SsoOverview } from "../../lib/api.ts";
@@ -87,7 +88,7 @@ export function SingleSignOnSettings({ me, onError }: { me: Me; onError: (caught
         kept here. Removing someone there then stops them signing in here.
       </PageHeading>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
 
       {overview && !connection && (
         <section className={`${CARD} px-6 py-8 text-center`}>

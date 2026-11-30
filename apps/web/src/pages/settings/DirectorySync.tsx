@@ -1,4 +1,5 @@
 import { Copy, RefreshCw, TriangleAlert, UsersRound } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type ScimOverview } from "../../lib/api.ts";
@@ -71,7 +72,7 @@ export function DirectorySyncSettings({ onError }: { onError: (caught: unknown) 
         assigned there is added here as an agent; someone removed there is removed here at once and signed out.
       </PageHeading>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
 
       {overview && !overview.token && (
         <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>

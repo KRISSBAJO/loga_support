@@ -56,10 +56,11 @@ const linkSessionBody = z.object({
 const idParams = z.object({ id: z.uuid() });
 const messageParams = z.object({ id: z.uuid(), messageId: z.uuid() });
 const inboxQuery = z.object({
+  cursor: z.string().min(1).max(512).optional(),
   view: z.enum(["all", "mine", "unassigned", "waiting_on_customer", "team"]).default("all"),
   team_id: z.uuid().optional(),
 });
-const searchQuery = z.object({ q: z.string().trim().min(2).max(200) });
+const searchQuery = z.object({ q: z.string().trim().min(2).max(200), cursor: z.string().min(1).max(512).optional() });
 const messageBody = z.object({
   body: z.string().trim().min(1).max(20_000),
   visibility: z.enum(["public", "internal"]),
@@ -210,8 +211,7 @@ export function registerAgentApi(
     } else {
       filter = { kind: query.view };
     }
-    const tickets = await withWorkspace(pool, staff.workspaceId, (tx) => listTickets(tx, filter));
-    return { tickets };
+    return withWorkspace(pool, staff.workspaceId, (tx) => listTickets(tx, filter, query.cursor));
   });
 
   app.get("/v1/agent/inbox-counts", staffOnly, async (request) => {
@@ -221,9 +221,8 @@ export function registerAgentApi(
 
   app.get("/v1/agent/search", staffOnly, async (request) => {
     const staff = request.staff!;
-    const { q } = searchQuery.parse(request.query);
-    const tickets = await withWorkspace(pool, staff.workspaceId, (tx) => listTickets(tx, { kind: "search", query: q }));
-    return { tickets };
+    const { q, cursor } = searchQuery.parse(request.query);
+    return withWorkspace(pool, staff.workspaceId, (tx) => listTickets(tx, { kind: "search", query: q }, cursor));
   });
 
   app.get("/v1/agent/members", staffOnly, async (request) => {

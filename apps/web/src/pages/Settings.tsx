@@ -1,4 +1,5 @@
 import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
@@ -257,7 +258,7 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
                   Read the integration guide
                 </a>
               </PageHeading>
-              {applications === null && !error && <p className="text-muted">Loading…</p>}
+              {applications === null && !error && <Loading />}
               <div className="space-y-6">
                 {applications?.map((application) => (
                   <ApplicationCard
@@ -599,7 +600,7 @@ function AiSettings({ available, onError }: { available: boolean; onError: (caug
   useEffect(() => {
     void load();
   }, [load]);
-  if (!state) return <p className="text-muted">Loading…</p>;
+  if (!state) return <Loading />;
 
   const count = (value: number) => value.toLocaleString();
   return (

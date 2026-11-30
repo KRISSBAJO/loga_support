@@ -1,4 +1,5 @@
 import { ArrowLeft, ChartColumn, ListChecks } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Dialog } from "../components/Dialog.tsx";
 import { Eyebrow, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -128,7 +129,7 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
               {failed}
             </p>
           )}
-          {!report && !failed && <p className="text-muted">Loading…</p>}
+          {!report && !failed && <Loading />}
 
           {report && totals && (
             <div className="space-y-6">
@@ -266,7 +267,7 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
         </div>
       </div>
 
-      {opened && <Behind metric={opened} days={days} onClose={() => setOpened(null)} />}
+      {opened && <Behind key={opened + days} metric={opened} days={days} onClose={() => setOpened(null)} />}
     </div>
   );
 }
@@ -445,6 +446,17 @@ function Breakdown(props: { title: string; unnamed: string; slices: ReportSlice[
 /** The requests behind one count: one line for each entry in the history. */
 function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number; onClose: () => void }) {
   const [result, setResult] = useState<ReportRequests | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  async function loadMore() {
+    if (!result?.next_cursor || loadingMore) return;
+    setLoadingMore(true);
+    setFailed(false);
+    try {
+      const page = await api.reportRequests(metric, days, result);
+      setResult({...page, requests: [...result.requests, ...page.requests]});
+    } catch { setFailed(true); }
+    finally { setLoadingMore(false); }
+  }
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -461,13 +473,13 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
   return (
     <Dialog
       title={METRIC_TITLE[metric]}
-      subtitle={result ? `${result.requests.length}${result.requests.length === 500 ? " most recent" : ""} in the last ${days} days, newest first.` : `In the last ${days} days.`}
+      subtitle={result ? `${result.requests.length} shown for this period, newest first.` : `In the last ${days} days.`}
       icon={<ListChecks size={20} aria-hidden="true" />}
       onClose={onClose}
     >
       <div className="quiet-scroll mt-6 max-h-[55vh] overflow-y-auto">
         {failed && <p className="text-danger">The list could not be loaded.</p>}
-        {!result && !failed && <p className="text-muted">Loading…</p>}
+        {!result && !failed && <Loading />}
         {result && result.requests.length === 0 && <p className="text-muted">None in this period.</p>}
         {result && result.requests.length > 0 && (
           <ul>
@@ -486,6 +498,7 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
         )}
       </div>
       <div className="mt-6 flex justify-end">
+        {result?.next_cursor && <button disabled={loadingMore} onClick={loadMore} className={pillButton}>{loadingMore ? "Loading…" : "Load older events"}</button>}
         <button onClick={onClose} className={pillButton}>
           Close
         </button>

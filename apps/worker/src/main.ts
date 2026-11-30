@@ -1,4 +1,4 @@
-import { applyRetention, deliverSlackMessage, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
+import { applyRetention, deliverSlackMessage, fireDueReminders, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -145,6 +145,8 @@ const runner = await run({
       if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
     },
     [JOBS.tendAlerts]: async (_payload, helpers) => {
+      const reminded = await fireDueReminders(appPool);
+      if (reminded > 0) helpers.logger.info(`${reminded} reminder(s) came due`);
       const changed = await tendAlerts(appPool);
       if (changed > 0) helpers.logger.info(`alerts: ${changed} escalated, resolved after going quiet, or announced after planned work`);
     },

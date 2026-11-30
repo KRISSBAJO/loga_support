@@ -1,4 +1,5 @@
 import { Archive, Download, LoaderCircle, PackageOpen, TriangleAlert } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
 import { api, ApiError, type Me, type WorkspaceExport } from "../../lib/api.ts";
@@ -100,7 +101,7 @@ export function DataExportSettings({ me, onError }: { me: Me; onError: (caught: 
           </div>
         </section>
 
-        {exports === null && <p className="text-muted">Loading…</p>}
+        {exports === null && <Loading />}
         {exports && exports.length > 0 && (
           <section className={CARD}>
             <div className="px-6 pt-6 sm:px-7">

@@ -1,8 +1,11 @@
 import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
+import { Loading } from "../components/Loading.tsx";
 import { plainMentions } from "../lib/mentions.tsx";
 import {
   AtSign,
   BellRing,
+  Bookmark,
+  ScanSearch,
   Contact,
   Hash,
   ChartColumn,
@@ -80,6 +83,8 @@ interface Props {
   /** Alerts firing with nobody on them. */
   alertsWaiting: number;
   onOpenAlerts: () => void;
+  onOpenSearch: () => void;
+  onOpenViews: () => void;
   onOpenActivity: () => void;
   onOpenChannels: (channelId?: string, threadId?: string) => void;
   onOpenDirectory: () => void;
@@ -89,8 +94,12 @@ interface Props {
   onOpenCustomers: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, alertsWaiting, onOpenAlerts, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, alertsWaiting, onOpenAlerts, onOpenSearch, onOpenViews, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
+  const [pages, setPages] = useState<string[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const cursor = pages.at(-1);
+  const refreshId = useRef(0);
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -136,12 +145,15 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   );
 
   const refresh = useCallback(async () => {
+    const id = ++refreshId.current;
     try {
       const [list, nextCounts, ticket] = await Promise.all([
-        api.tickets(filter),
+        api.tickets(filter, cursor),
         api.counts(),
         selectedId ? api.ticket(selectedId) : null,
       ]);
+      if (id !== refreshId.current) return;
+      setNextCursor(list.next_cursor ?? null);
       setTickets(list.tickets);
       setCounts(nextCounts);
       setDetail(ticket);
@@ -149,10 +161,11 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
     } catch (caught) {
       handleError(caught);
     }
-  }, [filter, selectedId, handleError]);
+  }, [filter, cursor, selectedId, handleError]);
 
   useEffect(() => {
     void refresh();
+    return () => { refreshId.current++; };
   }, [refresh]);
 
   useEffect(() => {
@@ -184,7 +197,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   useEffect(() => {
     const query = searchText.trim();
     const timer = window.setTimeout(() => {
-      if (query.length >= 2) setFilter({ kind: "search", query });
+      if (query.length >= 2) { setPages([]); setNextCursor(null); setFilter({ kind: "search", query }); }
       else setFilter((current) => (current.kind === "search" ? { kind: "view", view: "all" } : current));
     }, 250);
     return () => window.clearTimeout(timer);
@@ -202,6 +215,8 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   }
 
   function choose(next: TicketFilter) {
+    setPages([]);
+    setNextCursor(null);
     setSearchText("");
     setFilter(next);
   }
@@ -288,6 +303,8 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           <div className="space-y-0.5">
             <NavItem collapsed={collapsed} icon={AtSign} label="Activity" count={activityWaiting > 0 ? activityWaiting : null} active={false} onClick={onOpenActivity} />
             <NavItem collapsed={collapsed} icon={BellRing} label="Alerts" count={alertsWaiting > 0 ? alertsWaiting : null} active={false} onClick={onOpenAlerts} />
+            <NavItem collapsed={collapsed} icon={Bookmark} label="Views" count={null} active={false} onClick={onOpenViews} />
+            <NavItem collapsed={collapsed} icon={ScanSearch} label="Search everything" count={null} active={false} onClick={onOpenSearch} />
             <NavItem collapsed={collapsed} icon={Hash} label="Channels" count={null} active={false} onClick={() => onOpenChannels()} />
             <NavItem collapsed={collapsed} icon={Contact} label="Directory" count={null} active={false} onClick={onOpenDirectory} />
           </div>
@@ -354,7 +371,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           </label>
         </header>
         <ul className="quiet-scroll flex-1 space-y-1 overflow-y-auto px-3 pb-3">
-          {tickets === null && <li className="px-3 py-6 text-muted">Loading…</li>}
+          {tickets === null && <li><Loading /></li>}
           {tickets?.length === 0 && (
             <li className="px-3 py-10 text-center text-muted">
               {filter.kind === "search" ? "No tickets match." : "Nothing here. This queue is clear."}
@@ -369,6 +386,10 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
             />
           ))}
         </ul>
+        {(pages.length > 0 || nextCursor) && <nav aria-label="Inbox pages" className="flex justify-between p-3">
+          <button disabled={!pages.length} onClick={() => {setNextCursor(null); setTickets(null); setPages(p => p.slice(0,-1));}}>Previous page</button>
+          <button disabled={!nextCursor} onClick={() => {if (nextCursor) {setTickets(null); setNextCursor(null); setPages(p => [...p,nextCursor]);}}}>Next page</button>
+        </nav>}
       </section>
 
       <div className={`${PANEL} min-w-0 flex-1 ${selectedId ? "flex" : "hidden md:flex"}`}>
@@ -425,7 +446,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
         ) : (
           <div className="grid flex-1 place-items-center p-8 text-center">
             {selectedId ? (
-              <p className="text-muted">Loading…</p>
+              <Loading />
             ) : (
               <div>
                 <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-sunken text-muted">

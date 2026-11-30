@@ -21,6 +21,7 @@ import { registerAuditApi } from "./routes/audit.ts";
 import { registerChannelsApi } from "./routes/channels.ts";
 import { registerDemoApi } from "./routes/demo.ts";
 import { registerDirectoryApi } from "./routes/directory.ts";
+import { registerDiscoveryApi } from "./routes/discovery.ts";
 import { registerDomainApi } from "./routes/domains.ts";
 import { registerRetentionApi } from "./routes/retention.ts";
 import { registerScimApi } from "./routes/scim.ts";
@@ -138,6 +139,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerChannelsApi(app, pool, config);
   registerDirectoryApi(app, pool, config);
   registerAlertsApi(app, pool, config, options.slackFetch ? { slackFetch: options.slackFetch } : {});
+  registerDiscoveryApi(app, pool, config, ai);
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
   registerUsageApi(app, pool, config, store);

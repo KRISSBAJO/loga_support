@@ -1,4 +1,5 @@
 import { ArrowRight, ArrowUpRight, ImagePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
 import { api, ApiError, type Brand, type Me } from "../../lib/api.ts";
@@ -66,7 +67,7 @@ export function BrandingSettings({ me, onError }: { me: Me; onError: (caught: un
     }
   }
 
-  if (!saved) return <p className="text-muted">Loading…</p>;
+  if (!saved) return <Loading />;
 
   const changed = color !== saved.color || (greeting.trim() || null) !== saved.greeting;
   const hexProblem = hex !== "" && !isBrandColor(hex);

@@ -1,4 +1,6 @@
 import { ArrowLeft, BookOpen, ExternalLink, Eye, Plus, Search, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
+import { discovery } from "../lib/discovery.ts";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type Article, type ArticleGap, type ArticleSummary, type Me } from "../lib/api.ts";
@@ -153,7 +155,7 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
                 </section>
               )}
 
-              {articles === null && <p className="text-muted">Loading…</p>}
+              {articles === null && <Loading />}
               {articles?.length === 0 &&
                 (search ? (
                   <p className="rounded-2xl border border-dashed border-line-strong px-5 py-10 text-center text-muted">No article matches “{search}”.</p>
@@ -287,6 +289,37 @@ function Editor(props: {
           )}
         </div>
       </div>
+
+      {article?.needs_review && !published && (
+        <div className={`mb-6 rounded-2xl border px-5 py-4 ${article.reviewed_at ? "border-line bg-verified-soft text-verified" : "border-note-line bg-note text-note-ink"}`}>
+          <p className="font-semibold">{article.reviewed_at ? `Reviewed by ${article.reviewed_by ?? "a colleague"}. It can be published.` : "Drafted from an internal discussion: it needs a second reader"}</p>
+          {!article.reviewed_at && (
+            <>
+              <p className="mt-1 leading-relaxed">
+                {article.drafted_by ?? "Someone"} started this from {article.source_ticket_id ? "the team's notes on a request" : "a thread in a channel"}. Rewrite it for the people who will read it, take out names and anything
+                internal, then ask a colleague to read it through. It cannot be published until someone other than {article.drafted_by ?? "its drafter"} has.
+              </p>
+              <button
+                type="button"
+                className={`${pillButton} mt-3`}
+                disabled={busy || changed}
+                title={changed ? "Save your changes first" : undefined}
+                onClick={() =>
+                  void discovery.reviewArticle(article.id).then(
+                    () => api.article(article.id).then((fresh) => {
+                      props.onSaved(fresh);
+                      toast.success("Marked as reviewed.");
+                    }),
+                    props.onFail,
+                  )
+                }
+              >
+                I have read it through: it is fit to publish
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       <label className="block font-medium">
         Title

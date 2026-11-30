@@ -5,7 +5,7 @@
 
 export const scenario = {
   company: 'Omoshow',
-  portalHost: 'omoshow.logasupport.example',
+  portalHost: 'omoshow.logarelay.example',
   customer: { name: 'Ada Obi', firstName: 'Ada', initials: 'AO', email: 'ada.obi@example.com' },
   agent: { name: 'Tunde Ade', firstName: 'Tunde', initials: 'TA' },
   event: {

@@ -247,3 +247,39 @@ describe("a report stays inside its desk", () => {
     assert.equal(asked.json().error.code, "desk_not_allowed");
   });
 });
+
+test("report pagination keeps older events reachable while newer events arrive", async () => {
+  const ticket = await open(b, "pagination", "Report pagination");
+  const insertEvents = (count: number) => ownerPool.query(
+    "INSERT INTO ticket_events (workspace_id,ticket_id,type,actor_type) SELECT workspace_id,id,'ticket.reopened','system' FROM tickets CROSS JOIN generate_series(1,$2::int) WHERE id=$1",
+    [ticket.id, count],
+  );
+  await insertEvents(501);
+  const path = "/v1/agent/reports/requests?metric=reopened";
+  const first = (await call("GET", b.agent, path)).json();
+  assert.equal(first.requests.length, 500);
+  assert.equal(first.next_cursor, first.requests[499].event_id);
+  await insertEvents(1);
+  const second = (await call("GET", b.agent, path + "&before=" + first.next_cursor)).json();
+  assert.equal(second.requests.filter((row: {id:string}) => row.id === ticket.id).length, 1);
+  assert.equal(second.next_cursor, null);
+  assert.ok(BigInt(second.requests[0].event_id) < BigInt(first.next_cursor));
+  assert.equal((await call("GET", b.agent, path + "&before=invalid")).statusCode, 400);
+});
+
+test("inbox and search reach ticket 101 across tied sort keys", async () => {
+  const marker = "pagination" + unique();
+  const ids: string[] = [];
+  for (let i=0; i<101; i++) ids.push((await open(b, marker, marker)).id);
+  await ownerPool.query("UPDATE tickets SET updated_at='2026-10-01 12:00:00.123456+00',next_response_due_at=null WHERE id=ANY($1::uuid[])", [ids]);
+  for (const path of ["/v1/agent/tickets?view=all", "/v1/agent/search?q=" + marker]) {
+    const page = (await call("GET", b.agent, path)).json();
+    assert.equal(page.tickets.length,100);
+    assert.ok(page.next_cursor);
+    const second = await call("GET", b.agent, path + "&cursor=" + page.next_cursor);
+    assert.equal(second.statusCode,200,second.body);
+    const combined = [...page.tickets,...second.json().tickets].map(row=>row.id);
+    assert.equal(new Set(combined).size,combined.length);
+    assert.ok(ids.every(id=>combined.includes(id)));
+  }
+});

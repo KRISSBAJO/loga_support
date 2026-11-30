@@ -403,6 +403,7 @@ export * from "./upkeep.ts";
 export * from "./billing.ts";
 export * from "./alerts.ts";
 export * from "./slack.ts";
+export * from "./reminders.ts";
 
 /** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */
 export async function withTransaction<T>(pool: Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {

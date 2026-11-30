@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Loading } from "./components/Loading.tsx";
 import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
 import { Activity } from "./pages/Activity.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
@@ -9,6 +10,8 @@ import { Inbox } from "./pages/Inbox.tsx";
 import { Incidents } from "./pages/Incidents.tsx";
 import { Knowledge } from "./pages/Knowledge.tsx";
 import { Reports } from "./pages/Reports.tsx";
+import { Search } from "./pages/Search.tsx";
+import { Views } from "./pages/Views.tsx";
 import { Settings, type SettingsSection } from "./pages/Settings.tsx";
 import { siteUrl } from "./lib/brand.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
@@ -29,7 +32,7 @@ function takeBillingReturn(): BillingReturn | null {
 }
 const billingReturn = takeBillingReturn();
 
-type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts";
+type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts" | "search" | "views";
 
 /** Opens a request from somewhere that is not the inbox: on the desk it belongs to, at the note that was meant. */
 function openTicket(ticketId: string, desk: string, messageId?: string | null): void {
@@ -39,7 +42,7 @@ function openTicket(ticketId: string, desk: string, messageId?: string | null): 
 function takeOpeningScreen(): Screen | null {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("screen");
-  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts") return null;
+  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts" && asked !== "search" && asked !== "views") return null;
   params.delete("screen");
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
@@ -127,7 +130,7 @@ export function App() {
   }, [loadSession]);
 
   if (me === undefined) {
-    return <div className="grid h-full place-items-center bg-white text-sm text-muted">Loading…</div>;
+    return <Loading size="page" />;
   }
   if (me === null) return <SignIn onSignedIn={loadSession} />;
 
@@ -159,6 +162,39 @@ export function App() {
             setScreen("channels");
           }}
           onOpenAlert={openAlert}
+          onSessionExpired={() => setMe(null)}
+        />
+      );
+    }
+    if (screen === "search") {
+      return (
+        <Search
+          me={me}
+          onBack={() => setScreen("inbox")}
+          onOpenTicket={openTicket}
+          onOpenThread={(channelId, threadId) => {
+            setOpening({ channelId, threadId });
+            setScreen("channels");
+          }}
+          onOpenAlert={openAlert}
+          onOpenIncident={openIncident}
+          onOpenKnowledge={() => setScreen("knowledge")}
+          onSessionExpired={() => setMe(null)}
+        />
+      );
+    }
+    if (screen === "views") {
+      return (
+        <Views
+          me={me}
+          onBack={() => setScreen("inbox")}
+          onOpenTicket={openTicket}
+          onOpenThread={(channelId, threadId) => {
+            setOpening({ channelId, threadId });
+            setScreen("channels");
+          }}
+          onOpenAlert={openAlert}
+          onOpenIncident={openIncident}
           onSessionExpired={() => setMe(null)}
         />
       );
@@ -225,6 +261,8 @@ export function App() {
         me={me}
         activityWaiting={waiting}
         alertsWaiting={alertsWaiting}
+        onOpenSearch={() => setScreen("search")}
+        onOpenViews={() => setScreen("views")}
         onOpenAlerts={() => {
           setAlertId(null);
           setScreen("alerts");

@@ -1,4 +1,5 @@
 import { ArrowLeft, CircleCheck, CircleDashed, Copy, Mail, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type SendingOverview } from "../../lib/api.ts";
@@ -134,7 +135,7 @@ export function EmailSendingSettings({ workspaceName, onError }: { workspaceName
         The address your customers and employees get email from: replies to their requests, sign-in links and approval requests.
       </PageHeading>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
 
       {overview && !sender && (
         <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>

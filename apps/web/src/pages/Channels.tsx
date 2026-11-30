@@ -1,9 +1,12 @@
-import { ArrowLeft, ArrowUp, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Lock, MessageSquare, Pin, PinOff, Plus, Siren, Trash2, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Lock, MessageSquare, Pin, PinOff, Plus, Siren, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
+import { CatchUpPanel, DraftArticle, RemindMe } from "../components/Handoff.tsx";
 import { NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
+import { discovery } from "../lib/discovery.ts";
 import { clockTime, dayLabel, hourTime, sameDay, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -319,6 +322,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
   const [thread, setThread] = useState<{ post: ChannelPost; replies: ChannelPost[] } | null>(null);
   const [creating, setCreating] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
+  const [catchingUp, setCatchingUp] = useState(false);
   const [people, setPeople] = useState<Mentionable[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const canWrite = can(me, "requests.work");
@@ -374,6 +378,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
 
   useEffect(() => {
     setThread(null);
+    setCatchingUp(false);
     if (!threadId) return;
     void loadThread(threadId);
     // Opening a thread reads what the inbox said about it.
@@ -404,7 +409,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
         <div className="quiet-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
           <NavHeading action={canWrite ? { label: "New", onClick: () => setCreating(true) } : undefined}>Your channels</NavHeading>
           <div className="space-y-1">
-            {channels === null && <p className="px-3 text-muted">Loading…</p>}
+            {channels === null && <Loading />}
             {channels !== null && mine.length === 0 && <p className="px-3 leading-relaxed text-muted">You are not in a channel yet.</p>}
             {mine.map((channel) => (
               <NavItem
@@ -543,7 +548,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
             )}
 
             <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
-              {posts === null && <p className="px-2 text-muted">Loading…</p>}
+              {posts === null && <Loading />}
               {posts !== null && ordered.length === 0 && <p className="px-2 py-8 text-center leading-relaxed text-muted">Nothing here yet. Say what this channel is for.</p>}
               {ordered.map((post, index) => {
                 const before = ordered[index - 1];
@@ -609,8 +614,27 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                   <X size={15} aria-hidden="true" />
                 </button>
               </header>
+              {thread && (
+                <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-3 py-1.5">
+                  {thread.replies.length > 0 && canWrite && (
+                    <button type="button" className={quietButton} onClick={() => setCatchingUp(true)} disabled={catchingUp}>
+                      <Sparkles size={14} className="text-primary-ink" aria-hidden="true" />
+                      Catch me up
+                    </button>
+                  )}
+                  <RemindMe target={{ post_id: thread.post.id }} />
+                  {can(me, "knowledge.write") && thread.replies.length > 0 && <DraftArticle from={{ postId: thread.post.id }} />}
+                </div>
+              )}
               <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
-                {thread === null && <p className="px-2 text-muted">Loading…</p>}
+                {catchingUp && threadId && (
+                  <CatchUpPanel
+                    load={() => discovery.catchUpThread(threadId)}
+                    onClose={() => setCatchingUp(false)}
+                    onOpenSource={(source) => document.getElementById(`post-${source.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })}
+                  />
+                )}
+                {thread === null && <Loading />}
                 {thread && (
                   <>
                     <Post post={thread.post} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />

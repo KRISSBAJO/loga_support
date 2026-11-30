@@ -579,6 +579,14 @@ export interface ArticleSummary {
   view_count: number;
   helpful: number;
   unhelpful: number;
+  /** Drafted from what the team said among themselves: someone else must read it before it is published. */
+  needs_review: boolean;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+  drafted_by: string | null;
+  source_post_id: string | null;
+  source_ticket_id: string | null;
+  source_channel_id: string | null;
 }
 
 export interface Article extends ArticleSummary {
@@ -636,6 +644,7 @@ export interface Report {
 }
 
 export interface ReportRequests {
+  next_cursor: string | null;
   range: { from: string; to: string; timezone: string };
   metric: ReportMetric;
   requests: { event_id: string; at: string; id: string; reference: string; subject: string; status: string }[];
@@ -1027,7 +1036,9 @@ export interface Discussion {
 export type ActivityFilter = "all" | "unread" | "mentions" | "assigned";
 export interface ActivityItem {
   id: string;
-  kind: "mention" | "reply" | "assigned" | "escalation";
+  kind: "mention" | "reply" | "assigned" | "escalation" | "reminder";
+  /** What the person wrote to themselves, on a reminder. */
+  note: string | null;
   events: number;
   /** Most recent first. */
   actors: string[];
@@ -1159,7 +1170,8 @@ export const api = {
   signOut: () => request<void>("/v1/staff/sessions", { method: "DELETE" }),
   me: () => request<Me>("/v1/staff/me"),
 
-  tickets: (filter: TicketFilter) => request<{ tickets: InboxTicket[] }>(ticketsPath(filter)),
+  tickets: (filter: TicketFilter, cursor?: string) => request<{ tickets: InboxTicket[]; next_cursor?: string | null }>(
+    ticketsPath(filter) + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "")),
   counts: () => request<Counts>("/v1/agent/inbox-counts"),
   members: () => request<{ members: Member[] }>("/v1/agent/members"),
   ticket: (id: string) => request<TicketDetail>(`/v1/agent/tickets/${id}`),
@@ -1330,7 +1342,15 @@ export const api = {
   updateArticle: (id: string, changes: ArticleChanges) => request<Article>(`/v1/agent/articles/${id}`, { method: "PATCH", body: changes }),
   deleteArticle: (id: string) => request<void>(`/v1/agent/articles/${id}`, { method: "DELETE" }),
   report: (days: number) => request<Report>(`/v1/agent/reports?days=${days}`),
-  reportRequests: (metric: ReportMetric, days: number) => request<ReportRequests>(`/v1/agent/reports/requests?metric=${metric}&days=${days}`),
+  reportRequests: (metric: ReportMetric, days: number, previous?: ReportRequests) => {
+    const query = new URLSearchParams({metric, days: String(days)});
+    if (previous?.next_cursor) {
+      query.set("before", previous.next_cursor);
+      query.set("from", previous.range.from);
+      query.set("to", previous.range.to);
+    }
+    return request<ReportRequests>(`/v1/agent/reports/requests?${query}`);
+  },
   setPriority: (id: string, priority: Priority) => request<void>(`/v1/agent/tickets/${id}/priority`, { method: "POST", body: { priority } }),
   sla: () => request<SlaSettings>("/v1/admin/sla"),
   saveSla: (settings: Omit<SlaSettings, "example">) => request<SlaSettings>("/v1/admin/sla", { method: "PUT", body: settings }),

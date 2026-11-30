@@ -1,6 +1,8 @@
 import { ArrowLeft, Plus, Trash2, X, Zap } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { DryRun, RuleHistory } from "./RuleTrust.tsx";
 import {
   api,
   type AutomationAction,
@@ -120,7 +122,7 @@ export function AutomationSettings({ me, onError }: { me: Me; onError: (caught: 
         New rule
       </button>
 
-      {rules === null && <p className="text-muted">Loading…</p>}
+      {rules === null && <Loading />}
       {rules?.length === 0 && (
         <p className="rounded-3xl border border-dashed border-line-strong px-6 py-12 text-center leading-relaxed text-muted">
           No rules yet. A common first one: when a request arrives about payment, move it to the payments queue.
@@ -447,6 +449,8 @@ function RuleEditor(props: {
           </p>
         </div>
 
+        <DryRun conditions={conditions} actions={actions} onError={props.onError} />
+
         <div className="flex flex-wrap items-center gap-2">
           <button type="submit" disabled={busy || !complete} className={primaryPill}>
             {rule ? "Save rule" : "Add rule"}
@@ -480,7 +484,7 @@ function RuleEditor(props: {
       {rule && (
         <section className="mt-8">
           <h2 className="text-lg font-medium tracking-tight">What it has done</h2>
-          {runs === null && <p className="mt-3 text-muted">Loading…</p>}
+          {runs === null && <Loading />}
           {runs?.length === 0 && <p className="mt-3 text-muted">Nothing yet. It has not matched a request since it was made.</p>}
           {runs && runs.length > 0 && (
             <ul className="mt-4 overflow-hidden rounded-3xl border border-line">
@@ -512,6 +516,7 @@ function RuleEditor(props: {
           )}
         </section>
       )}
+      {rule && <RuleHistory ruleId={rule.id} onRolledBack={props.onClose} onError={props.onError} />}
     </form>
   );
 }

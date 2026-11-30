@@ -1,4 +1,5 @@
 import { ArrowLeft, Check, Copy, KeyRound, Pencil, Plus, RefreshCw, RotateCw, Send, Wrench } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { AppAvatar, appIcon, SeverityTag } from "../../components/AlertCard.tsx";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
@@ -139,7 +140,7 @@ export function ConnectedAppsSettings({ me, onError }: { me: Me; onError: (caugh
         <Plus size={15} aria-hidden="true" />
         Connect an app
       </button>
-      {apps === null && <p className="text-muted">Loading…</p>}
+      {apps === null && <Loading />}
       {apps !== null && apps.length === 0 && (
         <p className="rounded-2xl border border-dashed border-line-strong px-5 py-14 text-center text-muted">No apps are connected yet. Nothing posts into your channels but your team.</p>
       )}
@@ -337,7 +338,7 @@ function OneApp(props: {
       if (said) toast.success(said);
     }, onError);
 
-  if (!app) return <p className="text-muted">Loading…</p>;
+  if (!app) return <Loading />;
   const sample =
     app.kind === "monitoring"
       ? `curl -X POST ${props.eventsUrl} \\\n  -H "Authorization: Bearer YOUR_SECRET" -H "Content-Type: application/json" \\\n  -d '{"status":"firing","key":"hoist-7-overload","title":"Hoist 7 load above safe limit","severity":"critical","service":"hoist-7","environment":"production"}'`
@@ -779,7 +780,10 @@ function RuleForm(props: { integrationId: string; rule: AlertRule | null; channe
           </select>
         </label>
         <div className="mt-5">
-          <Switch checked={enabled} label="This rule is on" onChange={setEnabled} />
+          <label className="flex items-center gap-3 font-medium">
+            <Switch checked={enabled} label="This rule is on" onChange={setEnabled} />
+            This rule is on
+          </label>
         </div>
         <div className="mt-6 flex flex-wrap gap-2">
           <button type="submit" disabled={busy} className={primaryPill}>
