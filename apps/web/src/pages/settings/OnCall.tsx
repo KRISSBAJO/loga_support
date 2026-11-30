@@ -243,15 +243,16 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
 
             <fieldset>
               <legend className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Each turn lasts</legend>
-              <div className="mt-2 flex flex-wrap gap-2">
+              {/* One segmented control: six equal parts that always fit on one line. */}
+              <div className="mt-2 grid grid-cols-6 gap-1 rounded-full bg-stage p-1">
                 {TURNS.map(([count, label]) => (
                   <button
                     key={count}
                     type="button"
                     aria-pressed={days === count}
                     onClick={() => setDays(count)}
-                    className={`h-9 rounded-full border px-4 text-[13px] font-semibold transition-colors ${
-                      days === count ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink hover:border-line-strong"
+                    className={`h-8 whitespace-nowrap rounded-full px-1 text-xs font-semibold transition-colors ${
+                      days === count ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink"
                     }`}
                   >
                     {label}
