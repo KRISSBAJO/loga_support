@@ -1,7 +1,8 @@
-import { LifeBuoy } from "lucide-react";
+import { Clock, EyeOff, History, LifeBuoy } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Loading } from "../../components/Loading.tsx";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, EmptyState, IconTile, LIST_ROW, SectionHeading, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
 import { BRAND_NAME } from "../../lib/brand.tsx";
 import { request, type Me } from "../../lib/api.ts";
 import { clockTime } from "../../lib/time.ts";
@@ -12,7 +13,6 @@ import { darkPill, pillButton } from "../../lib/ui.tsx";
 // unless an administrator here turns it on, for a length of time they choose.
 // Every look is listed: who, why, from when to when.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 interface Overview {
   allowed_until: string | null;
   history: { id: string; operator_name: string; reason: string; started_at: string; expires_at: string; ended_at: string | null }[];
@@ -48,55 +48,74 @@ export function SupportAccessSettings({ me, onError }: { me: Me; onError: (caugh
       {overview === null && <Loading />}
       {overview && (
         <div className="space-y-6">
-          <section className={`${CARD} flex flex-wrap items-center gap-4 px-6 py-5 sm:px-7`}>
-            <span className={`grid size-11 shrink-0 place-items-center rounded-2xl ${allowed ? "bg-note text-note-ink" : "bg-sunken"}`}>
-              <LifeBuoy size={20} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1 basis-64">
-              <h2 className="text-lg font-medium tracking-tight">{allowed ? `Allowed until ${clockTime(allowed)}` : "Not allowed"}</h2>
-              <p className="mt-0.5 text-muted">
-                {allowed ? "Support can start a read-only look, of up to two hours at a time, until then. It stops by itself." : "Nobody from support can look inside this workspace."}
-              </p>
-            </div>
-            {allowed ? (
-              <button type="button" className={darkPill} onClick={() => void set(0, "Support access withdrawn. Any look in progress has ended.")}>
-                Withdraw it now
-              </button>
-            ) : (
-              <button type="button" className={pillButton} onClick={() => setChoosing(!choosing)} aria-expanded={choosing}>
-                Allow support to look
-              </button>
-            )}
-            {choosing && !allowed && (
-              <div className="flex basis-full flex-wrap items-center gap-2 border-t border-line pt-4">
-                <span className="text-muted">For</span>
-                {CHOICES.map(([hours, label]) => (
-                  <button key={hours} type="button" className={pillButton} onClick={() => void set(hours, `Support may look for the next ${label.toLowerCase()}`)}>
-                    {label}
+          <section className={SETTINGS_CARD}>
+            <CardHeader
+              icon={LifeBuoy}
+              tone={allowed ? "warn" : "plain"}
+              title={allowed ? `Allowed until ${clockTime(allowed)}` : "Not allowed"}
+              description={allowed ? "Support can start a read-only look, of up to two hours at a time, until then. It stops by itself." : "Nobody from support can look inside this workspace."}
+              meta={allowed ? <StatusPill tone="warn" dot>Open to support</StatusPill> : <StatusPill tone="muted">Closed</StatusPill>}
+              aside={
+                allowed ? (
+                  <button type="button" className={darkPill} onClick={() => void set(0, "Support access withdrawn. Any look in progress has ended.")}>
+                    Withdraw it now
                   </button>
-                ))}
-              </div>
+                ) : (
+                  <button type="button" className={pillButton} onClick={() => setChoosing(!choosing)} aria-expanded={choosing}>
+                    Allow support to look
+                  </button>
+                )
+              }
+            />
+            {choosing && !allowed && (
+              <CardSection>
+                <SectionHeading icon={Clock} title="For how long" />
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {CHOICES.map(([hours, label]) => (
+                    <button key={hours} type="button" className={pillButton} onClick={() => void set(hours, `Support may look for the next ${label.toLowerCase()}`)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-3 text-[13px] leading-relaxed text-muted">Access ends by itself when the time is up. You can withdraw it sooner.</p>
+              </CardSection>
             )}
           </section>
 
-          <section className={`${CARD} px-6 py-5 sm:px-7`}>
-            <h2 className="text-lg font-medium tracking-tight">Every time support has looked</h2>
-            <p className="mt-1 text-muted">Private channels and confidential employee requests are never opened by support access.</p>
-            {overview.history.length === 0 ? (
-              <p className="mt-4 text-muted">Never.</p>
-            ) : (
-              <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
-                {overview.history.map((entry) => (
-                  <li key={entry.id} className="px-4 py-3">
-                    <p className="font-medium">{entry.operator_name}</p>
-                    <p>{entry.reason}</p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {clockTime(entry.started_at)} to {entry.ended_at ? clockTime(entry.ended_at) : new Date(entry.expires_at) > new Date() ? `now (ends ${clockTime(entry.expires_at)})` : clockTime(entry.expires_at)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <section className={SETTINGS_CARD}>
+            <CardHeader icon={History} tone="plain" title="Every time support has looked" description="Private channels and confidential employee requests are never opened by support access." />
+            <CardSection>
+              {overview.history.length === 0 ? (
+                <EmptyState icon={EyeOff} title="Support has never looked">
+                  If you allow access above, every look is listed here with who it was, why, and for how long.
+                </EmptyState>
+              ) : (
+                <ul className="space-y-2">
+                  {overview.history.map((entry) => {
+                    const live = !entry.ended_at && new Date(entry.expires_at) > new Date();
+                    return (
+                      <li key={entry.id} className={LIST_ROW}>
+                        <IconTile icon={LifeBuoy} tone={live ? "warn" : "muted"} size="sm" />
+                        <div className="min-w-0 flex-1 basis-56">
+                          <p className="flex flex-wrap items-center gap-2 font-semibold">
+                            {entry.operator_name}
+                            {live && (
+                              <StatusPill tone="warn" dot>
+                                Looking now
+                              </StatusPill>
+                            )}
+                          </p>
+                          <p className="mt-0.5 text-[14px] leading-relaxed">{entry.reason}</p>
+                          <p className="mt-1 text-[13px] text-muted">
+                            {clockTime(entry.started_at)} to {entry.ended_at ? clockTime(entry.ended_at) : new Date(entry.expires_at) > new Date() ? `now (ends ${clockTime(entry.expires_at)})` : clockTime(entry.expires_at)}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardSection>
           </section>
         </div>
       )}

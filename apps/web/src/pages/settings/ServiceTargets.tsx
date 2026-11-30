@@ -1,7 +1,8 @@
-import { BellRing, CalendarOff, Clock, Plus, SlidersHorizontal, Timer, X } from "lucide-react";
+import { BellRing, CalendarClock, CalendarOff, CheckCircle2, Clock, Flag, Inbox, MessageSquareReply, Plus, SlidersHorizontal, Timer, X, type LucideIcon } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, EmptyState, Field, FIELD_LABEL, IconTile, LIST_ROW, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
 import { api, ApiError, PRIORITIES, PRIORITY_LABEL, type Me, type Priority, type SlaRule, type SlaSettings, type Weekday } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton, Switch } from "../../lib/ui.tsx";
@@ -9,7 +10,6 @@ import { fieldClass, pillButton, primaryPill, quietButton, Switch } from "../../
 // When the team works and how quickly it means to answer. Targets count only
 // working time, so a request sent on Friday night is not "late" on Monday morning.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const DAYS: { id: Weekday; label: string }[] = [
   { id: "mon", label: "Monday" },
   { id: "tue", label: "Tuesday" },
@@ -33,6 +33,22 @@ const inZone = (iso: string, timeZone: string) =>
 /** A target as the number and unit an administrator would say: "4 hours", "30 minutes". */
 function split(minutes: number): { amount: number; unit: "minutes" | "hours" } {
   return minutes % 60 === 0 ? { amount: minutes / 60, unit: "hours" } : { amount: minutes, unit: "minutes" };
+}
+
+/** One target in the Targets card: what it is on the left, its switch and amount on the right. */
+function TargetRow(props: { icon: LucideIcon; title: string; children: ReactNode; control: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-5 first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-line">
+      <div className="flex min-w-0 flex-1 basis-72 items-start gap-4">
+        <IconTile icon={props.icon} tone="plain" size="sm" />
+        <div className="min-w-0">
+          <p className="font-semibold">{props.title}</p>
+          <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{props.children}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">{props.control}</div>
+    </div>
+  );
 }
 
 export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caught: unknown) => void }) {
@@ -157,6 +173,7 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
       </select>
     </div>
   );
+  const none = (text: string) => <span className="text-[13px] text-muted">{text}</span>;
 
   return (
     <form onSubmit={save}>
@@ -166,46 +183,45 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
       </PageHeading>
 
       <div className="space-y-6">
-        <section className={CARD}>
-          <header className="flex flex-wrap items-start justify-between gap-4 px-6 py-5 sm:px-7">
-            <div className="flex items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
-                <Clock size={18} aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-xl font-medium tracking-tight">Working hours</h2>
-                <p className="mt-0.5 text-muted">{alwaysOpen ? "No hours set: every hour of every day counts." : "Time outside these hours does not count against a target."}</p>
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" className={pillButton} onClick={() => change({ hours: OFFICE })}>
-                Monday to Friday, 9 to 5
-              </button>
-              {!alwaysOpen && (
-                <button type="button" className={pillButton} onClick={() => change({ hours: {} })}>
-                  Count every hour
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={Clock}
+            title="Working hours"
+            description={alwaysOpen ? "No hours set: every hour of every day counts." : "Time outside these hours does not count against a target."}
+            aside={
+              <>
+                <button type="button" className={pillButton} onClick={() => change({ hours: OFFICE })}>
+                  Monday to Friday, 9 to 5
                 </button>
-              )}
+                {!alwaysOpen && (
+                  <button type="button" className={pillButton} onClick={() => change({ hours: {} })}>
+                    Count every hour
+                  </button>
+                )}
+              </>
+            }
+          />
+          <CardSection>
+            <div className="max-w-sm">
+              <Field label="Time zone">
+                <select className={`${fieldClass} font-medium text-ink`} value={draft.timezone} onChange={(event) => change({ timezone: event.target.value })}>
+                  {zoneList.map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </Field>
             </div>
-          </header>
-          <div className="border-t border-line px-6 py-5 sm:px-7">
-            <label className="block max-w-sm text-xs text-muted">
-              Time zone
-              <select className={`${fieldClass} mt-1.5 font-medium text-ink`} value={draft.timezone} onChange={(event) => change({ timezone: event.target.value })}>
-                {zoneList.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <ul className="mt-5 divide-y divide-line">
+          </CardSection>
+          <CardSection>
+            <ul className="divide-y divide-line">
               {DAYS.map((day) => {
                 const slot = draft.hours[day.id]?.[0] ?? null;
                 return (
-                  <li key={day.id} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
+                  <li key={day.id} className="flex min-h-16 flex-wrap items-center gap-x-5 gap-y-2 py-3 first:pt-0 last:pb-0">
                     <Switch checked={slot !== null} label={`Open on ${day.label}`} onChange={(open) => setHours(day.id, open ? ["09:00", "17:00"] : null)} />
-                    <span className={`w-28 font-medium ${slot ? "" : "text-muted"}`}>{day.label}</span>
+                    <span className={`w-28 font-semibold ${slot ? "" : "text-muted"}`}>{day.label}</span>
                     {slot ? (
                       <span className="flex items-center gap-2">
                         <input
@@ -215,7 +231,7 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
                           value={slot[0]}
                           onChange={(event) => event.target.value && setHours(day.id, [event.target.value, slot[1]])}
                         />
-                        <span className="text-muted">to</span>
+                        <span className="text-[13px] text-muted">to</span>
                         <input
                           type="time"
                           aria-label={`${day.label} closes`}
@@ -225,190 +241,183 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
                         />
                       </span>
                     ) : (
-                      <span className="text-muted">{alwaysOpen ? "Counts all day" : "Closed"}</span>
+                      <StatusPill tone={alwaysOpen ? "plain" : "muted"}>{alwaysOpen ? "Counts all day" : "Closed"}</StatusPill>
                     )}
                   </li>
                 );
               })}
             </ul>
-          </div>
+          </CardSection>
         </section>
 
-        <section className={CARD}>
-          <header className="flex items-start gap-3 px-6 py-5 sm:px-7">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
-              <Timer size={18} aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="text-xl font-medium tracking-tight">Targets</h2>
-              <p className="mt-0.5 text-muted">What your team holds itself to. A request past its target is marked on the desk and kept for reports.</p>
-            </div>
-          </header>
-          <ul className="divide-y divide-line border-t border-line">
-            <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5 sm:px-7">
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="font-medium">Reply within</p>
-                <p className="mt-0.5 leading-relaxed text-muted">From when the customer writes to when the team answers. Starts again each time they write.</p>
-              </div>
-              {target("Reply within", response, (minutes) => change({ response_target_minutes: minutes }))}
-            </li>
-            <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5 sm:px-7">
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="flex items-center gap-3 font-medium">
-                  Resolve within
-                  <Switch
-                    checked={resolution !== null}
-                    label="Set a resolution target"
-                    onChange={(on) => change({ resolution_target_minutes: on ? 8 * 60 : null })}
-                  />
-                </p>
-                <p className="mt-0.5 leading-relaxed text-muted">
-                  From arrival to resolved. The clock stops while you are waiting for the customer, and carries on when they answer.
-                </p>
-              </div>
-              {resolution ? target("Resolve within", resolution, (minutes) => change({ resolution_target_minutes: minutes })) : <span className="text-muted">No target</span>}
-            </li>
-            <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-5 sm:px-7">
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="flex items-center gap-3 font-medium">
-                  <BellRing size={15} aria-hidden="true" />
-                  Warn before a reply is due
-                  <Switch checked={draft.warning_minutes !== null} label="Warn before a reply is due" onChange={(on) => change({ warning_minutes: on ? 30 : null })} />
-                </p>
-                <p className="mt-0.5 leading-relaxed text-muted">
-                  Noted in the request's history, and emailed to its owner unless they have turned that off. A request nobody owns is only noted.
-                </p>
-              </div>
-              {draft.warning_minutes !== null ? (
-                <select
-                  aria-label="How long before"
-                  className={`${fieldClass} w-auto!`}
-                  value={draft.warning_minutes}
-                  onChange={(event) => change({ warning_minutes: Number(event.target.value) })}
-                >
-                  {[...new Set([15, 30, 60, 120, draft.warning_minutes])].sort((x, y) => x - y).map((minutes) => (
-                    <option key={minutes} value={minutes}>
-                      {minutes < 60 ? `${minutes} minutes before` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"} before`}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="text-muted">No warning</span>
-              )}
-            </li>
-          </ul>
-          {!dirty && (
-            <p className="border-t border-line bg-canvas px-6 py-4 leading-relaxed text-muted sm:px-7">
-              A request arriving now would need a reply by <span className="font-medium text-ink">{inZone(saved.example.response_due_at, saved.timezone)}</span>
-              {saved.example.resolution_due_at && (
+        <section className={SETTINGS_CARD}>
+          <CardHeader icon={Timer} title="Targets" description="What your team holds itself to. A request past its target is marked on the desk and kept for reports." />
+          <CardSection>
+            <TargetRow icon={MessageSquareReply} title="Reply within" control={target("Reply within", response, (minutes) => change({ response_target_minutes: minutes }))}>
+              From when the customer writes to when the team answers. Starts again each time they write.
+            </TargetRow>
+            <TargetRow
+              icon={CheckCircle2}
+              title="Resolve within"
+              control={
                 <>
-                  {" "}
-                  and be resolved by <span className="font-medium text-ink">{inZone(saved.example.resolution_due_at, saved.timezone)}</span>
+                  <Switch checked={resolution !== null} label="Set a resolution target" onChange={(on) => change({ resolution_target_minutes: on ? 8 * 60 : null })} />
+                  {resolution ? target("Resolve within", resolution, (minutes) => change({ resolution_target_minutes: minutes })) : none("No target")}
                 </>
-              )}
-               ({saved.timezone.replaceAll("_", " ")} time).
-            </p>
-          )}
-        </section>
-
-        <section className={CARD}>
-          <header className="flex flex-wrap items-start gap-3 px-6 py-5 sm:px-7">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
-              <SlidersHorizontal size={18} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1 basis-64">
-              <h2 className="text-xl font-medium tracking-tight">Targets of their own</h2>
-              <p className="mt-0.5 text-muted">
-                A quicker or slower target for one priority, or for one queue. A request follows its priority's target if there is one, then its
-                queue's, then the targets above.
-              </p>
-            </div>
-            <button type="button" onClick={addRule} disabled={free.length === 0} className={pillButton}>
-              <Plus size={14} aria-hidden="true" />
-              Add a target
-            </button>
-          </header>
-          {draft.rules.length === 0 ? (
-            <p className="border-t border-line px-6 py-5 text-muted sm:px-7">None. Every request is on the targets above.</p>
-          ) : (
-            <ul className="divide-y divide-line border-t border-line">
-              {draft.rules.map((rule, index) => {
-                const own = keyOf(rule);
-                const options = subjects.filter((subject) => subject.key === own || free.some((entry) => entry.key === subject.key));
-                // A queue from the other desk, or one since removed, still shows by the name it was saved with.
-                if (!options.some((option) => option.key === own)) options.unshift({ key: own, label: `${rule.team_name ?? "A queue"} queue` });
-                return (
-                  <li key={own} className="flex flex-wrap items-center gap-x-5 gap-y-3 px-6 py-4 sm:px-7">
+              }
+            >
+              From arrival to resolved. The clock stops while you are waiting for the customer, and carries on when they answer.
+            </TargetRow>
+            <TargetRow
+              icon={BellRing}
+              title="Warn before a reply is due"
+              control={
+                <>
+                  <Switch checked={draft.warning_minutes !== null} label="Warn before a reply is due" onChange={(on) => change({ warning_minutes: on ? 30 : null })} />
+                  {draft.warning_minutes !== null ? (
                     <select
-                      aria-label="What this target is for"
-                      className={`${fieldClass} w-auto! min-w-44 font-medium`}
-                      value={own}
-                      onChange={(event) => setRule(index, ruleFor(event.target.value, rule))}
+                      aria-label="How long before"
+                      className={`${fieldClass} w-auto!`}
+                      value={draft.warning_minutes}
+                      onChange={(event) => change({ warning_minutes: Number(event.target.value) })}
                     >
-                      {options.map((option) => (
-                        <option key={option.key} value={option.key}>
-                          {option.label}
+                      {[...new Set([15, 30, 60, 120, draft.warning_minutes])].sort((x, y) => x - y).map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes < 60 ? `${minutes} minutes before` : `${minutes / 60} ${minutes === 60 ? "hour" : "hours"} before`}
                         </option>
                       ))}
                     </select>
-                    <div className="flex items-center gap-2">
-                      <span className="text-muted">Reply within</span>
-                      {target(`${own} reply within`, split(rule.response_target_minutes), (minutes) => setRule(index, { ...rule, response_target_minutes: minutes }))}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-muted">Resolve within</span>
-                      <Switch
-                        checked={rule.resolution_target_minutes !== null}
-                        label="Set a resolution target for this"
-                        onChange={(on) => setRule(index, { ...rule, resolution_target_minutes: on ? 8 * 60 : null })}
-                      />
-                      {rule.resolution_target_minutes !== null &&
-                        target(`${own} resolve within`, split(rule.resolution_target_minutes), (minutes) => setRule(index, { ...rule, resolution_target_minutes: minutes }))}
-                    </div>
-                    <button type="button" onClick={() => setRule(index, null)} className={`${quietButton} ml-auto`} aria-label="Remove this target">
-                      <X size={14} aria-hidden="true" />
-                      Remove
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                  ) : (
+                    none("No warning")
+                  )}
+                </>
+              }
+            >
+              Noted in the request's history, and emailed to its owner unless they have turned that off. A request nobody owns is only noted.
+            </TargetRow>
+          </CardSection>
+          {!dirty && (
+            <CardSection className="bg-stage">
+              <p className="flex items-start gap-3 text-[14px] leading-relaxed text-muted">
+                <CalendarClock size={16} className="mt-1 shrink-0 text-ink" aria-hidden="true" />
+                <span>
+                  A request arriving now would need a reply by <span className="font-semibold text-ink">{inZone(saved.example.response_due_at, saved.timezone)}</span>
+                  {saved.example.resolution_due_at && (
+                    <>
+                      {" "}
+                      and be resolved by <span className="font-semibold text-ink">{inZone(saved.example.resolution_due_at, saved.timezone)}</span>
+                    </>
+                  )}
+                   ({saved.timezone.replaceAll("_", " ")} time).
+                </span>
+              </p>
+            </CardSection>
           )}
-          <p className="border-t border-line bg-canvas px-6 py-4 text-xs leading-relaxed text-muted sm:px-7">
-            Raising a request's priority, or moving it to a quicker queue, brings its due times forward from that moment. Nothing pushes a due
-            time back.
-          </p>
         </section>
 
-        <section className={CARD}>
-          <header className="flex items-start gap-3 px-6 py-5 sm:px-7">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
-              <CalendarOff size={18} aria-hidden="true" />
-            </span>
-            <div>
-              <h2 className="text-xl font-medium tracking-tight">Holidays</h2>
-              <p className="mt-0.5 text-muted">Days your team does not work, whatever the weekday.</p>
-            </div>
-          </header>
-          <div className="border-t border-line px-6 py-5 sm:px-7">
-            {draft.holidays.length === 0 && <p className="text-muted">None added.</p>}
-            <ul className="flex flex-wrap gap-2 empty:hidden">
-              {draft.holidays.map((holiday) => (
-                <li key={holiday.day} className="inline-flex items-center gap-2 rounded-full border border-line py-1 pl-3 pr-1">
-                  <span className="font-mono text-xs text-muted">{holiday.day}</span>
-                  <span className="font-medium">{holiday.name}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${holiday.name}`}
-                    onClick={() => change({ holidays: draft.holidays.filter((other) => other.day !== holiday.day) })}
-                    className="grid size-6 place-items-center rounded-full text-muted hover:bg-ink/5 hover:text-danger"
-                  >
-                    <X size={13} aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 flex flex-wrap items-center gap-2">
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={SlidersHorizontal}
+            title="Targets of their own"
+            description="A quicker or slower target for one priority, or for one queue. A request follows its priority's target if there is one, then its queue's, then the targets above."
+            aside={
+              <button type="button" onClick={addRule} disabled={free.length === 0} className={pillButton}>
+                <Plus size={14} aria-hidden="true" />
+                Add a target
+              </button>
+            }
+          />
+          <CardSection>
+            {draft.rules.length === 0 ? (
+              <EmptyState icon={SlidersHorizontal} title="None yet">
+                Every request is on the targets above. Use Add a target to hold urgent requests, or one queue, to a quicker answer.
+              </EmptyState>
+            ) : (
+              <ul className="space-y-2">
+                {draft.rules.map((rule, index) => {
+                  const own = keyOf(rule);
+                  const options = subjects.filter((subject) => subject.key === own || free.some((entry) => entry.key === subject.key));
+                  // A queue from the other desk, or one since removed, still shows by the name it was saved with.
+                  if (!options.some((option) => option.key === own)) options.unshift({ key: own, label: `${rule.team_name ?? "A queue"} queue` });
+                  return (
+                    <li key={own} className={`${LIST_ROW} gap-x-5 gap-y-3 py-4`}>
+                      <IconTile icon={rule.priority ? Flag : Inbox} tone="primary" size="sm" />
+                      <select
+                        aria-label="What this target is for"
+                        className={`${fieldClass} w-auto! min-w-44 font-semibold`}
+                        value={own}
+                        onChange={(event) => setRule(index, ruleFor(event.target.value, rule))}
+                      >
+                        {options.map((option) => (
+                          <option key={option.key} value={option.key}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] text-muted">Reply within</span>
+                        {target(`${own} reply within`, split(rule.response_target_minutes), (minutes) => setRule(index, { ...rule, response_target_minutes: minutes }))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] text-muted">Resolve within</span>
+                        <Switch
+                          checked={rule.resolution_target_minutes !== null}
+                          label="Set a resolution target for this"
+                          onChange={(on) => setRule(index, { ...rule, resolution_target_minutes: on ? 8 * 60 : null })}
+                        />
+                        {rule.resolution_target_minutes !== null &&
+                          target(`${own} resolve within`, split(rule.resolution_target_minutes), (minutes) => setRule(index, { ...rule, resolution_target_minutes: minutes }))}
+                      </div>
+                      <button type="button" onClick={() => setRule(index, null)} className={`${quietButton} ml-auto`} aria-label="Remove this target">
+                        <X size={14} aria-hidden="true" />
+                        Remove
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </CardSection>
+          <CardSection className="bg-stage">
+            <p className="max-w-2xl text-[13px] leading-relaxed text-muted">
+              Raising a request's priority, or moving it to a quicker queue, brings its due times forward from that moment. Nothing pushes a due
+              time back.
+            </p>
+          </CardSection>
+        </section>
+
+        <section className={SETTINGS_CARD}>
+          <CardHeader icon={CalendarOff} title="Holidays" description="Days your team does not work, whatever the weekday." />
+          <CardSection>
+            {draft.holidays.length === 0 ? (
+              <EmptyState icon={CalendarOff} title="No holidays added">
+                Add a date and its name below. Those days will not count against a target.
+              </EmptyState>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {draft.holidays.map((holiday) => (
+                  <li key={holiday.day} className={LIST_ROW}>
+                    <IconTile icon={CalendarOff} tone="warn" size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{holiday.name}</p>
+                      <p className="mt-0.5 font-mono text-xs text-muted">{holiday.day}</p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${holiday.name}`}
+                      onClick={() => change({ holidays: draft.holidays.filter((other) => other.day !== holiday.day) })}
+                      className="grid size-8 place-items-center rounded-full text-muted transition-colors hover:bg-ink/5 hover:text-danger"
+                    >
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardSection>
+          <CardSection>
+            <p className={FIELD_LABEL}>Add a holiday</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <input type="date" aria-label="Holiday date" className={`${fieldClass} w-44!`} value={holidayDay} onChange={(event) => setHolidayDay(event.target.value)} />
               <input
                 aria-label="Holiday name"
@@ -424,23 +433,26 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
                 placeholder="For example: Independence Day"
                 maxLength={80}
               />
-              <button type="button" className={quietButton} disabled={!holidayDay || !holidayName.trim()} onClick={addHoliday}>
+              <button type="button" className={pillButton} disabled={!holidayDay || !holidayName.trim()} onClick={addHoliday}>
                 <Plus size={14} aria-hidden="true" />
                 Add
               </button>
             </div>
-          </div>
+          </CardSection>
         </section>
       </div>
 
       {problem && (
-        <p role="alert" className="mt-5 rounded-xl bg-danger-soft px-4 py-2.5 text-danger">
+        <p role="alert" className="mt-5 rounded-xl bg-danger-soft px-4 py-2.5 text-[14px] text-danger">
           {problem}
         </p>
       )}
-      <div className="sticky bottom-0 -mx-2 mt-6 flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 px-5 py-3 shadow-card backdrop-blur">
-        <div className="min-w-0">
-          <Eyebrow>{dirty ? "Unsaved changes" : "Saved"}</Eyebrow>
+      <div className="sticky bottom-0 -mx-2 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 px-5 py-3 shadow-card backdrop-blur">
+        <div className="flex min-w-0 items-center gap-3">
+          <StatusPill tone={dirty ? "warn" : "good"} dot>
+            {dirty ? "Unsaved changes" : "Saved"}
+          </StatusPill>
+          <span className="hidden text-[13px] text-muted sm:inline">{dirty ? "Save to apply them to requests from now on." : "Everything on this page is saved."}</span>
         </div>
         <div className="flex gap-2">
           {dirty && (

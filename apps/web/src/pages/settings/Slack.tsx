@@ -1,7 +1,8 @@
-import { ArrowLeft, Plus, RefreshCw, RotateCw, Send } from "lucide-react";
+import { BellRing, History, Link2, Plus, RefreshCw, RotateCw, Route as RouteIcon, Send, Siren, Hash } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, EmptyState, FIELD_LABEL, Field, FormPage, LIST_ROW, SETTINGS_CARD, Segmented, SectionHeading, StatusPill, ToggleRow, IconTile, type Tone } from "../../components/SettingsKit.tsx";
 import { api, type Integration, type Me, type Severity, type SlackOverview } from "../../lib/api.ts";
 import { clockTime, timeAgo } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
@@ -12,8 +13,15 @@ import { ConfirmButton } from "../Settings.tsx";
 // incidents all work here without it. Connected, chosen alerts and incidents
 // are also sent to Slack channels the administrator names.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 type Route = SlackOverview["routes"][number];
+type Message = SlackOverview["messages"][number];
+
+const MESSAGE_STATUS: Record<"sent" | "failed" | "waiting", { label: string; tone: Tone }> = {
+  sent: { label: "Sent", tone: "good" },
+  failed: { label: "Failed", tone: "danger" },
+  waiting: { label: "Waiting", tone: "muted" },
+};
+const messageStatus = (message: Message) => MESSAGE_STATUS[message.status === "sent" ? "sent" : message.status === "failed" ? "failed" : "waiting"];
 
 export function SlackSettings({ me, onError }: { me: Me; onError: (caught: unknown) => void }) {
   const [overview, setOverview] = useState<SlackOverview | null>(null);
@@ -38,6 +46,9 @@ export function SlackSettings({ me, onError }: { me: Me; onError: (caught: unkno
   if (page === "connect" && overview) return <Connect overview={overview} onBack={back} onError={onError} />;
   if (typeof page === "object") return <RouteForm route={page.route} apps={apps} onBack={back} onError={onError} />;
 
+  const connection = overview?.connection;
+  const failing = !!connection?.last_error && !!connection.last_error_at && (!connection.last_ok_at || connection.last_error_at > connection.last_ok_at);
+
   return (
     <>
       <PageHeading trail={`${me.workspace.name} / Settings`} title="Slack">
@@ -47,97 +58,152 @@ export function SlackSettings({ me, onError }: { me: Me; onError: (caught: unkno
       {overview === null && <Loading />}
       {overview && (
         <div className="space-y-6">
-          <section className={`${CARD} flex flex-wrap items-center justify-between gap-4 px-6 py-5 sm:px-7`}>
-            <div className="min-w-0 flex-1 basis-72">
-              <h2 className="text-lg font-medium tracking-tight">{overview.connection ? `Connected to ${overview.connection.team_name || "Slack"}` : "Not connected"}</h2>
-              {overview.connection ? (
-                <p className="mt-1 leading-relaxed text-muted">
-                  Connected {timeAgo(overview.connection.connected_at)}
-                  {overview.connection.connected_by ? ` by ${overview.connection.connected_by}` : ""}.{" "}
-                  {overview.connection.last_ok_at ? `Slack last accepted a message ${timeAgo(overview.connection.last_ok_at)}.` : "Nothing has been sent yet."}
-                  {overview.connection.last_error && overview.connection.last_error_at && (!overview.connection.last_ok_at || overview.connection.last_error_at > overview.connection.last_ok_at) && (
-                    <span className="mt-1 block font-medium text-danger">Latest problem: {overview.connection.last_error}</span>
-                  )}
+          <section className={SETTINGS_CARD}>
+            <CardHeader
+              icon={Hash}
+              tone={connection ? "ink" : "muted"}
+              title={connection ? `Connected to ${connection.team_name || "Slack"}` : "Not connected"}
+              description={
+                connection ? (
+                  <>
+                    Connected {timeAgo(connection.connected_at)}
+                    {connection.connected_by ? ` by ${connection.connected_by}` : ""}.{" "}
+                    {connection.last_ok_at ? `Slack last accepted a message ${timeAgo(connection.last_ok_at)}.` : "Nothing has been sent yet."}
+                  </>
+                ) : (
+                  "Nothing is sent to Slack. Everything else works without it."
+                )
+              }
+              meta={
+                connection ? (
+                  failing ? (
+                    <StatusPill tone="danger" dot>
+                      Failing
+                    </StatusPill>
+                  ) : connection.last_ok_at ? (
+                    <StatusPill tone="good" dot>
+                      Healthy
+                    </StatusPill>
+                  ) : (
+                    <StatusPill tone="muted" dot>
+                      Quiet
+                    </StatusPill>
+                  )
+                ) : undefined
+              }
+              aside={
+                <>
+                  <button type="button" className={connection ? pillButton : primaryPill} onClick={() => setPage("connect")}>
+                    {!connection && <Link2 size={14} aria-hidden="true" />}
+                    {connection ? "Connect again" : "Connect Slack"}
+                  </button>
+                  {connection && <ConfirmButton label="Disconnect" question="Disconnect Slack? Nothing more is sent there. Your routes are kept for if you connect again." onConfirm={() => act(api.disconnectSlack(), "Disconnected")} />}
+                </>
+              }
+            />
+            {connection && failing && (
+              <CardSection>
+                <p className="rounded-2xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
+                  <span className="font-semibold">Latest problem:</span> {connection.last_error}
                 </p>
-              ) : (
-                <p className="mt-1 leading-relaxed text-muted">Nothing is sent to Slack. Everything else works without it.</p>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className={overview.connection ? pillButton : primaryPill} onClick={() => setPage("connect")}>
-                {overview.connection ? "Connect again" : "Connect Slack"}
-              </button>
-              {overview.connection && <ConfirmButton label="Disconnect" question="Disconnect Slack? Nothing more is sent there. Your routes are kept for if you connect again." onConfirm={() => act(api.disconnectSlack(), "Disconnected")} />}
-            </div>
-          </section>
-
-          <section className={`${CARD} px-6 py-5 sm:px-7`}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-medium tracking-tight">What is sent where</h2>
-              <button type="button" className={pillButton} onClick={() => setPage({ route: null })}>
-                <Plus size={14} aria-hidden="true" />
-                Add a route
-              </button>
-            </div>
-            {overview.routes.length === 0 && <p className="mt-3 text-muted">No routes yet, so nothing is sent.</p>}
-            <ul className="mt-3 space-y-2">
-              {overview.routes.map((route) => (
-                <li key={route.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line px-4 py-3">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <p className="font-semibold">
-                      {route.event === "incident" ? "Incidents" : `Alerts${route.integration_name ? ` from ${route.integration_name}` : ""}${route.min_severity && route.min_severity !== "info" ? `, ${route.min_severity} or worse` : ""}`}
-                    </p>
-                    <p className="text-muted">
-                      to {route.slack_channel_name ? `#${route.slack_channel_name}` : route.slack_channel_id}
-                      {!route.enabled ? " · off" : ""}
-                    </p>
-                  </div>
-                  <button type="button" className={pillButton} disabled={!overview.connection} onClick={() => void act(api.testSlackRoute(route.id), "A test message is on its way. Refresh in a moment to see how it went.")}>
-                    <Send size={14} aria-hidden="true" />
-                    Test
-                  </button>
-                  <button type="button" className={pillButton} onClick={() => setPage({ route })}>
-                    Edit
-                  </button>
-                  <ConfirmButton label="Remove" question="Remove this route?" onConfirm={() => act(api.removeSlackRoute(route.id), "Route removed")} />
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className={`${CARD} px-6 py-5 sm:px-7`}>
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-medium tracking-tight">What has been sent</h2>
-              <button type="button" className={quietButton} onClick={() => void load()}>
-                <RefreshCw size={13} aria-hidden="true" />
-                Refresh
-              </button>
-            </div>
-            <p className="mt-1 text-muted">The latest 50 messages. One that failed can be sent again; one that was sent never is.</p>
-            {overview.messages.length === 0 ? (
-              <p className="mt-3 text-muted">Nothing yet.</p>
-            ) : (
-              <ul className="mt-3 divide-y divide-line rounded-2xl border border-line">
-                {overview.messages.map((message) => (
-                  <li key={message.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-                    <span className={`font-semibold ${message.status === "sent" ? "text-verified" : message.status === "failed" ? "text-danger" : "text-muted"}`}>
-                      {message.status === "sent" ? "Sent" : message.status === "failed" ? "Failed" : "Waiting"}
-                    </span>
-                    <time className="text-xs text-muted" dateTime={message.created_at} title={clockTime(message.created_at)}>
-                      {timeAgo(message.created_at)}
-                    </time>
-                    <span className="min-w-0 flex-1 basis-56 truncate text-muted">{message.text}</span>
-                    {message.status === "failed" && (
-                      <button type="button" className={quietButton} onClick={() => void act(api.retrySlackMessage(message.id), "Trying again")}>
-                        <RotateCw size={13} aria-hidden="true" />
-                        Send again
-                      </button>
-                    )}
-                    {message.last_error && message.status !== "sent" && <p className="basis-full text-danger">{message.last_error}</p>}
-                  </li>
-                ))}
-              </ul>
+              </CardSection>
             )}
+          </section>
+
+          <section className={SETTINGS_CARD}>
+            <CardHeader
+              icon={RouteIcon}
+              title="What is sent where"
+              description="Each route sends alerts or incidents to one Slack channel."
+              aside={
+                <button type="button" className={pillButton} onClick={() => setPage({ route: null })}>
+                  <Plus size={14} aria-hidden="true" />
+                  Add a route
+                </button>
+              }
+            />
+            <CardSection>
+              {overview.routes.length === 0 ? (
+                <EmptyState icon={RouteIcon} title="No routes yet, so nothing is sent">
+                  Add a route to choose which alerts or incidents go to which Slack channel.
+                </EmptyState>
+              ) : (
+                <ul className="space-y-2.5">
+                  {overview.routes.map((route) => (
+                    <li key={route.id} className={`${LIST_ROW} ${route.enabled ? "" : "bg-stage"}`}>
+                      <IconTile icon={route.event === "incident" ? Siren : BellRing} tone={!route.enabled ? "muted" : route.event === "incident" ? "warn" : "primary"} size="sm" />
+                      <div className="min-w-0 flex-1 basis-56">
+                        <p className="flex flex-wrap items-center gap-2 font-semibold">
+                          {route.event === "incident" ? "Incidents" : `Alerts${route.integration_name ? ` from ${route.integration_name}` : ""}${route.min_severity && route.min_severity !== "info" ? `, ${route.min_severity} or worse` : ""}`}
+                          {!route.enabled && <StatusPill tone="muted">Off</StatusPill>}
+                        </p>
+                        <p className="mt-0.5 text-[13px] text-muted">
+                          to <span className="font-medium text-ink">{route.slack_channel_name ? `#${route.slack_channel_name}` : route.slack_channel_id}</span>
+                        </p>
+                      </div>
+                      <button type="button" className={pillButton} disabled={!overview.connection} onClick={() => void act(api.testSlackRoute(route.id), "A test message is on its way. Refresh in a moment to see how it went.")}>
+                        <Send size={14} aria-hidden="true" />
+                        Test
+                      </button>
+                      <button type="button" className={pillButton} onClick={() => setPage({ route })}>
+                        Edit
+                      </button>
+                      <ConfirmButton label="Remove" question="Remove this route?" onConfirm={() => act(api.removeSlackRoute(route.id), "Route removed")} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardSection>
+          </section>
+
+          <section className={SETTINGS_CARD}>
+            <CardHeader
+              icon={History}
+              tone="plain"
+              title="What has been sent"
+              description="The latest 50 messages. One that failed can be sent again; one that was sent never is."
+              aside={
+                <button type="button" className={quietButton} onClick={() => void load()}>
+                  <RefreshCw size={13} aria-hidden="true" />
+                  Refresh
+                </button>
+              }
+            />
+            <CardSection>
+              {overview.messages.length === 0 ? (
+                <EmptyState icon={Send} title="Nothing sent yet">
+                  Messages show here as soon as a route sends one. Use Test on a route to try it.
+                </EmptyState>
+              ) : (
+                <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
+                  {overview.messages.map((message) => {
+                    const status = messageStatus(message);
+                    return (
+                      <li key={message.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface px-4 py-3.5">
+                        <span className="w-20 shrink-0">
+                          <StatusPill tone={status.tone} dot>
+                            {status.label}
+                          </StatusPill>
+                        </span>
+                        <div className="min-w-0 flex-1 basis-56">
+                          <p className="truncate text-[14px]">{message.text}</p>
+                          <time className="mt-0.5 block text-[13px] text-muted" dateTime={message.created_at} title={clockTime(message.created_at)}>
+                            {timeAgo(message.created_at)}
+                          </time>
+                        </div>
+                        {message.status === "failed" && (
+                          <button type="button" className={quietButton} onClick={() => void act(api.retrySlackMessage(message.id), "Trying again")}>
+                            <RotateCw size={13} aria-hidden="true" />
+                            Send again
+                          </button>
+                        )}
+                        {message.last_error && message.status !== "sent" && <p className="basis-full text-[13px] text-danger">{message.last_error}</p>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardSection>
           </section>
         </div>
       )}
@@ -145,14 +211,7 @@ export function SlackSettings({ me, onError }: { me: Me; onError: (caught: unkno
   );
 }
 
-function Back({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className={`${quietButton} -ml-2 mb-3`}>
-      <ArrowLeft size={14} aria-hidden="true" />
-      Slack
-    </button>
-  );
-}
+const code = "rounded-md bg-stage px-1.5 py-0.5 font-mono text-[12px] text-ink";
 
 function Connect(props: { overview: SlackOverview; onBack: () => void; onError: (caught: unknown) => void }) {
   const [token, setToken] = useState("");
@@ -170,48 +229,74 @@ function Connect(props: { overview: SlackOverview; onBack: () => void; onError: 
       setBusy(false);
     }
   }
-  return (
+  const steps = [
     <>
-      <Back onClick={props.onBack} />
-      <PageHeading trail="Slack" title="Connect Slack">
-        You make a Slack app in your own Slack workspace and give us two things from it. Both are kept encrypted and are never shown again.
-      </PageHeading>
-      <ol className={`${CARD} mb-6 max-w-2xl list-decimal space-y-2 px-6 py-5 pl-10 leading-relaxed`}>
-        <li>
-          At api.slack.com/apps, create an app in your workspace. Under OAuth and Permissions give the bot these scopes: <code className="font-mono text-[13px]">chat:write</code>,{" "}
-          <code className="font-mono text-[13px]">users:read</code>, <code className="font-mono text-[13px]">users:read.email</code>, and install it.
-        </li>
-        <li>Invite the app to each Slack channel you want alerts in.</li>
-        <li>
-          For the Acknowledge button, turn on Interactivity with this address: <code className="break-all font-mono text-[13px]">{props.overview.interactions_url}</code>
-        </li>
-        <li>
-          For replies in a Slack thread to come back here as internal replies, turn on Event Subscriptions with this address, and subscribe the bot to{" "}
-          <code className="font-mono text-[13px]">message.channels</code>: <code className="break-all font-mono text-[13px]">{props.overview.events_url}</code>
-        </li>
-      </ol>
-      <form onSubmit={connect} className={`${CARD} max-w-2xl px-6 py-6`}>
-        <label className="block font-medium">
-          Bot token
-          <input type="password" autoComplete="off" className={`${fieldClass} mt-2 font-mono text-[13px]`} value={token} onChange={(event) => setToken(event.target.value)} placeholder="xoxb-…" required />
-        </label>
-        <label className="mt-5 block font-medium">
-          Signing secret
-          <input type="password" autoComplete="off" className={`${fieldClass} mt-2 font-mono text-[13px]`} value={secret} onChange={(event) => setSecret(event.target.value)} required />
-          <span className="mt-1.5 block text-xs font-normal text-muted">Under Basic Information in the Slack app. It lets us check that a request really came from Slack.</span>
-        </label>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="submit" disabled={busy || !token.trim() || !secret.trim()} className={primaryPill}>
-            Connect
-          </button>
+      At api.slack.com/apps, create an app in your workspace. Under OAuth and Permissions give the bot these scopes: <code className={code}>chat:write</code>,{" "}
+      <code className={code}>users:read</code>, <code className={code}>users:read.email</code>, and install it.
+    </>,
+    <>Invite the app to each Slack channel you want alerts in.</>,
+    <>
+      For the Acknowledge button, turn on Interactivity with this address: <code className={`${code} break-all`}>{props.overview.interactions_url}</code>
+    </>,
+    <>
+      For replies in a Slack thread to come back here as internal replies, turn on Event Subscriptions with this address, and subscribe the bot to{" "}
+      <code className={code}>message.channels</code>: <code className={`${code} break-all`}>{props.overview.events_url}</code>
+    </>,
+  ];
+  return (
+    <FormPage
+      back={{ label: "Slack", onClick: props.onBack }}
+      icon={Hash}
+      tone="ink"
+      title="Connect Slack"
+      description="You make a Slack app in your own Slack workspace and give us two things from it."
+      onSubmit={connect}
+      wide
+      note="Both are kept encrypted and are never shown again."
+      actions={
+        <>
           <button type="button" className={pillButton} onClick={props.onBack}>
             Cancel
           </button>
-        </div>
-      </form>
-    </>
+          <button type="submit" disabled={busy || !token.trim() || !secret.trim()} className={primaryPill}>
+            Connect
+          </button>
+        </>
+      }
+    >
+      <div>
+        <p className={FIELD_LABEL}>In Slack</p>
+        <ol className="mt-3 space-y-3">
+          {steps.map((step, index) => (
+            <li key={index} className="flex gap-3 text-[14px] leading-relaxed">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-stage text-xs font-semibold text-muted" aria-hidden="true">
+                {index + 1}
+              </span>
+              <span className="min-w-0">{step}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      <Field label="Bot token">
+        <input type="password" autoComplete="off" className={`${fieldClass} h-11 font-mono text-[13px]`} value={token} onChange={(event) => setToken(event.target.value)} placeholder="xoxb-…" required />
+      </Field>
+      <Field label="Signing secret" hint="Under Basic Information in the Slack app. It lets us check that a request really came from Slack.">
+        <input type="password" autoComplete="off" className={`${fieldClass} h-11 font-mono text-[13px]`} value={secret} onChange={(event) => setSecret(event.target.value)} required />
+      </Field>
+    </FormPage>
   );
 }
+
+const EVENTS = [
+  ["alert", "Alerts"],
+  ["incident", "Incidents"],
+] as const;
+const FLOORS = [
+  ["", "Any severity"],
+  ["warning", "Warning"],
+  ["high", "High"],
+  ["critical", "Critical"],
+] as const;
 
 function RouteForm(props: { route: Route | null; apps: Integration[]; onBack: () => void; onError: (caught: unknown) => void }) {
   const { route } = props;
@@ -235,67 +320,62 @@ function RouteForm(props: { route: Route | null; apps: Integration[]; onBack: ()
     }
   }
   return (
-    <>
-      <Back onClick={props.onBack} />
-      <PageHeading trail="Slack" title={route ? "Change a route" : "Add a route"}>
-        A route says what is sent to one Slack channel. An alert is sent once; what happens to it afterwards is a reply under that message.
-      </PageHeading>
-      <form onSubmit={save} className={`${CARD} max-w-xl px-6 py-6`}>
-        <label className="block font-medium">
-          What to send
-          <select className={`${fieldClass} mt-2`} value={event} onChange={(entry) => setEvent(entry.target.value as "alert" | "incident")}>
-            <option value="alert">Alerts</option>
-            <option value="incident">Incidents: opened, and each update published to customers</option>
-          </select>
-        </label>
-        {event === "alert" && (
-          <div className="mt-5 flex flex-wrap gap-3">
-            <label className="min-w-0 flex-1 basis-48 font-medium">
-              From
-              <select className={`${fieldClass} mt-2`} value={app} onChange={(entry) => setApp(entry.target.value)}>
-                <option value="">Every connected app</option>
-                {props.apps.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="font-medium">
-              At least
-              <select className={`${fieldClass} mt-2 w-40`} value={floor} onChange={(entry) => setFloor(entry.target.value as Severity | "")}>
-                <option value="">Any severity</option>
-                <option value="warning">Warning</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
-              </select>
-            </label>
-          </div>
-        )}
-        <label className="mt-5 block font-medium">
-          Slack channel ID
-          <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={channel} onChange={(entry) => setChannel(entry.target.value)} placeholder="C0123ABCD" required />
-          <span className="mt-1.5 block text-xs font-normal text-muted">In Slack, open the channel's details: the ID is at the bottom. The app must have been invited to the channel.</span>
-        </label>
-        <label className="mt-5 block font-medium">
-          Its name, for your own reference <span className="font-normal text-muted">(optional)</span>
-          <input className={`${fieldClass} mt-2`} value={name} onChange={(entry) => setName(entry.target.value)} placeholder="ops-alerts" maxLength={100} />
-        </label>
-        <div className="mt-5">
-          <label className="flex items-center gap-3 font-medium">
-            <Switch checked={enabled} label="This route is on" onChange={setEnabled} />
-            This route is on
-          </label>
-        </div>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="submit" disabled={busy || !channel.trim()} className={primaryPill}>
-            Save route
-          </button>
+    <FormPage
+      back={{ label: "Slack", onClick: props.onBack }}
+      icon={RouteIcon}
+      title={route ? "Change a route" : "Add a route"}
+      description="A route says what is sent to one Slack channel."
+      onSubmit={save}
+      note="An alert is sent once; what happens to it afterwards is a reply under that message."
+      actions={
+        <>
           <button type="button" className={pillButton} onClick={props.onBack}>
             Cancel
           </button>
+          <button type="submit" disabled={busy || !channel.trim()} className={primaryPill}>
+            Save route
+          </button>
+        </>
+      }
+    >
+      <fieldset>
+        <legend className={FIELD_LABEL}>What to send</legend>
+        <div className="mt-2">
+          <Segmented label="What to send" options={EVENTS} value={event} onChange={setEvent} />
         </div>
-      </form>
-    </>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted">
+          {event === "alert" ? "Alerts from connected apps." : "Incidents: opened, and each update published to customers."}
+        </p>
+      </fieldset>
+      {event === "alert" && (
+        <>
+          <Field label="From">
+            <select className={`${fieldClass} h-11`} value={app} onChange={(entry) => setApp(entry.target.value)}>
+              <option value="">Every connected app</option>
+              {props.apps.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <fieldset>
+            <legend className={FIELD_LABEL}>At least</legend>
+            <div className="mt-2">
+              <Segmented label="At least" options={FLOORS} value={floor} onChange={(next) => setFloor(next as Severity | "")} />
+            </div>
+          </fieldset>
+        </>
+      )}
+      <Field label="Slack channel ID" hint="In Slack, open the channel's details: the ID is at the bottom. The app must have been invited to the channel.">
+        <input className={`${fieldClass} h-11 font-mono text-[13px]`} value={channel} onChange={(entry) => setChannel(entry.target.value)} placeholder="C0123ABCD" required />
+      </Field>
+      <Field label="Its name, for your own reference" optional>
+        <input className={`${fieldClass} h-11 text-[15px]`} value={name} onChange={(entry) => setName(entry.target.value)} placeholder="ops-alerts" maxLength={100} />
+      </Field>
+      <ToggleRow title="This route is on" control={<Switch checked={enabled} label="This route is on" onChange={setEnabled} />}>
+        When off, nothing is sent through it. It is kept for later.
+      </ToggleRow>
+    </FormPage>
   );
 }

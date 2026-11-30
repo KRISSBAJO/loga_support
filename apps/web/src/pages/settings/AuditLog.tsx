@@ -1,14 +1,22 @@
-import { Download } from "lucide-react";
+import { Bot, Download, Filter, KeyRound, ScrollText, SearchX, ShieldUser, UserX, type LucideIcon } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, EmptyState, IconTile, SETTINGS_CARD } from "../../components/SettingsKit.tsx";
 import { api, type AuditEntry, type AuditFacets, type AuditFilter } from "../../lib/api.ts";
-import { pillButton, primaryPill } from "../../lib/ui.tsx";
+import { Avatar, pillButton, primaryPill } from "../../lib/ui.tsx";
 
 // Who changed what in the workspace, and when. It can be read, narrowed and
 // downloaded, never edited: the application itself can only add to it.
 
-const select = "h-10 rounded-xl border border-line bg-surface px-3 text-sm font-medium";
+const select = "h-9 rounded-full border border-line bg-surface pl-3.5 pr-8 text-[13px] font-medium transition-colors hover:border-line-strong";
+/** For an entry with no named person: what did it instead. */
+const ACTOR_ICON: Record<AuditEntry["actor_type"], LucideIcon> = {
+  system: Bot,
+  operator: ShieldUser,
+  api: KeyRound,
+  staff: UserX,
+};
 const PERIODS = [
   { days: 7, label: "Last 7 days" },
   { days: 30, label: "Last 30 days" },
@@ -153,83 +161,116 @@ export function AuditLogSettings({ onError }: { onError: (caught: unknown) => vo
         It can be read and downloaded but not edited, by anyone.
       </PageHeading>
 
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <select aria-label="Period" className={select} value={days} onChange={(event) => setDays(Number(event.target.value))}>
-          {PERIODS.map((period) => (
-            <option key={period.days} value={period.days}>
-              {period.label}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Kind of change" className={select} value={kind} onChange={(event) => setKind(event.target.value)}>
-          <option value="">Everything</option>
-          {facets.kinds.map((item) => (
-            <option key={item} value={item}>
-              {KIND[item] ?? words(item)}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Person" className={select} value={person} onChange={(event) => setPerson(event.target.value)}>
-          <option value="">Anyone</option>
-          {facets.people.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-        <a href={api.auditExportUrl(filter)} download className={`${primaryPill} ml-auto`} onClick={() => window.setTimeout(load, 1500)}>
-          <Download size={15} aria-hidden="true" />
-          Download CSV
-        </a>
-      </div>
+      <section className={SETTINGS_CARD}>
+        <CardHeader
+          icon={ScrollText}
+          tone="ink"
+          title="Activity"
+          description="Newest first. Narrow it by period, kind of change or person."
+          aside={
+            <a href={api.auditExportUrl(filter)} download className={primaryPill} onClick={() => window.setTimeout(load, 1500)}>
+              <Download size={15} aria-hidden="true" />
+              Download CSV
+            </a>
+          }
+        />
 
-      {entries === null && <Loading />}
-      {entries?.length === 0 && <p className="rounded-3xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">Nothing matches.</p>}
-      {entries && entries.length > 0 && (
-        <div className="overflow-hidden rounded-3xl border border-line shadow-card">
-          <table className="w-full">
-            <thead>
-              <tr className="bg-canvas text-left text-xs text-muted">
-                <th className="px-5 py-2.5 font-medium">When</th>
-                <th className="px-3 py-2.5 font-medium">Who</th>
-                <th className="px-3 py-2.5 font-medium">What</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => {
-                const more = details(entry.data);
-                return (
-                  <tr key={entry.id} className="border-t border-line align-top">
-                    <td className="whitespace-nowrap px-5 py-3 text-xs tabular-nums text-muted">
-                      {new Date(entry.created_at).toLocaleString(undefined, {
+        <div className="flex flex-wrap items-center gap-2 border-t border-line bg-stage/40 px-6 py-4 sm:px-7">
+          <Filter size={14} className="mr-1 text-muted" aria-hidden="true" />
+          <select aria-label="Period" className={select} value={days} onChange={(event) => setDays(Number(event.target.value))}>
+            {PERIODS.map((period) => (
+              <option key={period.days} value={period.days}>
+                {period.label}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Kind of change" className={select} value={kind} onChange={(event) => setKind(event.target.value)}>
+            <option value="">Everything</option>
+            {facets.kinds.map((item) => (
+              <option key={item} value={item}>
+                {KIND[item] ?? words(item)}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Person" className={select} value={person} onChange={(event) => setPerson(event.target.value)}>
+            <option value="">Anyone</option>
+            {facets.people.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {entries === null && (
+          <CardSection>
+            <Loading />
+          </CardSection>
+        )}
+        {entries?.length === 0 && (
+          <CardSection>
+            <EmptyState icon={SearchX} title="Nothing matches">
+              Try a longer period, another kind of change, or anyone instead of one person.
+            </EmptyState>
+          </CardSection>
+        )}
+        {entries && entries.length > 0 && (
+          <ul className="divide-y divide-line border-t border-line">
+            {entries.map((entry) => {
+              const more = details(entry.data);
+              const actor =
+                entry.actor_name ??
+                (entry.actor_type === "system" ? "System" : entry.actor_type === "operator" ? "Platform operator" : entry.actor_type === "api" ? "API key" : "Someone removed");
+              const when = new Date(entry.created_at);
+              return (
+                <li key={entry.id} className="flex items-start gap-4 px-6 py-4 sm:px-7">
+                  {entry.actor_name ? (
+                    <Avatar name={entry.actor_name} />
+                  ) : (
+                    <IconTile icon={ACTOR_ICON[entry.actor_type]} tone="muted" size="sm" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[15px] font-semibold leading-snug">{SAID[entry.action] ?? words(entry.action)}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+                      <span className="font-medium text-ink">{actor}</span>
+                      {entry.target_type && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{KIND[entry.target_type] ?? words(entry.target_type)}</span>
+                        </>
+                      )}
+                    </p>
+                    {more && <p className="mt-1 break-words text-[13px] leading-relaxed text-muted">{more}</p>}
+                  </div>
+                  <time dateTime={entry.created_at} className="shrink-0 whitespace-nowrap pt-0.5 text-right text-[13px] tabular-nums text-muted">
+                    {when.toLocaleString(undefined, {
+                      timeZone: facets.timezone,
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                    <span className="block text-xs">
+                      {when.toLocaleString(undefined, {
                         timeZone: facets.timezone,
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
                         hour: "2-digit",
                         minute: "2-digit",
                       })}
-                    </td>
-                    <td className="px-3 py-3 font-medium">
-                      {entry.actor_name ?? (entry.actor_type === "system" ? "System" : entry.actor_type === "operator" ? "Platform operator" : entry.actor_type === "api" ? "API key" : "Someone removed")}
-                    </td>
-                    <td className="px-3 py-3 pr-5">
-                      <span className="block">{SAID[entry.action] ?? words(entry.action)}</span>
-                      {more && <span className="mt-0.5 block break-words text-xs text-muted">{more}</span>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {next && (
-        <button onClick={() => void more()} disabled={loadingMore} className={`${pillButton} mt-4`}>
-          {loadingMore ? "Loading…" : "Show older entries"}
-        </button>
-      )}
-      <p className="mt-4 text-xs text-muted">
+                    </span>
+                  </time>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {next && (
+          <CardSection className="py-4 text-center">
+            <button onClick={() => void more()} disabled={loadingMore} className={pillButton}>
+              {loadingMore ? "Loading…" : "Show older entries"}
+            </button>
+          </CardSection>
+        )}
+      </section>
+      <p className="mt-4 px-1 text-[13px] leading-relaxed text-muted">
         Times are shown in {facets.timezone.replace(/_/g, " ")} time; the download gives them in UTC. Downloading the log is itself recorded here.
       </p>
     </>

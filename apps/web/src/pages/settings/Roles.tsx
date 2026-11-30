@@ -1,16 +1,15 @@
-import { ArrowLeft, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronRight, Info, Layers, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, Field, FIELD_LABEL, FormPage, IconTile, LIST_ROW, SectionHeading, SETTINGS_CARD, StatusPill, ToggleRow } from "../../components/SettingsKit.tsx";
 import { api, type RoleCatalogEntry, type RoleSummary, type RolesOverview } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.tsx";
-import { darkPill, fieldClass, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
+import { darkPill, fieldClass, pillButton, primaryPill, quietButton, Switch } from "../../lib/ui.tsx";
 
 // Roles: named sets of permissions. Two are built in. An administrator can
 // add others, with less than an agent (read-only) or more (an agent who also
 // manages settings), and gives them to people on the People page.
-
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 
 function summary(role: RoleSummary, catalog: readonly RoleCatalogEntry[]): string {
   if (role.permissions.length === catalog.length) return "Everything.";
@@ -45,6 +44,8 @@ export function RolesSettings({ onError }: { onError: (caught: unknown) => void 
     );
   }
 
+  const all = overview ? [...overview.built_in, ...overview.roles] : [];
+
   return (
     <>
       <PageHeading trail="Settings" title="Roles">
@@ -52,54 +53,66 @@ export function RolesSettings({ onError }: { onError: (caught: unknown) => void 
         less than an agent, or more, and give it to them under People.
       </PageHeading>
 
-      <button onClick={() => setOpen("new")} className={`${primaryPill} mb-6`}>
-        <Plus size={16} aria-hidden="true" />
-        New role
-      </button>
-
       {overview === null && <Loading />}
       {overview && (
-        <ul className="space-y-3">
-          {[...overview.built_in, ...overview.roles].map((role) => {
-            const builtIn = role.id === "admin" || role.id === "agent";
-            const body = (
-              <>
-                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-stage">
-                  <ShieldCheck size={17} aria-hidden="true" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-[15px] font-semibold tracking-tight">{role.name}</span>
-                    {builtIn && <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-muted">Built in</span>}
-                  </span>
-                  {role.description && <span className="mt-0.5 block text-muted">{role.description}</span>}
-                  {role.id !== "admin" && <span className="mt-1 block leading-relaxed text-muted">{summary(role, overview.catalog)}</span>}
-                </span>
-                <span className="shrink-0 text-right text-xs text-muted">
-                  <span className="block text-base font-medium tabular-nums text-ink">{role.members}</span>
-                  {role.members === 1 ? "person" : "people"}
-                </span>
-              </>
-            );
-            return (
-              <li key={role.id}>
-                {builtIn ? (
-                  <div className={`${CARD} flex items-start gap-4 px-5 py-4`}>{body}</div>
-                ) : (
-                  <button onClick={() => setOpen(role)} className={`${CARD} flex w-full items-start gap-4 px-5 py-4 text-left transition-colors hover:border-line-strong`}>
-                    {body}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={Layers}
+            tone="ink"
+            title="Roles in this workspace"
+            description={`${all.length} ${all.length === 1 ? "role" : "roles"}: two built in, the rest your own. Open one of yours to change it.`}
+            aside={
+              <button onClick={() => setOpen("new")} className={primaryPill}>
+                <Plus size={16} aria-hidden="true" />
+                New role
+              </button>
+            }
+          />
+          <CardSection>
+            <ul className="space-y-2">
+              {all.map((role) => {
+                const builtIn = role.id === "admin" || role.id === "agent";
+                const body = (
+                  <>
+                    <IconTile icon={ShieldCheck} tone={role.id === "admin" ? "ink" : builtIn ? "plain" : "primary"} size="sm" />
+                    <span className="min-w-0 flex-1 basis-56">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[15px] font-semibold tracking-tight">{role.name}</span>
+                        {builtIn && <StatusPill tone="muted">Built in</StatusPill>}
+                      </span>
+                      {role.description && <span className="mt-0.5 block text-[14px] text-muted">{role.description}</span>}
+                      {role.id !== "admin" && <span className="mt-1 block text-[13px] leading-relaxed text-muted">{summary(role, overview.catalog)}</span>}
+                    </span>
+                    <span className="shrink-0 text-right text-xs text-muted">
+                      <span className="block text-lg font-semibold tabular-nums tracking-tight text-ink">{role.members}</span>
+                      {role.members === 1 ? "person" : "people"}
+                    </span>
+                    {!builtIn && <ChevronRight size={16} className="shrink-0 text-muted" aria-hidden="true" />}
+                  </>
+                );
+                return (
+                  <li key={role.id}>
+                    {builtIn ? (
+                      <div className={`${LIST_ROW}`}>{body}</div>
+                    ) : (
+                      <button onClick={() => setOpen(role)} className={`${LIST_ROW} w-full text-left transition-colors hover:border-line-strong hover:bg-canvas`}>
+                        {body}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </CardSection>
+          <CardSection className="bg-stage">
+            <SectionHeading icon={Info} title="Good to know" />
+            <p className="mt-3 max-w-2xl text-[13px] leading-relaxed text-muted">
+              Managing people and roles is for administrators only and cannot be put in a role, so nobody can give themselves more than they were
+              given. Which desks a person works is set separately, under People. A changed role applies to everyone who holds it straight away.
+            </p>
+          </CardSection>
+        </section>
       )}
-
-      <p className="mt-6 max-w-2xl text-xs leading-relaxed text-muted">
-        Managing people and roles is for administrators only and cannot be put in a role, so nobody can give themselves more than they were
-        given. Which desks a person works is set separately, under People. A changed role applies to everyone who holds it straight away.
-      </p>
     </>
   );
 }
@@ -147,88 +160,89 @@ function RoleEditor(props: { role: RoleSummary | null; overview: RolesOverview; 
   }
 
   return (
-    <form onSubmit={save}>
-      <button type="button" onClick={props.onClose} className={`${pillButton} mb-6`}>
-        <ArrowLeft size={15} aria-hidden="true" />
-        All roles
-      </button>
-      <h1 className="mb-6 text-[2rem] font-medium leading-tight tracking-[-0.035em]">{role ? role.name : "New role"}</h1>
-
-      <section className={`${CARD} space-y-6 px-6 py-6`}>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block font-medium">
-            Name
-            <input className={`${fieldClass} mt-2`} value={name} onChange={(event) => setName(event.target.value)} placeholder="Read only" maxLength={60} required />
-          </label>
-          <label className="block font-medium">
-            Who it is for <span className="font-normal text-muted">(optional)</span>
-            <input className={`${fieldClass} mt-2`} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Auditors and trainees" maxLength={300} />
-          </label>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-          Start from
-          <button type="button" onClick={() => setPermissions([])} className={quietButton}>
-            Read only
-          </button>
-          <button type="button" onClick={() => setPermissions(agent)} className={quietButton}>
-            An agent
-          </button>
-        </div>
-
-        {groups.map((group) => (
-          <fieldset key={group}>
-            <legend className="font-semibold">{group}</legend>
-            <div className="mt-2 divide-y divide-line rounded-2xl border border-line">
-              {overview.catalog
-                .filter((entry) => entry.group === group)
-                .map((entry) => (
-                  <label key={entry.id} className="flex cursor-pointer items-start gap-3 px-4 py-3">
-                    <input type="checkbox" className="mt-1 size-4 shrink-0" checked={permissions.includes(entry.id)} onChange={() => toggle(entry.id)} />
-                    <span className="min-w-0">
-                      <span className="block font-medium">{entry.label}</span>
-                      <span className="mt-0.5 block text-xs leading-relaxed text-muted">{entry.detail}</span>
-                    </span>
-                  </label>
-                ))}
-            </div>
-          </fieldset>
-        ))}
-
-        <p className="rounded-2xl bg-canvas px-4 py-3 text-xs leading-relaxed text-muted">
-          Everyone can read the requests, articles, incidents and organizations of the desks they work, whatever their role. A role holds
-          exactly what is ticked here: it does not add to what an agent has.
-        </p>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" disabled={busy || !name.trim()} className={primaryPill}>
-            {role ? "Save role" : "Add role"}
-          </button>
+    <FormPage
+      back={{ label: "All roles", onClick: props.onClose }}
+      icon={ShieldCheck}
+      title={role ? role.name : "New role"}
+      description={role ? "Change what this role may do. Everyone who holds it gets the change at once." : "A named set of permissions you can give to people under People."}
+      onSubmit={save}
+      wide
+      note={
+        role && (
+          <span className="flex flex-wrap items-center gap-2">
+            {confirmDelete ? (
+              <>
+                <span className="text-[13px] text-ink">Delete this role?</span>
+                <button type="button" disabled={busy} onClick={() => void remove()} className={darkPill}>
+                  Delete
+                </button>
+                <button type="button" onClick={() => setConfirmDelete(false)} className={pillButton}>
+                  Keep
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={() => setConfirmDelete(true)} className={`${quietButton} -ml-2.5`}>
+                <Trash2 size={13} aria-hidden="true" />
+                Delete
+              </button>
+            )}
+          </span>
+        )
+      }
+      actions={
+        <>
           <button type="button" onClick={props.onClose} className={pillButton}>
             Cancel
           </button>
-          {role && (
-            <span className="ml-auto flex items-center gap-2">
-              {confirmDelete ? (
-                <>
-                  <span className="text-xs text-muted">Delete this role?</span>
-                  <button type="button" disabled={busy} onClick={() => void remove()} className={darkPill}>
-                    Delete
-                  </button>
-                  <button type="button" onClick={() => setConfirmDelete(false)} className={pillButton}>
-                    Keep
-                  </button>
-                </>
-              ) : (
-                <button type="button" onClick={() => setConfirmDelete(true)} className={quietButton}>
-                  <Trash2 size={13} aria-hidden="true" />
-                  Delete
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-      </section>
-    </form>
+          <button type="submit" disabled={busy || !name.trim()} className={primaryPill}>
+            {role ? "Save role" : "Add role"}
+          </button>
+        </>
+      }
+    >
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Name">
+          <input className={`${fieldClass} h-11 text-[15px]`} value={name} onChange={(event) => setName(event.target.value)} placeholder="Read only" maxLength={60} required />
+        </Field>
+        <Field label="Who it is for" optional>
+          <input className={`${fieldClass} h-11 text-[15px]`} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Auditors and trainees" maxLength={300} />
+        </Field>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`${FIELD_LABEL} mr-1`}>Start from</span>
+        <button type="button" onClick={() => setPermissions([])} className={pillButton}>
+          Read only
+        </button>
+        <button type="button" onClick={() => setPermissions(agent)} className={pillButton}>
+          An agent
+        </button>
+      </div>
+
+      {groups.map((group) => (
+        <fieldset key={group}>
+          <legend className="w-full">
+            <SectionHeading icon={ShieldCheck} title={group} />
+          </legend>
+          <div className="mt-3 rounded-2xl border border-line px-5 py-4">
+            {overview.catalog
+              .filter((entry) => entry.group === group)
+              .map((entry) => (
+                <ToggleRow key={entry.id} title={entry.label} control={<Switch checked={permissions.includes(entry.id)} label={entry.label} onChange={() => toggle(entry.id)} />}>
+                  {entry.detail}
+                </ToggleRow>
+              ))}
+          </div>
+        </fieldset>
+      ))}
+
+      <p className="flex items-start gap-2.5 rounded-2xl bg-stage px-4 py-3.5 text-[13px] leading-relaxed text-muted">
+        <Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+        <span>
+          Everyone can read the requests, articles, incidents and organizations of the desks they work, whatever their role. A role holds
+          exactly what is ticked here: it does not add to what an agent has.
+        </span>
+      </p>
+    </FormPage>
   );
 }

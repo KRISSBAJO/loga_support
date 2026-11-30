@@ -1,14 +1,14 @@
-import { ArrowLeft, FileUp, TriangleAlert } from "lucide-react";
+import { FileSpreadsheet, FileUp, TriangleAlert, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { BackLink, CardHeader, CardSection, EmptyState, FIELD_LABEL, SETTINGS_CARD, SectionHeading, StatusPill } from "../../components/SettingsKit.tsx";
 import { api, ApiError, type EmployeeImportRow } from "../../lib/api.ts";
-import { pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
+import { pillButton, primaryPill } from "../../lib/ui.tsx";
 
 // Adding a list of employees at once, from a spreadsheet saved as CSV or
 // pasted straight in. The page shows what it understood before anything is
 // sent, and the server takes the whole list or none of it.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const MAX_ROWS = 500;
 
 /** Splits CSV, or cells pasted from a spreadsheet (tabs), into rows of cells. Quoted cells may hold commas and line breaks. */
@@ -87,112 +87,129 @@ export function EmployeeImport(props: { onBack: () => void; onDone: (message: st
 
   return (
     <>
-      <button type="button" onClick={props.onBack} className={`${quietButton} -ml-2 mb-3`}>
-        <ArrowLeft size={14} aria-hidden="true" />
-        Back to employees
-      </button>
+      <BackLink label="Back to employees" onClick={props.onBack} />
       <PageHeading trail="Settings / Employees" title="Import a list">
         Paste rows from a spreadsheet, or choose a CSV file. The columns are name, work email, department and the manager's email. Someone
         already listed is brought up to date, matched by their email.
       </PageHeading>
 
-      <section className={`${CARD} px-6 py-6`}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="font-medium" htmlFor="employee-rows">
-            The list
-          </label>
-          <label className={`${pillButton} cursor-pointer`}>
-            <FileUp size={14} aria-hidden="true" />
-            Choose a CSV file
-            <input
-              type="file"
-              accept=".csv,text/csv,text/plain"
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void file.text().then(setText);
-                event.target.value = "";
-              }}
-            />
-          </label>
-        </div>
-        <textarea
-          id="employee-rows"
-          className="mt-3 min-h-40 w-full rounded-xl border border-line bg-surface px-3 py-2.5 font-mono text-[13px] leading-relaxed placeholder:text-muted"
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            setProblems(null);
-          }}
-          placeholder={"name,email,department,manager email\nGrace Adeyemi,grace@yourcompany.com,Operations,\nFemi Okoro,femi@yourcompany.com,Terminals,grace@yourcompany.com"}
-          spellCheck={false}
+      <section className={`${SETTINGS_CARD} max-w-4xl`}>
+        <CardHeader
+          icon={FileSpreadsheet}
+          title="Your list"
+          description="One person per line. A first row of headings is recognised and skipped."
+          aside={
+            <label className={`${pillButton} cursor-pointer has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink/30`}>
+              <FileUp size={14} aria-hidden="true" />
+              Choose a CSV file
+              <input
+                type="file"
+                accept=".csv,text/csv,text/plain"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void file.text().then(setText);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+          }
         />
 
-        {rows.length > 0 && (
-          <div className="mt-5">
-            <p className="font-medium">
-              {rows.length} {rows.length === 1 ? "person" : "people"} found
-              {rows.length > MAX_ROWS ? <span className="font-normal text-danger"> · at most {MAX_ROWS} at a time</span> : null}
-            </p>
-            <div className="mt-2 overflow-x-auto rounded-xl border border-line">
-              <table className="w-full min-w-[32rem] text-left text-[13px]">
-                <thead className="bg-canvas text-xs text-muted">
-                  <tr>
-                    {["Line", "Name", "Work email", "Department", "Manager"].map((heading) => (
-                      <th key={heading} className="px-3 py-2 font-medium">
-                        {heading}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {rows.slice(0, 8).map((row, index) => (
-                    <tr key={index}>
-                      <td className="px-3 py-2 tabular-nums text-muted">{index + 1}</td>
-                      <td className="px-3 py-2">{row.name || <span className="text-danger">missing</span>}</td>
-                      <td className="px-3 py-2">{row.email || <span className="text-danger">missing</span>}</td>
-                      <td className="px-3 py-2 text-muted">{row.department ?? "—"}</td>
-                      <td className="px-3 py-2 text-muted">{row.manager_email ?? "—"}</td>
+        <CardSection>
+          <label className={FIELD_LABEL} htmlFor="employee-rows">
+            The list
+          </label>
+          <textarea
+            id="employee-rows"
+            className="mt-2 min-h-44 w-full rounded-xl border border-line bg-surface px-4 py-3 font-mono text-[13px] leading-relaxed transition-colors placeholder:text-muted focus:border-ink"
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setProblems(null);
+            }}
+            placeholder={"name,email,department,manager email\nGrace Adeyemi,grace@yourcompany.com,Operations,\nFemi Okoro,femi@yourcompany.com,Terminals,grace@yourcompany.com"}
+            spellCheck={false}
+          />
+        </CardSection>
+
+        <CardSection>
+          {rows.length === 0 ? (
+            <EmptyState icon={Users} title="Nothing to import yet">
+              Paste rows above or choose a CSV file. You'll see here who was found before anything is sent.
+            </EmptyState>
+          ) : (
+            <>
+              <SectionHeading
+                icon={Users}
+                title={`${rows.length} ${rows.length === 1 ? "person" : "people"} found`}
+                aside={rows.length > MAX_ROWS ? <StatusPill tone="danger">At most {MAX_ROWS} at a time</StatusPill> : undefined}
+              />
+              <div className="mt-4 overflow-x-auto rounded-2xl border border-line">
+                <table className="w-full min-w-[32rem] text-left text-[13px]">
+                  <thead className="bg-stage">
+                    <tr>
+                      {["Line", "Name", "Work email", "Department", "Manager"].map((heading) => (
+                        <th key={heading} className={`${FIELD_LABEL} px-4 py-3`}>
+                          {heading}
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {rows.slice(0, 8).map((row, index) => (
+                      <tr key={index}>
+                        <td className="px-4 py-3 tabular-nums text-muted">{index + 1}</td>
+                        <td className="px-4 py-3 font-medium">{row.name || <StatusPill tone="danger">missing</StatusPill>}</td>
+                        <td className="px-4 py-3">{row.email || <StatusPill tone="danger">missing</StatusPill>}</td>
+                        <td className="px-4 py-3 text-muted">{row.department ?? "—"}</td>
+                        <td className="px-4 py-3 text-muted">{row.manager_email ?? "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {(rows.length > 8 || titled) && (
+                <p className="mt-3 text-xs leading-relaxed text-muted">
+                  {rows.length > 8 && `And ${rows.length - 8} more. `}
+                  {titled && "The first row was read as headings. Lines are counted from the first person."}
+                </p>
+              )}
+            </>
+          )}
+
+          {problems && (
+            <div role="alert" className="mt-5 rounded-2xl bg-danger-soft px-5 py-4 text-[13px] text-danger">
+              <p className="flex items-center gap-2 text-[14px] font-semibold">
+                <TriangleAlert size={16} aria-hidden="true" />
+                Nothing was imported. Fix {problems.length === 1 ? "this line" : "these lines"} and try again.
+              </p>
+              <ul className="mt-2.5 space-y-1 pl-6">
+                {problems.map((problem, index) => (
+                  <li key={index}>
+                    <span className="font-semibold">Line {problem.line}:</span> {problem.message}
+                  </li>
+                ))}
+              </ul>
             </div>
-            {rows.length > 8 && <p className="mt-2 text-xs text-muted">And {rows.length - 8} more.</p>}
-            {titled && <p className="mt-2 text-xs text-muted">The first row was read as headings. Lines are counted from the first person.</p>}
-          </div>
-        )}
+          )}
+        </CardSection>
 
-        {problems && (
-          <div role="alert" className="mt-5 rounded-2xl bg-danger-soft px-4 py-3 text-danger">
-            <p className="flex items-center gap-2 font-medium">
-              <TriangleAlert size={15} aria-hidden="true" />
-              Nothing was imported. Fix {problems.length === 1 ? "this line" : "these lines"} and try again.
-            </p>
-            <ul className="mt-2 space-y-1">
-              {problems.map((problem, index) => (
-                <li key={index}>
-                  Line {problem.line}: {problem.message}
-                </li>
-              ))}
-            </ul>
+        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-7 py-4">
+          <p className="max-w-md text-xs leading-relaxed text-muted">
+            Nobody is emailed by an import. Each person signs in to the employee portal with a link sent when they ask for one. A line with no
+            manager leaves the manager someone already has.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={props.onBack} className={pillButton}>
+              Cancel
+            </button>
+            <button type="button" disabled={busy || rows.length === 0 || rows.length > MAX_ROWS} onClick={() => void send()} className={primaryPill}>
+              {busy ? "Importing…" : rows.length > 0 ? `Import ${rows.length} ${rows.length === 1 ? "person" : "people"}` : "Import"}
+            </button>
           </div>
-        )}
-
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="button" disabled={busy || rows.length === 0 || rows.length > MAX_ROWS} onClick={() => void send()} className={primaryPill}>
-            {busy ? "Importing…" : rows.length > 0 ? `Import ${rows.length} ${rows.length === 1 ? "person" : "people"}` : "Import"}
-          </button>
-          <button type="button" onClick={props.onBack} className={pillButton}>
-            Cancel
-          </button>
-        </div>
+        </footer>
       </section>
-
-      <p className="mt-6 max-w-2xl text-xs leading-relaxed text-muted">
-        Nobody is emailed by an import. Each person signs in to the employee portal with a link sent when they ask for one. A line with no
-        manager leaves the manager someone already has.
-      </p>
     </>
   );
 }
