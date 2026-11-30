@@ -1,6 +1,7 @@
 import { hashToken, randomToken, type Pool, type SendStaffSignInLinkPayload } from "@logaxp/db";
 import { BRAND_NAME } from "./brand.ts";
 import type { EmailTransport } from "./email.ts";
+import { actionEmail } from "./emailLayout.ts";
 
 const SIGN_IN_LINK_MINUTES = 15;
 
@@ -32,12 +33,14 @@ export async function sendStaffSignInLink(
     to: payload.email,
     fromName: BRAND_NAME,
     subject: `Your ${BRAND_NAME} sign-in link`,
-    text: [
-      "Use this link to sign in:",
+    ...actionEmail({
+      brand: { name: BRAND_NAME },
+      preview: `Sign in to ${BRAND_NAME}. The link works for ${SIGN_IN_LINK_MINUTES} minutes.`,
+      heading: "Sign in",
+      body: [`Here is the sign-in link you asked for. It takes you straight to your desk on ${BRAND_NAME}.`],
       // The token rides in the fragment, which browsers never send to a server or log.
-      `${webOrigin}/sign-in#token=${token}`,
-      "",
-      `It works once and expires in ${SIGN_IN_LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.`,
-    ].join("\n"),
+      action: { label: "Sign in", url: `${webOrigin}/sign-in#token=${token}` },
+      note: `It works once and expires in ${SIGN_IN_LINK_MINUTES} minutes. If you didn't ask for it, you can ignore this email: nobody can sign in without it.`,
+    }),
   });
 }

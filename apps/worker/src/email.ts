@@ -9,6 +9,8 @@ export interface OutboundEmail {
   fromName: string;
   subject: string;
   text: string;
+  /** The same message laid out, for clients that show HTML. The text stays the whole message for those that do not. */
+  html?: string;
   /** Where a reply goes: the ticket's own reply address. */
   replyTo?: string;
   /** Our Message-ID, so a bounce report can be matched to its notification. */
@@ -37,6 +39,7 @@ export const consoleTransport: EmailTransport = {
         ...(email.replyTo ? [`Reply-To: ${email.replyTo}`] : []),
         ...(email.messageId ? [`Message-ID: ${email.messageId}`] : []),
         `Subject: ${email.subject}`,
+        ...(email.html ? ["(with an HTML version)"] : []),
         "",
         email.text,
         "──────────────────────────────────────────────────────",
@@ -84,6 +87,7 @@ export function mailerTransport(mailer: Transporter, from: string, description: 
         to: email.to,
         subject: email.subject,
         text: email.text,
+        ...(email.html ? { html: email.html } : {}),
         ...(email.replyTo ? { replyTo: email.replyTo } : {}),
         ...(email.messageId ? { messageId: email.messageId } : {}),
       });
