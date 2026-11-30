@@ -1,3 +1,4 @@
+import { QueueTag } from "./QueueTag";
 import {FeedHeader,Sheet,s as feed} from "./FeedChrome";
 import {ChannelSearch} from "./ChannelSearch";
 import {LaterList,ThreadTools} from "./ThreadTools";
@@ -272,7 +273,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
       {route.screen === "Search" && <Text style={s.meta}>Results for {route.query}</Text>}
       {!data.tickets.length && <Text>No matching tickets.</Text>}
       {data.tickets.map(ticket => <Pressable key={ticket.id} accessibilityRole="button" style={s.row} onPress={() => openTicket(ticket.id)}>
-        <Text style={s.meta}>{ticket.reference} · {ticket.status}</Text><Text style={s.title}>{ticket.subject}</Text><Text>{ticket.customer_name}</Text>
+        <Text style={s.meta}>{ticket.reference} · {ticket.status}</Text><Text style={s.title}>{ticket.subject}</Text><Text>{ticket.customer_name}</Text><QueueTag name={ticket.team_name} color={ticket.team_color}/>
       </Pressable>)}
       {data.next_cursor && <Button label="Next page" press={() => open({...route, cursor: data.next_cursor!})}/>}
     </>}
@@ -296,7 +297,7 @@ function Page({origin,profile,route,open,select,expire,draftStore,unread,refresh
           <Text style={s.status}>{data.ticket.status}</Text></View>
         <Text accessibilityRole="header" style={s.subject}>{data.ticket.subject}</Text>
         <Pressable accessibilityRole="button" accessibilityLabel="Open ticket details and actions" onPress={()=>setPanel("details")} style={s.detailsLink}>
-          <Text style={[s.detailLabel,{flexShrink:1}]}>{data.ticket.team_name ?? "No team"}  ·  {data.ticket.assignee_name ?? "Unassigned"}</Text>
+          <QueueTag name={data.ticket.team_name} color={data.ticket.team_color}/><Text style={[s.detailLabel,{flexShrink:1}]}>{data.ticket.assignee_name ?? "Unassigned"}</Text>
           <Text style={s.backText}>Details ›</Text>
         </Pressable>
       </View>

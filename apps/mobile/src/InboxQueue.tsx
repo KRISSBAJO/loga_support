@@ -1,3 +1,4 @@
+import { QueueTag } from "./QueueTag";
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PageData } from "./liveData";
@@ -51,8 +52,8 @@ export function InboxQueue({view, data, query, setQuery, switchQueue, openTicket
     </View>}
     {matches.map(t => <Pressable key={t.id} accessibilityRole="button" onPress={()=>openTicket(t.id)}
       style={({pressed})=>[s.row, pressed && s.pressed]}>
-      <View style={s.copy}><Text style={s.meta}>{t.reference}{t.team_name ? "  ·  " + t.team_name : ""}</Text>
-        <Text style={s.subject}>{t.subject}</Text><Text style={s.name}>{t.customer_name}</Text></View>
+      <View style={s.copy}><Text style={s.meta}>{t.reference}</Text>
+        <Text style={s.subject}>{t.subject}</Text><Text style={s.name}>{t.customer_name}</Text><QueueTag name={t.team_name} color={t.team_color}/></View>
       <Text accessible={false} style={s.arrow}>›</Text>
     </Pressable>)}
     {!!data.next_cursor && <Pressable accessibilityRole="button" onPress={nextPage} style={s.next}>

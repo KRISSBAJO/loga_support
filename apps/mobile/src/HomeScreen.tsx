@@ -1,3 +1,4 @@
+import { QueueTag } from "./QueueTag";
 import React from "react";
 import { Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Activity } from "./liveData";
@@ -10,12 +11,14 @@ import type { Ticket as PreviewTicket } from "./preview";
 
 export type Due = "overdue" | "soon" | "later" | null;
 export type HomeTicket = {
+  priority?: string;
   id: string;
   reference: string;
   subject: string;
   desk: string;
   customer_name: string;
   team_name: string | null;
+  team_color?: string | null;
   next_response_due_at: string | null;
   due: Due;
 };
@@ -188,6 +191,16 @@ export function HomeScreen(props: Props) {
   const tickets = filter === "unassigned" ? summary.unassigned : filter === "due"
     ? summary.next.filter(ticket => ticket.due === "overdue" || ticket.due === "soon")
     : summary.next;
+  const groups = new Map<string, HomeTicket[]>();
+  for (const ticket of tickets) {
+    const at = ticket.next_response_due_at ? new Date(ticket.next_response_due_at) : null;
+    const label = ticket.due === "overdue" ? "Overdue" : ticket.due === "soon" ? "Due within an hour"
+      : at ? (at.toDateString() === now.toDateString() ? "Later today" : "Upcoming") : "No deadline";
+    const group = groups.get(label) ?? [];
+    group.push(ticket);
+    groups.set(label, group);
+  }
+  const inboxCount = filter === "unassigned" ? counts.unassigned : counts.mine;
   const partial = filter === "unassigned" ? summary.partial?.unassignedMore : summary.partial?.mineMore;
   const empty = filter === "unassigned" ? "No unassigned requests." : filter === "due"
     ? "Nothing overdue or due in the next hour." : "No assigned requests waiting on your reply.";
@@ -293,39 +306,6 @@ export function HomeScreen(props: Props) {
         </Text>
       )}
 
-      <View>
-        <View style={s.filters} accessibilityRole="tablist">
-          {filters.map(item => (
-            <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: filter === item.key }}
-              onPress={() => setFilter(item.key)} style={[s.filter, filter === item.key && s.activeFilter]}>
-              <Text style={[s.filterText, filter === item.key && s.selectedText]}>{item.label} {item.count}{item.more ? "+" : ""}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <SectionHead title={filter === "mine" ? "Needs attention" : filter === "due" ? "Upcoming and overdue" : "Needs an owner"}
-          action="Inbox" onAction={() => props.openInbox(filter === "unassigned" ? "unassigned" : "mine")} />
-        <View style={s.card}>
-          {tickets.length === 0 && <Text style={s.empty}>{partial ? "No matching requests in this preview. Open Inbox for the full queue." : empty}</Text>}
-          {tickets.map((ticket, index) => (
-            <View key={ticket.id} style={[s.ticketRow, index > 0 && s.lineRule]}>
-              <Pressable accessibilityRole="button" onPress={() => props.openTicket(ticket.id, ticket.desk)} style={s.ticketLink}>
-                <View style={s.grow}>
-                  <Text style={s.lineTitle} numberOfLines={2}>{ticket.subject}</Text>
-                  <Text style={s.lineBody} numberOfLines={2}>{[ticket.customer_name, ticket.team_name].filter(Boolean).join(" · ")}</Text>
-                  {ticket.due && <Text style={[s.deadline, { color: DUE_TONE[ticket.due].ink }]}>{dueLabel(ticket)}</Text>}
-                </View>
-                <Text accessible={false} style={s.chevron}>›</Text>
-              </Pressable>
-              {filter === "unassigned" && props.take && (
-                <Tap label={"Take " + ticket.subject} disabled={!canAct || busy} onPress={() => props.take!(ticket.id)} style={s.take}>
-                  <Text style={s.takeText}>Take</Text>
-                </Tap>
-              )}
-            </View>
-          ))}
-        </View>
-      </View>
-
       {/* What people said to me. */}
       {summary.activity.length > 0 && (
         <View>
@@ -370,6 +350,46 @@ export function HomeScreen(props: Props) {
           </ScrollView>
         </View>
       )}
+
+      <View>
+        <View style={s.filters} accessibilityRole="tablist">
+          {filters.map(item => (
+            <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: filter === item.key }}
+              onPress={() => setFilter(item.key)} style={[s.filter, filter === item.key && s.activeFilter]}>
+              <Text style={[s.filterText, filter === item.key && s.selectedText]}>{item.label} {item.count}{item.more ? "+" : ""}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <SectionHead title={filter === "mine" ? "Needs attention" : filter === "due" ? "Upcoming and overdue" : "Needs an owner"}
+          action={filter === "unassigned" ? "View all " + inboxCount + (partial ? "+" : "") + " unassigned" : "View all " + inboxCount + (partial ? "+" : "") + " assigned"} onAction={() => props.openInbox(filter === "unassigned" ? "unassigned" : "mine")} />
+        <View style={s.card}>
+          {tickets.length === 0 && <Text style={s.empty}>{partial ? "No matching requests in this preview. Open Inbox for the full queue." : empty}</Text>}
+          {Array.from(groups, ([label, rows]) => {
+            const commonTime = label === "Later today" && rows.length > 1 && rows.every(t => dueLabel(t) === dueLabel(rows[0]));
+            return <View key={label}>
+              <Text accessibilityRole="header" style={s.groupLabel}>{commonTime ? dueLabel(rows[0]) : label}</Text>
+              {rows.map((ticket, index) => (
+            <View key={ticket.id} style={[s.ticketRow, index > 0 && s.lineRule]}>
+              <Pressable accessibilityRole="button" onPress={() => props.openTicket(ticket.id, ticket.desk)} style={s.ticketLink}>
+                <View style={s.grow}>
+                  <Text style={s.lineTitle} numberOfLines={2}>{ticket.subject}</Text>
+                  <View style={s.queueMeta}><Text style={s.lineBody}>{ticket.customer_name}</Text><QueueTag name={ticket.team_name} color={ticket.team_color}/></View>
+                  {ticket.priority === "urgent" && <Text style={s.urgent}>Urgent</Text>}
+                  {ticket.due && !commonTime && <Text style={[s.deadline, { color: DUE_TONE[ticket.due].ink }]}>{dueLabel(ticket)}</Text>}
+                </View>
+                <Text accessible={false} style={s.chevron}>›</Text>
+              </Pressable>
+              {filter === "unassigned" && props.take && (
+                <Tap label={"Take " + ticket.subject} disabled={!canAct || busy} onPress={() => props.take!(ticket.id)} style={s.take}>
+                  <Text style={s.takeText}>Take</Text>
+                </Tap>
+              )}
+            </View>
+              ))}
+            </View>;
+          })}
+        </View>
+      </View>
 
       {/* Why the phone is silent. */}
       {(pausedUntil || quietUntil) && (
@@ -449,7 +469,7 @@ export function previewSummary(tickets: PreviewTicket[], unread: boolean): HomeS
   };
 }
 
-const serif = Platform.select({ ios: "Georgia", android: "serif", web: "Georgia, serif" });
+const sans = Platform.select({ ios: "System", android: "sans-serif", web: "system-ui, sans-serif" });
 const INK = "#2B2030";
 const SOFT = "#6F6474";
 const LINE = "#ECE6EE";
@@ -463,13 +483,13 @@ const s = StyleSheet.create({
   muted: { color: SOFT, fontSize: 13, marginTop: -12 },
 
   greeting: { flexDirection: "row", alignItems: "center", gap: 16 },
-  eyebrow: { fontSize: 11, fontWeight: "700", letterSpacing: 1.4, color: "#8B7A93" },
-  hello: { fontFamily: serif, fontSize: 34, lineHeight: 40, letterSpacing: -1.1, color: INK, marginTop: 6 },
+  eyebrow: { fontSize: 11, fontWeight: "600", letterSpacing: 1.4, color: "#8B7A93" },
+  hello: { fontFamily: sans, fontSize: 30, fontWeight: "500", lineHeight: 36, letterSpacing: -1.1, color: INK, marginTop: 6 },
   subhello: { fontSize: 14, color: SOFT, marginTop: 4 },
 
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "#E9DEF3" },
   avatarSand: { backgroundColor: "#F3EADB" },
-  avatarText: { fontSize: 14, fontWeight: "700", color: "#4A3558", letterSpacing: 0.3 },
+  avatarText: { fontSize: 14, fontWeight: "600", color: "#4A3558", letterSpacing: 0.3 },
 
   search: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingLeft: 4, paddingRight: 14, borderRadius: 26, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE },
   searchButton: { width: 46, minHeight: 48, alignItems: "center", justifyContent: "center" },
@@ -482,7 +502,7 @@ const s = StyleSheet.create({
   pulseDot: { width: 10, height: 10, borderRadius: 5 },
 
   onCall: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, paddingVertical: 14, borderRadius: 20, backgroundColor: "#E8F5EE", borderWidth: 1, borderColor: "#CFE9DB" },
-  onCallTitle: { fontSize: 15, fontWeight: "700", color: "#17573A" },
+  onCallTitle: { fontSize: 15, fontWeight: "600", color: "#17573A" },
   onCallDetail: { fontSize: 13, color: "#2F6E52", marginTop: 2 },
   onCallQuiet: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 4, marginTop: -8 },
   onCallQuietDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#B4A9BA" },
@@ -492,12 +512,12 @@ const s = StyleSheet.create({
   alertBar: { width: 5, backgroundColor: "#C2382B" },
   alertBody: { flex: 1, padding: 18, gap: 6 },
   alertTop: { flexDirection: "row", alignItems: "center", gap: 9 },
-  alertKicker: { fontSize: 11, fontWeight: "700", letterSpacing: 1.1, color: "#A12F23" },
-  alertTitle: { fontSize: 19, lineHeight: 25, fontWeight: "700", letterSpacing: -0.4, color: "#3A1612", marginTop: 4 },
+  alertKicker: { fontSize: 11, fontWeight: "600", letterSpacing: 1.1, color: "#A12F23" },
+  alertTitle: { fontSize: 19, lineHeight: 25, fontWeight: "600", letterSpacing: -0.4, color: "#3A1612", marginTop: 4 },
   alertMeta: { fontSize: 13, color: "#7C4A43" },
   alertActions: { flexDirection: "row", gap: 10, marginTop: 10 },
   alertPrimary: { minHeight: 46, paddingHorizontal: 20, borderRadius: 14, justifyContent: "center", backgroundColor: "#A82E22" },
-  alertPrimaryText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
+  alertPrimaryText: { color: "#FFFFFF", fontWeight: "600", fontSize: 15 },
   alertSecondary: { minHeight: 46, paddingHorizontal: 20, borderRadius: 14, justifyContent: "center", borderWidth: 1, borderColor: "#E9BFB8", backgroundColor: "#FFFFFF" },
   alertSecondaryText: { color: "#8A2A20", fontWeight: "600", fontSize: 15 },
 
@@ -505,21 +525,24 @@ const s = StyleSheet.create({
   filter: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "center", paddingVertical: 8, borderBottomWidth: 2, borderColor: "transparent" },
   activeFilter: { borderColor: "#9874BC" },
   filterText: { color: SOFT, fontSize: 13, fontWeight: "500", textAlign: "center" },
-  selectedText: { color: INK, fontWeight: "700" },
+  selectedText: { color: INK, fontWeight: "600" },
   ticketRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   ticketLink: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 16, minHeight: 64 },
+  queueMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4 },
+  groupLabel: { color: SOFT, fontWeight: "500", paddingTop: 14, fontSize: 13 },
+  urgent: { color: "#953E31", fontSize: 12, fontWeight: "500", marginTop: 4 },
   deadline: { fontSize: 12, marginTop: 7, fontWeight: "600" },
   empty: { paddingVertical: 20, fontSize: 14, color: SOFT },
 
   sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12, paddingHorizontal: 2 },
-  sectionTitle: { fontFamily: serif, fontSize: 24, letterSpacing: -0.7, color: INK },
+  sectionTitle: { fontFamily: sans, fontSize: 20, fontWeight: "500", letterSpacing: -0.3, color: INK },
   sectionLink: { minHeight: 30, justifyContent: "center" },
-  sectionLinkText: { fontSize: 13, fontWeight: "700", color: "#6C4A86" },
+  sectionLinkText: { fontSize: 13, fontWeight: "600", color: "#6C4A86" },
 
   card: { borderRadius: 14, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE, paddingHorizontal: 16 },
   line: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 16, minHeight: 72 },
   lineRule: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#E4DCE7" },
-  lineTitle: { fontSize: 16, lineHeight: 21, fontWeight: "600", letterSpacing: -0.2, color: INK },
+  lineTitle: { fontFamily: sans, fontSize: 16, lineHeight: 22, fontWeight: "400", letterSpacing: 0, color: INK },
   lineBody: { fontSize: 13, color: SOFT, marginTop: 3 },
   lineChip: { marginTop: 8 },
   lineTime: { fontSize: 12, color: "#8A8190", fontWeight: "600" },
@@ -528,17 +551,17 @@ const s = StyleSheet.create({
   bleed: { marginHorizontal: -18 },
   channels: { gap: 10, paddingHorizontal: 18, paddingBottom: 4 },
   channel: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46, paddingLeft: 14, paddingRight: 8, borderRadius: 23, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE, maxWidth: 220 },
-  channelHash: { fontFamily: serif, fontSize: 18, color: "#8B6AA5" },
+  channelHash: { fontFamily: sans, fontSize: 18, color: "#8B6AA5" },
   channelName: { fontSize: 15, fontWeight: "600", color: INK, flexShrink: 1 },
   count: { minWidth: 26, height: 26, paddingHorizontal: 7, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: "#6C4A86" },
-  countText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF" },
+  countText: { fontSize: 12, fontWeight: "600", color: "#FFFFFF" },
 
   take: { minHeight: 40, paddingHorizontal: 16, borderRadius: 13, justifyContent: "center", backgroundColor: "#EFE5F7" },
-  takeText: { fontSize: 14, fontWeight: "700", color: "#4A2F5E" },
+  takeText: { fontSize: 14, fontWeight: "600", color: "#4A2F5E" },
 
   quiet: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14, borderRadius: 18, backgroundColor: "#F2EEF4" },
   moon: { width: 16, height: 16, borderRadius: 8, backgroundColor: "#7A6A85", overflow: "hidden" },
   moonCut: { position: "absolute", top: -3, right: -4, width: 14, height: 14, borderRadius: 7, backgroundColor: "#F2EEF4" },
   quietText: { flex: 1, fontSize: 13, lineHeight: 18, color: "#54485C" },
-  quietAction: { fontSize: 13, fontWeight: "700", color: "#6C4A86" },
+  quietAction: { fontSize: 13, fontWeight: "600", color: "#6C4A86" },
 });

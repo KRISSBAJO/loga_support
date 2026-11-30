@@ -14,7 +14,7 @@ export type Route =
   | { screen: "Channel"; id: string; name: string; cursor?: string }
   | { screen: "Thread"; id: string; channel: string; focus?: string };
 
-type Ticket = { id: string; reference: string; subject: string; customer_name: string; team_name: string | null; waiting_on: string; status: string };
+type Ticket = { id: string; reference: string; subject: string; customer_name: string; team_name: string | null; team_color?: string | null; waiting_on: string; status: string };
 type TicketDetail = Ticket & { contact_id: string; customer_email: string | null; customer_email_notifications: boolean; customer_email_undeliverable: boolean; assignee_id: string | null; assignee_name: string | null; resolution_reason: string | null; messages: Message[] };
 type Message = { id: string; author_name: string; visibility: "public" | "internal"; body: string | null; redacted: boolean; reply_to_id: string | null };
 export type Member = {id:string; display_name:string; role:string};
