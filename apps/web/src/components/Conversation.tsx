@@ -215,9 +215,19 @@ export function Conversation(props: Props) {
     void api.presence(ticket.id, isTyping ? "typing" : "viewing").catch(() => undefined);
   }, [ticket.id, isTyping]);
 
+  // A reply to the customer is read back once before it goes: what they will see, and whether they are emailed.
+  // Notes for the team go at once. Changing the text or the mode goes back to writing.
+  const [reviewing, setReviewing] = useState(false);
+  useEffect(() => setReviewing(false), [draft, mode, ticket.id]);
+  const emailed = !ticket.customer_email_undeliverable && !!ticket.customer_email;
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (!draft.trim()) return;
+    if (mode === "public" && !reviewing) {
+      setReviewing(true);
+      return;
+    }
     setSending(true);
     // Only a team-only note carries mentions and answers another note.
     const note = mode === "internal";
@@ -227,6 +237,7 @@ export function Conversation(props: Props) {
     setReplyTo(null);
     setAiDraft(null);
     uploads.clear();
+    setReviewing(false);
     setSending(false);
   }
 
@@ -624,17 +635,29 @@ export function Conversation(props: Props) {
                 </p>
               )}
               {/* Typing @ offers people and teams only in a note for the team. A reply to the customer mentions nobody. */}
-              <MentionArea
-                value={draft}
-                onChange={setDraft}
-                people={internal ? mentionable : []}
-                picked={picked}
-                onPicked={setPicked}
-                rows={3}
-                label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
-                placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see. Type @ to ask a colleague or a team."}
-                className="bare block max-h-64 min-h-24 w-full resize-y bg-transparent px-5 py-3.5 text-[15px] leading-relaxed outline-none placeholder:text-muted"
-              />
+              {reviewing ? (
+                <div role="region" aria-label="Review your reply" className="px-5 py-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Read it once more. This is what {customer} will see</p>
+                  <div className="mt-2.5 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-line bg-stage px-4 py-3 text-[15px] leading-relaxed">{draft.trim()}</div>
+                  <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                    <Mail size={12} className="shrink-0" aria-hidden="true" />
+                    {emailed ? `${customer} is emailed at ${ticket.customer_email}.` : `Shown in the help center only. No email can be sent.`}
+                    {uploads.files.length > 0 && ` ${uploads.files.length} ${uploads.files.length === 1 ? "file goes" : "files go"} with it.`}
+                  </p>
+                </div>
+              ) : (
+                <MentionArea
+                  value={draft}
+                  onChange={setDraft}
+                  people={internal ? mentionable : []}
+                  picked={picked}
+                  onPicked={setPicked}
+                  rows={3}
+                  label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
+                  placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see. Type @ to ask a colleague or a team."}
+                  className="bare block max-h-64 min-h-24 w-full resize-y bg-transparent px-5 py-3.5 text-[15px] leading-relaxed outline-none placeholder:text-muted"
+                />
+              )}
 
               {(aiDraft || uploads.files.length > 0 || uploads.error !== null) && (
                 <div className="px-5 pb-3">
@@ -705,6 +728,11 @@ export function Conversation(props: Props) {
                         : `Visible to ${customer}, who is notified by email.`}
                   </span>
                 </p>
+                {reviewing && (
+                  <button type="button" className={pillButton} disabled={sending} onClick={() => setReviewing(false)}>
+                    Edit
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={sending || !draft.trim()}
@@ -714,8 +742,8 @@ export function Conversation(props: Props) {
                       : primaryPill
                   }
                 >
-                  {mode === "public" ? "Send reply" : "Add note"}
-                  {mode === "public" && <SendHorizontal size={15} aria-hidden="true" />}
+                  {mode === "internal" ? "Add note" : !reviewing ? "Review reply" : emailed ? "Send reply and email" : "Post reply"}
+                  {mode === "public" && reviewing && <SendHorizontal size={15} aria-hidden="true" />}
                 </button>
               </div>
             </div>

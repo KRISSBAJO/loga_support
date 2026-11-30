@@ -7,7 +7,7 @@ import { CARD_BAND, EmptyState, FIELD_LABEL, Field, FormPage, IconTile, SETTINGS
 import { api, ApiError, can, type DirectoryPerson, type DirectoryTeam, type Me } from "../lib/api.ts";
 import { DESK_LABEL } from "../lib/desk.ts";
 import { toast } from "../lib/toast.tsx";
-import { Avatar, fieldClass, pillButton, primaryPill, QueueTag } from "../lib/ui.tsx";
+import { Avatar, fieldClass, pillButton, primaryPill, QUEUE_COLORS, QueueTag, type QueueColor } from "../lib/ui.tsx";
 
 // The directory: who is on the team, what each person looks after, who works
 // each queue and who to go to when its work is stuck.
@@ -175,8 +175,8 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
                             <dl className="mt-4 space-y-3 border-t border-line pt-4">
                               {person.queues.length > 0 && (
                                 <TagGroup label="Queues">
-                                  {person.queues.map((queue) => (
-                                    <QueueTag key={queue} name={queue} color={null} />
+                                  {(person.queue_tags ?? person.queues.map((name) => ({ name, color: null as string | null }))).map((queue) => (
+                                    <QueueTag key={queue.name} name={queue.name} color={queue.color} />
                                   ))}
                                 </TagGroup>
                               )}
@@ -220,7 +220,13 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
                       <li key={team.id} className={SETTINGS_CARD}>
                         <div className={`flex flex-wrap items-start justify-between gap-4 ${CARD_BAND}`}>
                           <div className="flex min-w-0 flex-1 basis-72 items-start gap-4">
-                            <IconTile icon={UsersRound} tone="plain" />
+                            <span
+                              className="grid size-11 shrink-0 place-items-center rounded-2xl"
+                              style={{ backgroundColor: QUEUE_COLORS[(team.color ?? "slate") as QueueColor]?.soft, color: QUEUE_COLORS[(team.color ?? "slate") as QueueColor]?.ink }}
+                              aria-hidden="true"
+                            >
+                              <UsersRound size={19} />
+                            </span>
                             <div className="min-w-0">
                               <p className="flex flex-wrap items-center gap-2">
                                 <span className="text-[15px] font-semibold tracking-tight">{team.name}</span>
