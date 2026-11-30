@@ -15,6 +15,7 @@ import {
   Siren,
   Bell,
   BriefcaseBusiness,
+  CalendarDays,
   CircleDashed,
   Headset,
   Hourglass,
@@ -90,6 +91,8 @@ interface Props {
   onOpenSearch: () => void;
   onOpenViews: () => void;
   onOpenActivity: () => void;
+  /** The desk's calendar: what comes due, who is on call, reminders. */
+  onOpenCalendar: () => void;
   onOpenChannels: (channelId?: string, threadId?: string) => void;
   onOpenDirectory: () => void;
   onOpenReports: () => void;
@@ -98,7 +101,7 @@ interface Props {
   onOpenCustomers: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, alertsWaiting, onOpenAlerts, onOpenSearch, onOpenViews, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, alertsWaiting, onOpenAlerts, onOpenSearch, onOpenViews, onOpenActivity, onOpenCalendar, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [pages, setPages] = useState<string[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -306,6 +309,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           <NavHeading collapsed={collapsed}>Team</NavHeading>
           <div className="space-y-0.5">
             <NavItem collapsed={collapsed} icon={AtSign} label="Activity" count={activityWaiting > 0 ? activityWaiting : null} active={false} onClick={onOpenActivity} />
+            <NavItem collapsed={collapsed} icon={CalendarDays} label="Calendar" count={null} active={false} onClick={onOpenCalendar} />
             <NavItem collapsed={collapsed} icon={BellRing} label="Alerts" count={alertsWaiting > 0 ? alertsWaiting : null} active={false} onClick={onOpenAlerts} />
             <NavItem collapsed={collapsed} icon={Bookmark} label="Views" count={null} active={false} onClick={onOpenViews} />
             <NavItem collapsed={collapsed} icon={ScanSearch} label="Search everything" count={null} active={false} onClick={onOpenSearch} />

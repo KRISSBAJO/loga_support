@@ -400,6 +400,22 @@ It refreshes on every live signal and on pull to refresh, shows the page's own s
 
 **Limits worth knowing.** It has been checked in a browser preview with sample data and through the app's live test, not on a phone. No new native modules were added, so it can go out as an over-the-air update to the current build; that is also why there are no haptics, no swipe gestures and no icon library yet (each needs a new store build). The app is light only (`userInterfaceStyle: light`), so there is no dark mode.
 
+## Calendar
+
+Team, **Calendar**: the desk's own time in one place, and a place to act on it.
+
+- **What it shows**, all from data the desk already has: replies and resolutions coming due (late ones in red, coloured by queue), your reminders, who is on call each day and who covers, who is away, closed hours and holidays, planned work from connected apps, incidents and alerts.
+- **Views**: Week (the default), Day, Month and Agenda, in the workspace's time zone, weeks starting Monday. Filters by kind and by queue, and Only mine.
+- **My day**: whether you are on call and until when, what is due on you today (late first), your reminders, and your next handover.
+- **Acting from it**: open anything in a side sheet; hand a request to someone; move a reminder (In 1 hour, Tomorrow 09:00, Next Monday 09:00 or any time); add or remove cover on a rota. The same by dragging: a reminder onto another time, a request onto a person, a person onto a day's on-call lane.
+- **Pressure line**: how many replies fall due each hour of the week, with the busiest hour named and closed hours shaded, so a crunch is seen before it happens.
+- **Month heatmap**: past days tinted by volume and missed targets, coming days by what is already due.
+- **Subscribe**: a private address for Google Calendar, Outlook or Apple Calendar with your own on-call turns and reminders, named by reference, never with what customers wrote. Replacing it stops the old one.
+
+`GET /v1/agent/calendar`, `/v1/agent/calendar/history` and the feed are in `apps/api/src/routes/calendar.ts`, tested in `apps/api/test/calendar.test.ts`; the page is `apps/web/src/pages/Calendar.tsx` with its parts in `apps/web/src/components/calendar/`. Migration `0051_calendar_feed.sql`. The contract for the mobile app is section 18 of `docs/api/agent-api.md`.
+
+**Limits worth knowing.** Away has an end date but no start, so someone away shows from today. The feed is read every few hours by the calendar apps, not instantly. Planned work has no page of its own to open. Meetings and team events are deliberately not part of it.
+
 ## Site admin
 
 For the people who run the platform, at `/ops`. It is switched on by setting `OPERATOR_ACCESS_KEY` (32 characters or more).
