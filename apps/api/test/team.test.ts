@@ -155,7 +155,7 @@ describe("invitations", () => {
     assert.match(invitation.email!.subject, /Admin invited you to Team A/);
 
     const shown = await lookup(invitation.token!);
-    assert.deepEqual(shown.json(), { workspace: { name: "Team A" }, email, role: "agent", needs_password: true });
+    assert.deepEqual(shown.json(), { workspace: { name: "Team A" }, email, role: "agent", needs_password: true, name: null });
 
     assert.equal((await accept(invitation.token!)).statusCode, 422, "a new person must choose a password");
     assert.equal((await accept(invitation.token!, { password: "short" })).statusCode, 400);
@@ -214,6 +214,64 @@ describe("invitations", () => {
     assert.equal(duplicate.statusCode, 409, duplicate.body);
     assert.equal((await call("POST", a.admin, "/v1/admin/invitations", { email: "not-an-address", role: "agent" })).statusCode, 400);
     assert.equal((await call("POST", a.admin, "/v1/admin/invitations", { email: "x@example.com", role: "owner" })).statusCode, 400);
+  });
+
+  test("a whole list at once: previewed first, then invited, each line with its reason, into their queues", async () => {
+    const queueName = `Billing ${unique()}`;
+    const billing = await call("POST", a.admin, "/v1/admin/queues", { name: queueName });
+    assert.equal(billing.statusCode, 201, billing.body);
+    const queue = { id: (billing.json() as { id: string }).id, name: queueName };
+    const waiting = `waiting-${unique()}@example.com`;
+    await invite(a, waiting);
+    const fresh = Array.from({ length: 3 }, () => `bulk-${unique()}@example.com`);
+    const rows = [
+      { email: fresh[0], name: "Ada Brooks", queues: [queue.name.toUpperCase()] },
+      { email: ` ${fresh[1]!.toUpperCase()} `, role: "Administrator" },
+      { email: fresh[2], name: "Sam Ortiz" },
+      { email: fresh[0] },
+      { email: "not an address" },
+      { email: a.agentEmail },
+      { email: waiting },
+      { email: `q-${unique()}@example.com`, queues: ["Nowhere"] },
+      { email: `r-${unique()}@example.com`, role: "owner" },
+    ];
+    assert.equal((await call("POST", a.agent, "/v1/admin/invitations/bulk", { rows })).statusCode, 403);
+    assert.equal((await call("POST", a.admin, "/v1/admin/invitations/bulk", { rows, team_ids: [b.workspaceId] })).statusCode, 422, "a queue from nowhere");
+
+    const preview = await call("POST", a.admin, "/v1/admin/invitations/bulk", { rows, dry_run: true });
+    assert.equal(preview.statusCode, 200, preview.body);
+    const outcomes = (preview.json().rows as { outcome: string }[]).map((row) => row.outcome);
+    assert.deepEqual(outcomes, ["invite", "invite", "invite", "listed_twice", "invalid_email", "already_member", "already_invited", "unknown_queue", "bad_role"]);
+    assert.equal(preview.json().rows[1].role, "admin");
+    assert.ok(!(await people(a)).invitations.some((entry) => fresh.includes(entry.email)), "a preview saves nothing");
+
+    const sent = await call("POST", a.admin, "/v1/admin/invitations/bulk", { rows, dry_run: false });
+    assert.deepEqual([sent.json().invited, sent.json().left_out], [3, 6]);
+    const pending = (await people(a)).invitations as unknown as { id: string; email: string; name: string | null; role: string; queues: string[] }[];
+    const ada = pending.find((entry) => entry.email === fresh[0])!;
+    assert.deepEqual([ada.name, ada.queues, pending.find((entry) => entry.email === fresh[1])!.role], ["Ada Brooks", [queue.name], "admin"]);
+
+    // The emails go out steadily: queued for later, not all at once.
+    const queued = await ownerPool.query<{ later: number }>(
+      `SELECT count(*) FILTER (WHERE j.run_at > now())::int AS later
+         FROM graphile_worker._private_jobs j JOIN graphile_worker._private_tasks t ON t.id = j.task_id
+        WHERE t.identifier = 'send_staff_invitation' AND j.payload->>'invitationId' = ANY ($1)`,
+      [pending.filter((entry) => fresh.includes(entry.email)).map((entry) => entry.id)],
+    );
+    assert.ok(queued.rows[0]!.later >= 2, "all but the first are spaced out");
+
+    // Ada joins: her name is offered, and she lands in Billing.
+    const link = await emailed(a, ada.id);
+    assert.equal((await lookup(link.token!)).json().name, "Ada Brooks");
+    const joined = await accept(link.token!, { display_name: "Ada Brooks", password: `ada-${unique()}-password` });
+    assert.equal(joined.statusCode, 204, joined.body);
+    const overview = (await call("GET", a.admin, "/v1/admin/queues")).json() as { queues: { id: string; member_ids: string[] }[]; members: { id: string; display_name: string }[] };
+    const adaId = overview.members.find((member) => member.display_name === "Ada Brooks")!.id;
+    assert.ok(overview.queues.find((entry) => entry.id === queue.id)!.member_ids.includes(adaId), "she is in the queue she was invited to");
+
+    // Everyone still waiting gets a fresh link.
+    const again = await call("POST", a.admin, "/v1/admin/invitations/resend-waiting");
+    assert.ok(again.json().sent >= 3, again.body);
   });
 });
 

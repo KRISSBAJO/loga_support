@@ -331,7 +331,7 @@ export interface ImportRow {
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const MAX_IMPORT_ROWS = 500;
+export const MAX_IMPORT_ROWS = 5000;
 
 /**
  * Adds a file's worth of employees, or brings the ones already listed up to
@@ -374,24 +374,60 @@ export async function importEmployees(tx: Tx, actor: Actor, rows: ImportRow[]): 
     });
   }
 
-  let added = 0;
-  let updated = 0;
-  for (const row of clean) {
-    const existing = known.get(row.email);
-    if (existing) {
-      await saveEmployee(tx, actor, existing, { name: row.name, department: row.department });
-      updated += 1;
-    } else {
-      known.set(row.email, (await saveEmployee(tx, actor, null, { name: row.name, email: row.email, department: row.department })).id);
-      added += 1;
-    }
+  // The whole list in a few statements, not a few per person: thousands of people take seconds.
+  const fresh = clean.filter((row) => !known.has(row.email));
+  const already = clean.filter((row) => known.has(row.email));
+  const column = <K extends keyof (typeof clean)[number]>(rows: typeof clean, key: K) => rows.map((row) => row[key]);
+
+  if (fresh.length > 0) {
+    const application = await tx.query<{ id: string }>("SELECT id FROM applications WHERE slug = $1", [EMPLOYEE_APP_SLUG]);
+    if (!application.rows[0]) throw new DomainError(422, "desk_not_enabled", "Turn on the employee desk first.");
+    const added = await tx.query<{ id: string; email: string }>(
+      `WITH input AS (SELECT * FROM unnest($2::text[], $3::text[], $4::text[]) AS r(email, name, department)),
+            made AS (INSERT INTO contacts (workspace_id, email, display_name) SELECT $1, email, name FROM input RETURNING id, email::text AS email),
+            known_as AS (INSERT INTO contact_identities (workspace_id, contact_id, application_id, external_user_id)
+                         SELECT $1, made.id, $5, 'employee:' || made.email FROM made),
+            listed AS (INSERT INTO employees (workspace_id, contact_id, department)
+                       SELECT $1, made.id, input.department FROM made JOIN input ON input.email = made.email
+                       RETURNING id, contact_id)
+       SELECT listed.id, lower(made.email) AS email FROM listed JOIN made ON made.id = listed.contact_id`,
+      [actor.workspaceId, column(fresh, "email"), column(fresh, "name"), column(fresh, "department"), application.rows[0].id],
+    );
+    for (const row of added.rows) known.set(row.email, row.id);
+    await tx.query(
+      `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, data)
+       SELECT $1, 'staff', $2, 'employee.added', 'employee', id, '{"fields":["name","email","department"],"by":"import"}'::jsonb FROM unnest($3::uuid[]) AS id`,
+      [actor.workspaceId, actor.membershipId, added.rows.map((row) => row.id)],
+    );
+  }
+  if (already.length > 0) {
+    const ids = already.map((row) => known.get(row.email)!);
+    await tx.query(
+      `UPDATE contacts c SET display_name = r.name
+         FROM unnest($1::uuid[], $2::text[]) AS r(id, name) JOIN employees e ON e.id = r.id
+        WHERE c.id = e.contact_id`,
+      [ids, column(already, "name")],
+    );
+    await tx.query("UPDATE employees e SET department = r.department FROM unnest($1::uuid[], $2::text[]) AS r(id, department) WHERE e.id = r.id", [
+      ids,
+      column(already, "department"),
+    ]);
+    await tx.query(
+      `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, target_type, target_id, data)
+       SELECT $1, 'staff', $2, 'employee.updated', 'employee', id, '{"fields":["name","department"],"by":"import"}'::jsonb FROM unnest($3::uuid[]) AS id`,
+      [actor.workspaceId, actor.membershipId, ids],
+    );
   }
   // Managers last, when everyone in the file exists. A line with no manager leaves the one already set.
-  for (const row of clean) {
-    if (row.managerEmail) await tx.query("UPDATE employees SET manager_id = $2 WHERE id = $1", [known.get(row.email), known.get(row.managerEmail)]);
+  const managed = clean.filter((row) => row.managerEmail);
+  if (managed.length > 0) {
+    await tx.query("UPDATE employees e SET manager_id = r.manager FROM unnest($1::uuid[], $2::uuid[]) AS r(id, manager) WHERE e.id = r.id", [
+      managed.map((row) => known.get(row.email)!),
+      managed.map((row) => known.get(row.managerEmail!)!),
+    ]);
   }
-  await audit(tx, actor, "employees.imported", { type: "workspace", id: actor.workspaceId }, { added, updated });
-  return { added, updated };
+  await audit(tx, actor, "employees.imported", { type: "workspace", id: actor.workspaceId }, { added: fresh.length, updated: already.length });
+  return { added: fresh.length, updated: already.length };
 }
 
 // --- Handing approvals to a colleague while away -----------------------------------------
