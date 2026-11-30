@@ -1,7 +1,8 @@
-import { ArrowLeft, Copy, KeyRound, Pencil } from "lucide-react";
+import { Copy, Globe, KeyRound, Link2, Pencil, Settings2, ShieldAlert, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, Field, FIELD_LABEL, FormPage, SectionHeading, Segmented, SETTINGS_CARD, StatusPill, ToggleRow } from "../../components/SettingsKit.tsx";
 import { api, type Me, type RoleSummary, type SsoOverview } from "../../lib/api.ts";
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
@@ -10,14 +11,12 @@ import { darkPill, fieldClass, pillButton, primaryPill, quietButton, Switch } fr
 // Single sign-on: the workspace's staff sign in through its own identity
 // provider. The page shows what is set; the form opens only to change it.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
-
 function Copyable({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 flex items-center gap-2">
-        <span className="min-w-0 truncate font-mono text-[13px]">{value}</span>
+      <p className={FIELD_LABEL}>{label}</p>
+      <p className="mt-2 flex items-center gap-2 rounded-xl bg-stage py-1.5 pl-3.5 pr-1.5">
+        <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{value}</span>
         <button
           type="button"
           className={quietButton}
@@ -34,9 +33,9 @@ function Copyable({ label, value }: { label: string; value: string }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-t border-line py-3 first:border-t-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className="min-w-0 text-right font-medium">{children}</dd>
+    <div className="grid gap-x-8 gap-y-1 py-3.5 first:pt-0 last:pb-0 sm:grid-cols-[13rem_1fr] [&+&]:border-t [&+&]:border-line">
+      <dt className="text-[14px] text-muted">{label}</dt>
+      <dd className="min-w-0 text-[14px] font-medium leading-relaxed">{children}</dd>
     </div>
   );
 }
@@ -90,89 +89,112 @@ export function SingleSignOnSettings({ me, onError }: { me: Me; onError: (caught
 
       {overview === null && <Loading />}
 
-      {overview && !connection && (
-        <section className={`${CARD} px-6 py-8 text-center`}>
-          <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-stage">
-            <KeyRound size={20} aria-hidden="true" />
-          </span>
-          <p className="mt-4 text-lg font-medium tracking-tight">Not set up</p>
-          <p className="mx-auto mt-2 max-w-md leading-relaxed text-muted">
-            You will need an application at your provider, set up for OpenID Connect or for SAML. Give the provider this workspace's
-            addresses, shown below, and bring back what it gives you.
-          </p>
-          <button onClick={() => setEditing(true)} className={`${primaryPill} mt-5`}>
-            Set up single sign-on
-          </button>
-        </section>
-      )}
-
-      {overview && connection && (
-        <section className={`${CARD} px-6 py-5`}>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${connection.enabled ? "bg-verified-soft text-verified" : "bg-sunken text-muted"}`}>
-              {connection.enabled ? "On" : "Switched off"}
-            </span>
-            <button onClick={() => setEditing(true)} className={pillButton}>
-              <Pencil size={14} aria-hidden="true" />
-              Edit
-            </button>
-          </div>
-          <dl>
-            <Row label="Provider">
-              <span className="break-all font-mono text-[13px]">{connection.protocol === "saml" ? connection.saml_idp_issuer : connection.issuer}</span>
-            </Row>
-            <Row label="Spoken to by">{connection.protocol === "saml" ? "SAML 2.0" : "OpenID Connect"}</Row>
-            {connection.protocol === "saml" && overview.saml.certificate_expires_at && (
-              <Row label="Provider's certificate">
-                {Date.parse(overview.saml.certificate_expires_at) - Date.now() < 30 * 86_400_000 ? (
-                  <span className="text-danger">Runs out {clockTime(overview.saml.certificate_expires_at)}. Paste the new one before then.</span>
-                ) : (
-                  `Good until ${new Date(overview.saml.certificate_expires_at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`
-                )}
-              </Row>
-            )}
-            <Row label="Who may sign in">Anyone the provider vouches for at {connection.email_domains.join(", ")}</Row>
-            <Row label="People not on the team yet">
-              {connection.auto_provision
-                ? `Added as ${roles.find((role) => role.id === connection.default_custom_role_id)?.name ?? "an agent"} when they first sign in`
-                : "Turned away until an administrator invites them"}
-            </Row>
-            <Row label="Passwords">{connection.enforced ? "Agents must use single sign-on. Administrators may still use a password." : "Still allowed for everyone"}</Row>
-            <Row label="Last used">{connection.last_sign_in_at ? clockTime(connection.last_sign_in_at) : "Not yet"}</Row>
-          </dl>
-        </section>
-      )}
-
       {overview && (
-        <section className={`${CARD} mt-6 grid gap-5 px-6 py-5 sm:grid-cols-2`}>
-          {connection?.protocol !== "saml" && <Copyable label="OpenID Connect: redirect address, to give your provider" value={overview.callback_url} />}
-          {connection?.protocol !== "oidc" && (
-            <>
-              <Copyable label="SAML: reply address (ACS URL), to give your provider" value={overview.saml.acs_url} />
-              <Copyable label="SAML: this workspace's name (entity ID, or audience)" value={overview.saml.entity_id} />
-            </>
+        <div className="space-y-6">
+          {!connection && (
+            <section className={SETTINGS_CARD}>
+              <CardHeader
+                icon={KeyRound}
+                tone="plain"
+                title="Not set up"
+                description="You will need an application at your provider, set up for OpenID Connect or for SAML. Give the provider this workspace's addresses, shown below, and bring back what it gives you."
+                meta={<StatusPill tone="muted">Off</StatusPill>}
+                aside={
+                  <button onClick={() => setEditing(true)} className={primaryPill}>
+                    Set up single sign-on
+                  </button>
+                }
+              />
+            </section>
           )}
-          <Copyable label="Sign-in address, to give your team" value={overview.sign_in_url} />
-        </section>
-      )}
 
-      {connection && (
-        <div className="mt-6 flex flex-wrap items-center gap-2">
-          {confirmRemove ? (
-            <>
-              <span className="text-muted">Remove it? People added through it keep their place but will need a sign-in link.</span>
-              <button onClick={() => void remove()} className={darkPill}>
-                Remove
-              </button>
-              <button onClick={() => setConfirmRemove(false)} className={pillButton}>
-                Keep
-              </button>
-            </>
-          ) : (
-            <button onClick={() => setConfirmRemove(true)} className={quietButton}>
-              Remove single sign-on
-            </button>
+          {connection && (
+            <section className={SETTINGS_CARD}>
+              <CardHeader
+                icon={KeyRound}
+                tone={connection.enabled ? "good" : "muted"}
+                title="Your identity provider"
+                description={connection.protocol === "saml" ? "Connected through SAML 2.0." : "Connected through OpenID Connect."}
+                meta={
+                  connection.enabled ? (
+                    <StatusPill tone="good" dot>
+                      On
+                    </StatusPill>
+                  ) : (
+                    <StatusPill tone="muted">Switched off</StatusPill>
+                  )
+                }
+                aside={
+                  <button onClick={() => setEditing(true)} className={pillButton}>
+                    <Pencil size={14} aria-hidden="true" />
+                    Edit
+                  </button>
+                }
+              />
+              <CardSection>
+                <SectionHeading icon={SlidersHorizontal} title="How it is set" />
+                <dl className="mt-4">
+                  <Row label="Provider">
+                    <span className="break-all font-mono text-[13px]">{connection.protocol === "saml" ? connection.saml_idp_issuer : connection.issuer}</span>
+                  </Row>
+                  <Row label="Spoken to by">{connection.protocol === "saml" ? "SAML 2.0" : "OpenID Connect"}</Row>
+                  {connection.protocol === "saml" && overview.saml.certificate_expires_at && (
+                    <Row label="Provider's certificate">
+                      {Date.parse(overview.saml.certificate_expires_at) - Date.now() < 30 * 86_400_000 ? (
+                        <span className="text-danger">Runs out {clockTime(overview.saml.certificate_expires_at)}. Paste the new one before then.</span>
+                      ) : (
+                        `Good until ${new Date(overview.saml.certificate_expires_at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}`
+                      )}
+                    </Row>
+                  )}
+                  <Row label="Who may sign in">Anyone the provider vouches for at {connection.email_domains.join(", ")}</Row>
+                  <Row label="People not on the team yet">
+                    {connection.auto_provision
+                      ? `Added as ${roles.find((role) => role.id === connection.default_custom_role_id)?.name ?? "an agent"} when they first sign in`
+                      : "Turned away until an administrator invites them"}
+                  </Row>
+                  <Row label="Passwords">{connection.enforced ? "Agents must use single sign-on. Administrators may still use a password." : "Still allowed for everyone"}</Row>
+                  <Row label="Last used">{connection.last_sign_in_at ? clockTime(connection.last_sign_in_at) : "Not yet"}</Row>
+                </dl>
+              </CardSection>
+              <CardSection>
+                <div className="flex flex-wrap items-center gap-2">
+                  {confirmRemove ? (
+                    <>
+                      <span className="mr-1 text-[14px] text-muted">Remove it? People added through it keep their place but will need a sign-in link.</span>
+                      <button onClick={() => void remove()} className={darkPill}>
+                        Remove
+                      </button>
+                      <button onClick={() => setConfirmRemove(false)} className={pillButton}>
+                        Keep
+                      </button>
+                    </>
+                  ) : (
+                    <button onClick={() => setConfirmRemove(true)} className={`${quietButton} -ml-2.5`}>
+                      <Trash2 size={13} aria-hidden="true" />
+                      Remove single sign-on
+                    </button>
+                  )}
+                </div>
+              </CardSection>
+            </section>
           )}
+
+          <section className={SETTINGS_CARD}>
+            <CardHeader icon={Link2} tone="plain" title="Addresses" description="What your provider needs from this workspace, and the address your team signs in at." />
+            <CardSection>
+              <div className="grid gap-6 sm:grid-cols-2">
+                {connection?.protocol !== "saml" && <Copyable label="OpenID Connect: redirect address, to give your provider" value={overview.callback_url} />}
+                {connection?.protocol !== "oidc" && (
+                  <>
+                    <Copyable label="SAML: reply address (ACS URL), to give your provider" value={overview.saml.acs_url} />
+                    <Copyable label="SAML: this workspace's name (entity ID, or audience)" value={overview.saml.entity_id} />
+                  </>
+                )}
+                <Copyable label="Sign-in address, to give your team" value={overview.sign_in_url} />
+              </div>
+            </CardSection>
+          </section>
         </div>
       )}
     </>
@@ -226,113 +248,109 @@ function ConnectionForm(props: {
   }
 
   const toggle = (label: string, detail: string, checked: boolean, onChange: (next: boolean) => void) => (
-    <div className="flex items-start justify-between gap-4 border-t border-line py-4 first:border-t-0">
-      <div className="min-w-0">
-        <p className="font-medium">{label}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">{detail}</p>
-      </div>
-      <Switch checked={checked} label={label} onChange={onChange} />
-    </div>
+    <ToggleRow title={label} control={<Switch checked={checked} label={label} onChange={onChange} />}>
+      {detail}
+    </ToggleRow>
   );
+  const mono = `${fieldClass} h-11 font-mono text-[13px]`;
 
   return (
-    <form onSubmit={save}>
-      <button type="button" onClick={() => props.onClose()} className={`${pillButton} mb-6`}>
-        <ArrowLeft size={15} aria-hidden="true" />
-        Single sign-on
-      </button>
-      <h1 className="mb-6 text-[2rem] font-medium leading-tight tracking-[-0.035em]">{existing ? "Edit the connection" : "Set up single sign-on"}</h1>
-
-      <section className={`${CARD} space-y-5 px-6 py-6`}>
-        <div>
-          <p className="font-medium">How your provider is set up</p>
-          <div role="radiogroup" aria-label="How your provider is set up" className="mt-2 flex flex-wrap gap-2">
-            {(
-              [
-                ["oidc", "OpenID Connect"],
-                ["saml", "SAML 2.0"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={protocol === value}
-                onClick={() => setProtocol(value)}
-                className={`h-10 rounded-full border px-4 font-medium transition-colors ${protocol === value ? "border-ink bg-ink text-white" : "border-line-strong hover:bg-canvas"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {existing && existing.protocol !== protocol && (
-            <p className="mt-2 text-xs leading-relaxed text-muted">Saving replaces the {existing.protocol === "saml" ? "SAML" : "OpenID Connect"} connection you have now.</p>
-          )}
+    <FormPage
+      back={{ label: "Single sign-on", onClick: () => props.onClose() }}
+      icon={KeyRound}
+      title={existing ? "Edit the connection" : "Set up single sign-on"}
+      description="Tell us where your identity provider is, who may sign in through it, and what happens to people it sends."
+      onSubmit={save}
+      wide
+      note="Saving asks the provider to answer at that address first."
+      actions={
+        <>
+          <button type="button" onClick={() => props.onClose()} className={pillButton}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || !domains.trim() || (protocol === "saml" ? !entryPoint.trim() || !idpIssuer.trim() || !certificate.trim() : !issuer.trim() || !clientId.trim() || (!existing && !secret))} className={primaryPill}>
+            {busy ? "Checking the provider…" : "Save"}
+          </button>
+        </>
+      }
+    >
+      <div>
+        <p className={FIELD_LABEL}>How your provider is set up</p>
+        <div className="mt-2">
+          <Segmented
+            label="How your provider is set up"
+            options={[
+              ["oidc", "OpenID Connect"],
+              ["saml", "SAML 2.0"],
+            ]}
+            value={protocol}
+            onChange={setProtocol}
+          />
         </div>
+        {existing && existing.protocol !== protocol && (
+          <p className="mt-2 text-xs leading-relaxed text-muted">Saving replaces the {existing.protocol === "saml" ? "SAML" : "OpenID Connect"} connection you have now.</p>
+        )}
+      </div>
+
+      <div className="space-y-6">
+        <SectionHeading icon={Settings2} title="Your provider" />
         {protocol === "saml" && (
           <>
-            <div className="grid gap-4 rounded-2xl bg-canvas p-4 sm:grid-cols-2">
+            <div className="grid gap-5 rounded-2xl border border-line p-5 sm:grid-cols-2">
               <Copyable label="Reply address (ACS URL), to give your provider" value={props.overview.saml.acs_url} />
               <Copyable label="This workspace's name (entity ID, or audience)" value={props.overview.saml.entity_id} />
             </div>
-            <label className="block font-medium">
-              Sign-in address at your provider
-              <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={entryPoint} onChange={(event) => setEntryPoint(event.target.value)} placeholder="https://your-provider.example/app/sso/saml" required />
-              <span className="mt-1.5 block text-xs font-normal text-muted">Often called the SSO URL or SAML endpoint. It must be an https address.</span>
-            </label>
-            <label className="block font-medium">
-              Your provider's name for itself
-              <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={idpIssuer} onChange={(event) => setIdpIssuer(event.target.value)} placeholder="http://www.okta.com/exk123" required />
-              <span className="mt-1.5 block text-xs font-normal text-muted">Often called the issuer or the identity provider's entity ID. Copy it exactly.</span>
-            </label>
-            <label className="block font-medium">
-              Your provider's signing certificate
+            <Field label="Sign-in address at your provider" hint="Often called the SSO URL or SAML endpoint. It must be an https address.">
+              <input className={mono} value={entryPoint} onChange={(event) => setEntryPoint(event.target.value)} placeholder="https://your-provider.example/app/sso/saml" required />
+            </Field>
+            <Field label="Your provider's name for itself" hint="Often called the issuer or the identity provider's entity ID. Copy it exactly.">
+              <input className={mono} value={idpIssuer} onChange={(event) => setIdpIssuer(event.target.value)} placeholder="http://www.okta.com/exk123" required />
+            </Field>
+            <Field label="Your provider's signing certificate" hint="The X.509 certificate, pasted whole. It is public, not a secret. When your provider replaces it, paste the new one here.">
               <textarea
-                className="mt-2 min-h-32 w-full rounded-xl border border-line bg-surface px-3 py-2.5 font-mono text-[12px] font-normal leading-relaxed placeholder:text-muted"
+                className="min-h-32 w-full rounded-xl border border-line bg-surface px-3 py-2.5 font-mono text-[12px] font-normal leading-relaxed placeholder:text-muted"
                 value={certificate}
                 onChange={(event) => setCertificate(event.target.value)}
                 placeholder="-----BEGIN CERTIFICATE-----"
                 spellCheck={false}
                 required
               />
-              <span className="mt-1.5 block text-xs font-normal text-muted">
-                The X.509 certificate, pasted whole. It is public, not a secret. When your provider replaces it, paste the new one here.
-              </span>
-            </label>
+            </Field>
           </>
         )}
         {protocol === "oidc" && (
-          <label className="block font-medium">
-            Issuer address
-            <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={issuer} onChange={(event) => setIssuer(event.target.value)} placeholder="https://accounts.google.com" required />
-            <span className="mt-1.5 block text-xs font-normal text-muted">Exactly as your provider shows it. It must be an https address.</span>
-          </label>
+          <Field label="Issuer address" hint="Exactly as your provider shows it. It must be an https address.">
+            <input className={mono} value={issuer} onChange={(event) => setIssuer(event.target.value)} placeholder="https://accounts.google.com" required />
+          </Field>
         )}
-        <div className={protocol === "oidc" ? "grid gap-4 sm:grid-cols-2" : "hidden"}>
-          <label className="block font-medium">
-            Client ID
-            <input className={`${fieldClass} mt-2 font-mono text-[13px]`} value={clientId} onChange={(event) => setClientId(event.target.value)} required={protocol === "oidc"} />
-          </label>
-          <label className="block font-medium">
-            Client secret
+        <div className={protocol === "oidc" ? "grid gap-5 sm:grid-cols-2" : "hidden"}>
+          <Field label="Client ID">
+            <input className={mono} value={clientId} onChange={(event) => setClientId(event.target.value)} required={protocol === "oidc"} />
+          </Field>
+          <Field label="Client secret">
             <input
               type="password"
               autoComplete="off"
-              className={`${fieldClass} mt-2 font-mono text-[13px]`}
+              className={mono}
               value={secret}
               onChange={(event) => setSecret(event.target.value)}
               placeholder={existing?.protocol === "oidc" ? "Leave empty to keep the one saved" : ""}
               required={protocol === "oidc" && existing?.protocol !== "oidc"}
             />
-          </label>
+          </Field>
         </div>
-        <label className="block font-medium">
-          Email domains that may sign in
-          <input className={`${fieldClass} mt-2`} value={domains} onChange={(event) => setDomains(event.target.value)} placeholder="yourcompany.com" required />
-          <span className="mt-1.5 block text-xs font-normal text-muted">Someone at any other domain is turned away, whatever the provider says.</span>
-        </label>
+      </div>
 
-        <div className="rounded-2xl border border-line px-4">
+      <div className="space-y-6">
+        <SectionHeading icon={Globe} title="Who may sign in" />
+        <Field label="Email domains that may sign in" hint="Someone at any other domain is turned away, whatever the provider says.">
+          <input className={`${fieldClass} h-11 text-[15px]`} value={domains} onChange={(event) => setDomains(event.target.value)} placeholder="yourcompany.com" required />
+        </Field>
+      </div>
+
+      <div>
+        <SectionHeading icon={ShieldAlert} title="Behaviour" />
+        <div className="mt-3 rounded-2xl border border-line px-5 py-4">
           {toggle("Switched on", "Off keeps the settings but nobody can sign in this way.", enabled, setEnabled)}
           {toggle(
             "Add people as they arrive",
@@ -347,31 +365,20 @@ function ConnectionForm(props: {
             setEnforced,
           )}
         </div>
+      </div>
 
-        {autoProvision && props.roles.length > 0 && (
-          <label className="block font-medium">
-            Role for people added this way
-            <select className="mt-2 h-10 w-full rounded-xl border border-line bg-surface px-3 text-sm font-medium" value={roleId} onChange={(event) => setRoleId(event.target.value)}>
-              <option value="">Agent</option>
-              {props.roles.map((role) => (
-                <option key={role.id} value={role.id}>
-                  {role.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="submit" disabled={busy || !issuer.trim() || !clientId.trim() || !domains.trim() || (!existing && !secret)} className={primaryPill}>
-            {busy ? "Checking the provider…" : "Save"}
-          </button>
-          <button type="button" onClick={() => props.onClose()} className={pillButton}>
-            Cancel
-          </button>
-          <p className="text-xs text-muted">Saving asks the provider to answer at that address first.</p>
-        </div>
-      </section>
-    </form>
+      {autoProvision && props.roles.length > 0 && (
+        <Field label="Role for people added this way">
+          <select className={`${fieldClass} h-11 font-medium`} value={roleId} onChange={(event) => setRoleId(event.target.value)}>
+            <option value="">Agent</option>
+            {props.roles.map((role) => (
+              <option key={role.id} value={role.id}>
+                {role.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </FormPage>
   );
 }

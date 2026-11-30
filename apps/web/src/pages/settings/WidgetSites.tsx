@@ -1,16 +1,15 @@
-import { ArrowLeft, AppWindow, Pencil } from "lucide-react";
+import { AppWindow, Globe, Info, ListChecks, Pencil } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, EmptyState, FIELD_LABEL, FormPage, IconTile, SectionHeading, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
 import { api } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.tsx";
-import { darkPill, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
+import { darkPill, pillButton, primaryPill } from "../../lib/ui.tsx";
 
 // Which sites may show the help center inside their own pages. With no list,
 // any site may. With one, the help center will not draw itself inside a page
 // that is not on it.
-
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 
 export function WidgetSitesSettings({ onError }: { onError: (caught: unknown) => void }) {
   const [sites, setSites] = useState<string[] | null | undefined>(undefined);
@@ -46,21 +45,31 @@ export function WidgetSitesSettings({ onError }: { onError: (caught: unknown) =>
 
   if (sites !== undefined && editing) {
     return (
-      <>
-        <button type="button" onClick={() => setEditing(false)} className={`${quietButton} -ml-2 mb-3`}>
-          <ArrowLeft size={14} aria-hidden="true" />
-          Back to widget
-        </button>
-        <PageHeading trail="Settings / Widget" title="Sites that may show your widget">
-          The addresses of the sites your widget is on. Anywhere else, the help center will refuse to open inside the page.
-        </PageHeading>
-        <form onSubmit={submit} className={`${CARD} max-w-xl px-6 py-6`}>
-          <label className="block font-medium" htmlFor="widget-sites">
+      <FormPage
+        back={{ label: "Back to widget", onClick: () => setEditing(false) }}
+        icon={AppWindow}
+        title="Sites that may show your widget"
+        description="The addresses of the sites your widget is on. Anywhere else, the help center will refuse to open inside the page."
+        onSubmit={submit}
+        note="A site on a different subdomain is a different site, so list each one. Up to twenty."
+        actions={
+          <>
+            <button type="button" onClick={() => setEditing(false)} className={pillButton}>
+              Cancel
+            </button>
+            <button type="submit" disabled={busy || typed.length === 0} className={primaryPill}>
+              Save
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className={`${FIELD_LABEL} block`} htmlFor="widget-sites">
             One site on each line
           </label>
           <textarea
             id="widget-sites"
-            className="mt-2 min-h-36 w-full rounded-xl border border-line bg-surface px-3 py-2.5 font-mono text-[13px] leading-relaxed placeholder:text-muted"
+            className="mt-2 min-h-40 w-full rounded-xl border border-line bg-surface px-3.5 py-3 font-mono text-[13px] leading-relaxed placeholder:text-muted"
             value={text}
             onChange={(event) => setText(event.target.value)}
             placeholder={"https://www.yourcompany.com\nhttps://app.yourcompany.com"}
@@ -68,20 +77,12 @@ export function WidgetSitesSettings({ onError }: { onError: (caught: unknown) =>
             autoFocus
             required
           />
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            The address alone, without a page: https://www.yourcompany.com. A site on a different subdomain is a different site, so list each
-            one. Up to twenty.
+          <p className="mt-1.5 text-xs leading-relaxed text-muted">
+            The address alone, without a page: https://www.yourcompany.com.
+            {typed.length > 0 && ` ${typed.length} ${typed.length === 1 ? "site" : "sites"} listed.`}
           </p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || typed.length === 0} className={primaryPill}>
-              Save
-            </button>
-            <button type="button" onClick={() => setEditing(false)} className={pillButton}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      </>
+        </div>
+      </FormPage>
     );
   }
 
@@ -94,65 +95,94 @@ export function WidgetSitesSettings({ onError }: { onError: (caught: unknown) =>
       {sites === undefined && <Loading />}
 
       {sites !== undefined && (
-        <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-stage">
-            <AppWindow size={19} aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1 basis-64">
-            <p className="text-xs text-muted">The widget may be shown on</p>
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={AppWindow}
+            tone={sites === null ? "plain" : "good"}
+            title={sites === null ? "Any site" : `${sites.length} ${sites.length === 1 ? "site" : "sites"}`}
+            description={
+              sites === null
+                ? "Anyone can put your widget on their page. Customers still have to sign in to see anything of theirs."
+                : "The widget opens only inside pages on these sites. Anywhere else, it refuses to draw itself."
+            }
+            meta={
+              sites === null ? (
+                <StatusPill tone="muted" dot>
+                  Open to any site
+                </StatusPill>
+              ) : (
+                <StatusPill tone="good" dot>
+                  Limited to your list
+                </StatusPill>
+              )
+            }
+            aside={
+              <button
+                onClick={() => {
+                  setText((sites ?? []).join("\n"));
+                  setEditing(true);
+                }}
+                className={sites === null ? primaryPill : pillButton}
+              >
+                {sites !== null && <Pencil size={14} aria-hidden="true" />}
+                {sites === null ? "Choose sites" : "Change"}
+              </button>
+            }
+          />
+
+          <CardSection>
+            <SectionHeading icon={ListChecks} title="The widget may be shown on" />
             {sites === null ? (
-              <>
-                <p className="mt-1 text-lg font-medium tracking-tight">Any site</p>
-                <p className="mt-2 leading-relaxed text-muted">
-                  Anyone can put your widget on their page. Customers still have to sign in to see anything of theirs.
-                </p>
-              </>
+              <div className="mt-4">
+                <EmptyState icon={Globe} title="No list of sites yet">
+                  Choose the sites your widget is on, and the help center will refuse to open inside any other page.
+                </EmptyState>
+              </div>
             ) : (
-              <ul className="mt-2 space-y-1">
+              <ul className="mt-4 divide-y divide-line overflow-hidden rounded-2xl border border-line">
                 {sites.map((site) => (
-                  <li key={site} className="break-all font-mono text-[13px]">
-                    {site}
+                  <li key={site} className="flex items-center gap-4 bg-surface px-4 py-3.5">
+                    <IconTile icon={Globe} tone="plain" size="sm" />
+                    <span className="min-w-0 flex-1 break-all font-mono text-[13px] text-ink">{site}</span>
+                    <StatusPill tone="good">Allowed</StatusPill>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
-          <button
-            onClick={() => {
-              setText((sites ?? []).join("\n"));
-              setEditing(true);
-            }}
-            className={sites === null ? primaryPill : pillButton}
-          >
-            {sites !== null && <Pencil size={14} aria-hidden="true" />}
-            {sites === null ? "Choose sites" : "Change"}
-          </button>
+          </CardSection>
+
+          {sites && (
+            <CardSection className="flex flex-wrap items-center justify-between gap-3">
+              {opening ? (
+                <>
+                  <span className="text-[13px] text-muted">Any site will be able to show your widget.</span>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setOpening(false)} className={pillButton}>
+                      Keep the list
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void save(null, "Saved. The widget opens on any site.")} className={darkPill}>
+                      Yes, allow any site
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="text-[13px] text-muted">Drop the list and let the widget open anywhere.</span>
+                  <button type="button" onClick={() => setOpening(true)} className={pillButton}>
+                    Allow any site
+                  </button>
+                </>
+              )}
+            </CardSection>
+          )}
         </section>
       )}
 
-      {sites && (
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          {opening ? (
-            <>
-              <span className="text-muted">Any site will be able to show your widget.</span>
-              <button type="button" disabled={busy} onClick={() => void save(null, "Saved. The widget opens on any site.")} className={darkPill}>
-                Yes, allow any site
-              </button>
-              <button type="button" onClick={() => setOpening(false)} className={pillButton}>
-                Keep the list
-              </button>
-            </>
-          ) : (
-            <button type="button" onClick={() => setOpening(true)} className={pillButton}>
-              Allow any site
-            </button>
-          )}
-        </div>
-      )}
-
-      <p className="mt-6 max-w-2xl text-xs leading-relaxed text-muted">
-        The check is made by the help center itself, inside the frame, where the page around it cannot interfere. Changes here are written to
-        the audit log.
+      <p className="mt-6 flex max-w-2xl items-start gap-2 text-xs leading-relaxed text-muted">
+        <Info size={14} className="mt-px shrink-0" aria-hidden="true" />
+        <span>
+          The check is made by the help center itself, inside the frame, where the page around it cannot interfere. Changes here are written to the audit log.
+        </span>
       </p>
     </>
   );

@@ -1,7 +1,8 @@
-import { ArrowLeft, CircleCheck, CircleDashed, Copy, Mail, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { CircleAlert, Copy, Info, KeyRound, Mail, Pencil, RefreshCw, Trash2, Users } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, FIELD_LABEL, FormPage, SectionHeading, SETTINGS_CARD, StatusPill, type Tone } from "../../components/SettingsKit.tsx";
 import { api, type SendingOverview } from "../../lib/api.ts";
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
@@ -12,17 +13,31 @@ import { darkPill, fieldClass, pillButton, primaryPill, quietButton } from "../.
 // key shown here; until then, and if the key ever goes, email comes from the
 // shared address as before.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
+type Sender = NonNullable<SendingOverview["sender"]>;
+
+/** Where setup stands, in one pill and one plain sentence. */
+function standing(sender: Sender): { tone: Tone; label: string; record: string; line: string } {
+  if (sender.verified_at)
+    return {
+      tone: "good",
+      label: "In use",
+      record: "Verified",
+      line: `In use since ${clockTime(sender.verified_at)}. Email is signed as your domain, and the record is looked at again every day.`,
+    };
+  if (sender.last_check_error)
+    return { tone: "warn", label: "Not found yet", record: "Not found", line: "The last check did not find the record below. Until it is found, email keeps coming from the shared address." };
+  return { tone: "muted", label: "Waiting for DNS", record: "Waiting", line: "Publish the record below, then check. Until it is found, email keeps coming from the shared address." };
+}
 
 function Copyable({ value, label }: { value: string; label: string }) {
   return (
-    <div className="flex items-start gap-2 rounded-xl bg-canvas py-1.5 pl-3 pr-1.5">
-      <code className="min-w-0 flex-1 break-all py-1 font-mono text-[13px] leading-relaxed">{value}</code>
+    <div className="flex items-start gap-2 rounded-xl border border-line bg-stage py-1.5 pl-3 pr-1.5">
+      <code className="min-w-0 flex-1 break-all py-1 font-mono text-[13px] leading-relaxed text-ink">{value}</code>
       <button
         type="button"
         onClick={() => void navigator.clipboard.writeText(value).then(() => toast.success("Copied."))}
         aria-label={`Copy ${label}`}
-        className={quietButton}
+        className={`${quietButton} shrink-0 bg-surface`}
       >
         <Copy size={13} aria-hidden="true" />
         Copy
@@ -86,23 +101,36 @@ export function EmailSendingSettings({ workspaceName, onError }: { workspaceName
 
   if (overview && editing) {
     return (
-      <>
-        <button type="button" onClick={() => setEditing(false)} className={`${quietButton} -ml-2 mb-3`}>
-          <ArrowLeft size={14} aria-hidden="true" />
-          Back to email sending
-        </button>
-        <PageHeading trail="Settings / Email sending" title={sender ? "Change the address" : "Send from your own address"}>
-          An address at a domain your company controls. It does not need a mailbox: replies go to the request they belong to, not to this
-          address.
-        </PageHeading>
-        <form onSubmit={save} className={`${CARD} max-w-xl px-6 py-6`}>
-          <label className="block font-medium" htmlFor="sending-address">
+      <FormPage
+        back={{ label: "Back to email sending", onClick: () => setEditing(false) }}
+        icon={Mail}
+        title={sender ? "Change the address" : "Send from your own address"}
+        description="An address at a domain your company controls. It does not need a mailbox: replies go to the request they belong to, not to this address."
+        onSubmit={save}
+        note={
+          sender?.verified_at
+            ? "Changing only the name before the @ takes effect at once. A different domain needs a new record, and email comes from the shared address until it is found."
+            : "You will be given one DNS record to add for the domain."
+        }
+        actions={
+          <>
+            <button type="button" onClick={() => setEditing(false)} className={pillButton}>
+              Cancel
+            </button>
+            <button type="submit" disabled={busy || address.trim() === "" || address.trim().toLowerCase() === sender?.address} className={primaryPill}>
+              Save
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className={`${FIELD_LABEL} block`} htmlFor="sending-address">
             Send email from
           </label>
           <input
             id="sending-address"
             type="email"
-            className={`${fieldClass} mt-2 font-mono text-[13px]`}
+            className={`${fieldClass} mt-2 h-11 font-mono text-[14px]`}
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             placeholder="support@yourcompany.com"
@@ -111,23 +139,12 @@ export function EmailSendingSettings({ workspaceName, onError }: { workspaceName
             autoFocus
             required
           />
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            {sender?.verified_at
-              ? `Changing only the name before the @ takes effect at once. A different domain needs a new record, and email comes from the shared address until it is found.`
-              : "You will be given one DNS record to add for the domain."}
-          </p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            <button type="submit" disabled={busy || address.trim() === "" || address.trim().toLowerCase() === sender?.address} className={primaryPill}>
-              Save
-            </button>
-            <button type="button" onClick={() => setEditing(false)} className={pillButton}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      </>
+        </div>
+      </FormPage>
     );
   }
+
+  const state = sender ? standing(sender) : null;
 
   return (
     <>
@@ -138,56 +155,49 @@ export function EmailSendingSettings({ workspaceName, onError }: { workspaceName
       {overview === null && <Loading />}
 
       {overview && !sender && (
-        <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-stage">
-            <Mail size={19} aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1 basis-64">
-            <p className="text-xs text-muted">Email is sent as</p>
-            <p className="mt-1 text-lg font-medium tracking-tight">{workspaceName} Support</p>
-            <p className="mt-2 leading-relaxed text-muted">From the address every workspace shares. You have not added one of your own.</p>
-          </div>
-          <button
-            onClick={() => {
-              setAddress("");
-              setEditing(true);
-            }}
-            className={primaryPill}
-          >
-            Send from your own address
-          </button>
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={Mail}
+            tone="plain"
+            title="Sending from the shared address"
+            description="From the address every workspace shares. You have not added one of your own."
+            meta={<StatusPill tone="muted">Not set up</StatusPill>}
+            aside={
+              <button
+                onClick={() => {
+                  setAddress("");
+                  setEditing(true);
+                }}
+                className={primaryPill}
+              >
+                Send from your own address
+              </button>
+            }
+          />
+          <CardSection>
+            <SectionHeading icon={Users} title="Email is sent as" />
+            <p className="mt-3 text-[15px] font-semibold tracking-tight">{workspaceName} Support</p>
+          </CardSection>
         </section>
       )}
 
-      {overview && sender && (
-        <>
-          <section className={`${CARD} px-6 py-6`}>
-            <div className="flex flex-wrap items-start gap-5">
-              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-stage">
-                <Mail size={19} aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1 basis-64">
-                <p className="break-all text-2xl font-medium tracking-tight">{sender.address}</p>
-                <p className="mt-2 flex items-center gap-1.5 font-medium">
-                  {sender.verified_at ? (
-                    <>
-                      <CircleCheck size={15} className="text-verified" aria-hidden="true" />
-                      In use since {clockTime(sender.verified_at)}
-                    </>
-                  ) : (
-                    <>
-                      <CircleDashed size={15} className="text-muted" aria-hidden="true" />
-                      Waiting for its DNS record
-                    </>
-                  )}
-                </p>
-                <p className="mt-1 leading-relaxed text-muted">
-                  {sender.verified_at
-                    ? "Email is signed as your domain. The record is looked at again every day."
-                    : "Until the record below is found, email keeps coming from the shared address."}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
+      {overview && sender && state && (
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={Mail}
+            tone={state.tone === "good" ? "good" : "primary"}
+            title={<span className="break-all">{sender.address}</span>}
+            description={state.line}
+            meta={
+              <>
+                <StatusPill tone={state.tone} dot>
+                  {state.label}
+                </StatusPill>
+                {sender.last_checked_at && <span className="text-xs text-muted">Checked {clockTime(sender.last_checked_at)}</span>}
+              </>
+            }
+            aside={
+              <>
                 {!sender.verified_at && (
                   <button onClick={() => void check()} disabled={busy} className={primaryPill}>
                     <RefreshCw size={14} aria-hidden="true" />
@@ -204,62 +214,87 @@ export function EmailSendingSettings({ workspaceName, onError }: { workspaceName
                   <Pencil size={14} aria-hidden="true" />
                   Change
                 </button>
-              </div>
-            </div>
+              </>
+            }
+          />
 
-            {!sender.verified_at && sender.last_check_error && (
-              <p className="mt-5 rounded-2xl bg-canvas px-4 py-3 leading-relaxed" role="status">
-                {sender.last_check_error}
-                {sender.last_checked_at ? <span className="text-muted"> Checked {clockTime(sender.last_checked_at)}.</span> : null}
+          {!sender.verified_at && sender.last_check_error && (
+            <CardSection>
+              <p className="flex items-start gap-2.5 rounded-2xl bg-note px-4 py-3 text-[13px] leading-relaxed text-note-ink" role="status">
+                <CircleAlert size={16} className="mt-px shrink-0" aria-hidden="true" />
+                <span>
+                  {sender.last_check_error}
+                  {sender.last_checked_at ? <span className="opacity-80"> Checked {clockTime(sender.last_checked_at)}.</span> : null}
+                </span>
               </p>
-            )}
-          </section>
+            </CardSection>
+          )}
 
-          <section className={`${CARD} mt-4 px-6 py-6`}>
-            <h2 className="text-lg font-medium tracking-tight">
-              {sender.verified_at ? "Its DNS record" : `Add this record where the DNS for ${sender.domain} is managed`}
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              A TXT record holding the public half of your signing key (DKIM). {sender.verified_at ? "Keep it in place: if it goes, email drops back to the shared address." : "Copy the value whole; it is long."}
-            </p>
-            <dl className="mt-4 grid gap-2 sm:grid-cols-[5rem_1fr] sm:items-start">
-              <dt className="pt-2.5 text-xs text-muted">Type</dt>
-              <dd className="py-2 font-mono text-[13px]">{sender.record.type}</dd>
-              <dt className="pt-2.5 text-xs text-muted">Name</dt>
-              <dd>
-                <Copyable value={sender.record.name} label="the record's name" />
-              </dd>
-              <dt className="pt-2.5 text-xs text-muted">Value</dt>
-              <dd>
-                <Copyable value={sender.record.value} label="the record's value" />
-              </dd>
-            </dl>
-          </section>
+          <CardSection>
+            <SectionHeading icon={KeyRound} title={sender.verified_at ? "Its DNS record" : `Add this record where the DNS for ${sender.domain} is managed`} />
+            <div className="mt-4 overflow-hidden rounded-2xl border border-line bg-surface px-5 py-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 font-semibold">
+                    {sender.record.type} record
+                    <span className="rounded-md bg-stage px-1.5 py-0.5 text-[11px] font-semibold text-muted">Signing key (DKIM)</span>
+                  </p>
+                  <p className="mt-0.5 text-[13px] leading-relaxed text-muted">
+                    Holds the public half of your signing key.{" "}
+                    {sender.verified_at ? "Keep it in place: if it goes, email drops back to the shared address." : "Copy the value whole; it is long."}
+                  </p>
+                </div>
+                <StatusPill tone={state.tone} dot>
+                  {state.record}
+                </StatusPill>
+              </div>
+              <dl className="mt-4 grid gap-2 sm:grid-cols-[4.5rem_1fr] sm:items-start">
+                <dt className={`${FIELD_LABEL} sm:pt-3`}>Type</dt>
+                <dd className="font-mono text-[13px] sm:py-2.5">{sender.record.type}</dd>
+                <dt className={`${FIELD_LABEL} sm:pt-3`}>Name</dt>
+                <dd>
+                  <Copyable value={sender.record.name} label="the record's name" />
+                </dd>
+                <dt className={`${FIELD_LABEL} sm:pt-3`}>Value</dt>
+                <dd>
+                  <Copyable value={sender.record.value} label="the record's value" />
+                </dd>
+              </dl>
+            </div>
+          </CardSection>
 
-          <div className="mt-5 flex flex-wrap items-center gap-2">
+          <CardSection className="flex flex-wrap items-center justify-between gap-3">
             {removing ? (
               <>
-                <span className="text-muted">Email will come from the shared address again, straight away.</span>
-                <button type="button" disabled={busy} onClick={() => void remove()} className={darkPill}>
-                  Yes, remove it
-                </button>
-                <button type="button" onClick={() => setRemoving(false)} className={pillButton}>
-                  Keep it
-                </button>
+                <span className="text-[13px] text-muted">Email will come from the shared address again, straight away.</span>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setRemoving(false)} className={pillButton}>
+                    Keep it
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void remove()} className={darkPill}>
+                    Yes, remove it
+                  </button>
+                </div>
               </>
             ) : (
-              <button type="button" onClick={() => setRemoving(true)} className={pillButton}>
-                <Trash2 size={14} aria-hidden="true" />
-                Remove address
-              </button>
+              <>
+                <span className="text-[13px] text-muted">Email goes back to coming from the shared address.</span>
+                <button type="button" onClick={() => setRemoving(true)} className={pillButton}>
+                  <Trash2 size={14} aria-hidden="true" />
+                  Remove address
+                </button>
+              </>
             )}
-          </div>
-        </>
+          </CardSection>
+        </section>
       )}
 
-      <p className="mt-6 max-w-2xl text-xs leading-relaxed text-muted">
-        Replying by email keeps working: each email still carries the reply address of its request. Emails to your own team, such as
-        invitations, come from the shared address. Changes here are written to the audit log.
+      <p className="mt-6 flex max-w-2xl items-start gap-2 text-xs leading-relaxed text-muted">
+        <Info size={14} className="mt-px shrink-0" aria-hidden="true" />
+        <span>
+          Replying by email keeps working: each email still carries the reply address of its request. Emails to your own team, such as invitations, come from the
+          shared address. Changes here are written to the audit log.
+        </span>
       </p>
     </>
   );

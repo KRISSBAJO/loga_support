@@ -2,6 +2,7 @@ import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock,
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { CARD_BAND, CardHeader, CardSection, EmptyState, SectionHeading, SETTINGS_CARD, Stat, StatusPill } from "../components/SettingsKit.tsx";
 import { api, ApiError, can, type AdminApplication, type AdminEnvironment, type AiAdmin, type BillingReturn, type CreatedCredential, type Me } from "../lib/api.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
@@ -667,70 +668,80 @@ function AiSettings({ available, onError }: { available: boolean; onError: (caug
   if (!state) return <Loading />;
 
   const count = (value: number) => value.toLocaleString();
+  const calls = state.usage.reduce((sum, row) => sum + row.calls, 0);
+  const tokensIn = state.usage.reduce((sum, row) => sum + row.input_tokens, 0);
+  const tokensOut = state.usage.reduce((sum, row) => sum + row.output_tokens, 0);
   return (
     <div className="space-y-6">
-      <section className={`${CARD} px-6 py-6 sm:px-7`}>
-        <div className="flex items-start justify-between gap-6">
-          <div className="flex min-w-0 items-start gap-4">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-ink">
-              <Sparkles size={18} aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-lg font-medium tracking-tight">
+      <section className={SETTINGS_CARD}>
+        <CardHeader
+          icon={Sparkles}
+          tone={state.enabled ? "primary" : "muted"}
+          title="Summaries and draft replies"
+          description="Agents can ask for a summary of a ticket or a draft reply. To do that, the ticket's messages and verified facts are sent to the AI provider. Nothing is ever sent to a customer without an agent reading it first."
+          meta={
+            <>
+              <StatusPill tone={state.enabled ? "good" : "muted"} dot>
                 {state.enabled ? "On for this workspace" : "Off for this workspace"}
-              </h2>
-              <p className="mt-1 max-w-xl leading-relaxed text-muted">
-                Agents can ask for a summary of a ticket or a draft reply. To do that, the ticket's messages and verified facts are
-                sent to the AI provider.
-              </p>
-            </div>
-          </div>
-          <Switch
-            checked={state.enabled}
-            label="AI assistance for this workspace"
-            onChange={(next) => void api.setAdminAi(next).then(load, onError)}
-          />
-        </div>
+              </StatusPill>
+              {!available && <StatusPill tone="warn">No provider on this server</StatusPill>}
+            </>
+          }
+          aside={<Switch checked={state.enabled} label="AI assistance for this workspace" onChange={(next) => void api.setAdminAi(next).then(load, onError)} />}
+        />
         {!available && (
-          <p className="mt-5 flex items-start gap-2 rounded-xl bg-canvas px-4 py-3 text-muted">
-            <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            No AI provider is set up on this server, so the buttons are hidden from agents.
-          </p>
+          <CardSection>
+            <p className="flex items-start gap-2.5 rounded-2xl bg-stage px-4 py-3 text-[13px] leading-relaxed text-muted">
+              <CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              No AI provider is set up on this server, so the buttons are hidden from agents even while this is on.
+            </p>
+          </CardSection>
         )}
       </section>
 
-      <section className={CARD}>
-        <div className="px-6 pt-6 sm:px-7">
-          <Eyebrow>Use in the last 30 days</Eyebrow>
-        </div>
-        {state.usage.length === 0 ? (
-          <p className="px-6 py-6 text-muted sm:px-7">Nothing has been asked of the AI yet.</p>
-        ) : (
-          <div className="quiet-scroll overflow-x-auto px-6 pb-4 pt-2 sm:px-7">
-            <table className="w-full text-left">
-              <thead className="text-xs text-muted">
-                <tr>
-                  <th className="py-2.5 font-medium">Feature</th>
-                  <th className="py-2.5 font-medium">Model</th>
-                  <th className="py-2.5 text-right font-medium">Calls</th>
-                  <th className="py-2.5 text-right font-medium">Tokens in</th>
-                  <th className="py-2.5 text-right font-medium">Tokens out</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.usage.map((row) => (
-                  <tr key={`${row.kind}-${row.provider}-${row.model}`} className="border-t border-line tabular-nums">
-                    <td className="py-3 font-medium">{row.kind === "draft" ? "Draft replies" : "Summaries"}</td>
-                    <td className="py-3 font-mono text-xs">{row.model}</td>
-                    <td className="py-3 text-right">{count(row.calls)}</td>
-                    <td className="py-3 text-right">{count(row.input_tokens)}</td>
-                    <td className="py-3 text-right">{count(row.output_tokens)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <section className={SETTINGS_CARD}>
+        <div className={CARD_BAND}>
+          <SectionHeading icon={Gauge} title="Use in the last 30 days" />
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <Stat label="Requests" value={count(calls)} />
+            <Stat label="Tokens in" value={count(tokensIn)} />
+            <Stat label="Tokens out" value={count(tokensOut)} />
           </div>
-        )}
+        </div>
+        <CardSection>
+          {state.usage.length === 0 ? (
+            <EmptyState icon={Sparkles} title="Nothing has been asked of the AI yet">
+              When an agent asks for a summary or a draft, it shows here with the model that answered.
+            </EmptyState>
+          ) : (
+            <div className="quiet-scroll overflow-x-auto">
+              <table className="w-full text-left text-[13px]">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-[0.08em] text-muted">
+                    <th className="pb-2.5 font-semibold">Feature</th>
+                    <th className="pb-2.5 font-semibold">Model</th>
+                    <th className="pb-2.5 text-right font-semibold">Calls</th>
+                    <th className="pb-2.5 text-right font-semibold">Tokens in</th>
+                    <th className="pb-2.5 text-right font-semibold">Tokens out</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {state.usage.map((row) => (
+                    <tr key={`${row.kind}-${row.provider}-${row.model}`} className="border-t border-line tabular-nums">
+                      <td className="py-3 font-semibold">{row.kind === "draft" ? "Draft replies" : "Summaries"}</td>
+                      <td className="py-3">
+                        <span className="rounded-md bg-stage px-1.5 py-0.5 font-mono text-[11px]">{row.model}</span>
+                      </td>
+                      <td className="py-3 text-right">{count(row.calls)}</td>
+                      <td className="py-3 text-right">{count(row.input_tokens)}</td>
+                      <td className="py-3 text-right">{count(row.output_tokens)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardSection>
       </section>
     </div>
   );

@@ -1,6 +1,7 @@
 import { Check, FlaskConical, History, Undo2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Loading } from "../../components/Loading.tsx";
+import { CardHeader, CardSection, IconTile, SETTINGS_CARD, SectionHeading, StatusPill } from "../../components/SettingsKit.tsx";
 import { discovery, type PreviewedRequest, type RulePreview, type RuleVersion } from "../../lib/discovery.ts";
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
@@ -12,15 +13,15 @@ import { pillButton, quietButton } from "../../lib/ui.tsx";
 
 function Reasons({ request }: { request: PreviewedRequest }) {
   return (
-    <li className="px-4 py-3">
-      <p className="flex flex-wrap items-baseline gap-x-2">
-        <span className="font-mono text-xs text-muted">{request.reference}</span>
-        <span className="min-w-0 font-medium">{request.subject}</span>
+    <li className="px-4 py-3.5">
+      <p className="flex flex-wrap items-baseline gap-x-2.5">
+        <span className="rounded-md bg-stage px-1.5 py-0.5 font-mono text-[11px] text-muted">{request.reference}</span>
+        <span className="min-w-0 font-semibold">{request.subject}</span>
       </p>
-      <ul className="mt-1 space-y-0.5">
+      <ul className="mt-2 space-y-1">
         {request.reasons.map((reason, index) => (
-          <li key={index} className={`flex items-start gap-1.5 text-[13px] ${reason.holds ? "text-muted" : "text-danger"}`}>
-            {reason.holds ? <Check size={13} className="mt-0.5 shrink-0 text-verified" aria-hidden="true" /> : <X size={13} className="mt-0.5 shrink-0" aria-hidden="true" />}
+          <li key={index} className={`flex items-start gap-2 text-[13px] leading-relaxed ${reason.holds ? "text-muted" : "text-danger"}`}>
+            {reason.holds ? <Check size={14} className="mt-0.5 shrink-0 text-verified" aria-hidden="true" /> : <X size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
             {reason.says}
           </li>
         ))}
@@ -53,11 +54,12 @@ export function DryRun(props: { conditions: object; actions: object[]; onError: 
     );
   }
   return (
-    <div className="mb-6 rounded-2xl border border-line bg-canvas px-5 py-4">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="rounded-2xl border border-line bg-stage px-5 py-5">
+      <div className="flex flex-wrap items-center gap-4">
+        <IconTile icon={FlaskConical} tone="plain" size="sm" />
         <div className="min-w-0 flex-1 basis-64">
-          <p className="font-medium">Try it first</p>
-          <p className="text-muted">See which recent requests this rule would act on, and why. Nothing is changed and nobody is written to.</p>
+          <p className="font-semibold">Try it first</p>
+          <p className="mt-0.5 text-[13px] leading-relaxed text-muted">See which recent requests this rule would act on, and why. Nothing is changed and nobody is written to.</p>
         </div>
         <button type="button" className={pillButton} disabled={busy} onClick={run}>
           <FlaskConical size={14} aria-hidden="true" />
@@ -66,34 +68,38 @@ export function DryRun(props: { conditions: object; actions: object[]; onError: 
       </div>
       {busy && <Loading label="Trying the rule" />}
       {result && !busy && (
-        <div className={`mt-4 ${stale ? "opacity-50" : ""}`}>
-          {stale && <p className="mb-2 font-medium text-note-ink">The rule has changed since this was tried. Try again.</p>}
+        <div className={`mt-5 space-y-4 border-t border-line pt-5 ${stale ? "opacity-50" : ""}`}>
+          {stale && <p className="font-semibold text-note-ink">The rule has changed since this was tried. Try again.</p>}
           <p className="text-[15px]">
             Of the last <strong>{result.looked_at}</strong> requests it would have acted on <strong>{result.matched}</strong>.
           </p>
-          {result.every_request && <p className="mt-1 font-medium text-danger">This rule has no conditions, so it acts on every request. Add one unless that is what you mean.</p>}
-          {result.would.length > 0 && <p className="mt-1 text-muted">On each: {result.would.join(" ")}</p>}
+          {result.every_request && (
+            <p className="rounded-xl bg-danger-soft px-4 py-2.5 text-[13px] font-medium text-danger">
+              This rule has no conditions, so it acts on every request. Add one unless that is what you mean.
+            </p>
+          )}
+          {result.would.length > 0 && <p className="text-[13px] leading-relaxed text-muted">On each: {result.would.join(" ")}</p>}
           {result.examples.length > 0 && (
-            <>
-              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">It would act on</p>
-              <ul className="mt-1.5 divide-y divide-line rounded-xl border border-line bg-surface">
+            <div>
+              <SectionHeading icon={Check} title="It would act on" />
+              <ul className="mt-2.5 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                 {result.examples.map((request) => (
                   <Reasons key={request.ticket_id} request={request} />
                 ))}
               </ul>
-            </>
+            </div>
           )}
           {result.near_misses.length > 0 && (
-            <>
-              <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">It would leave alone, most nearly</p>
-              <ul className="mt-1.5 divide-y divide-line rounded-xl border border-line bg-surface">
+            <div>
+              <SectionHeading icon={X} title="It would leave alone, most nearly" />
+              <ul className="mt-2.5 divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                 {result.near_misses.map((request) => (
                   <Reasons key={request.ticket_id} request={request} />
                 ))}
               </ul>
-            </>
+            </div>
           )}
-          <p className="mt-3 text-xs text-muted">Requests are judged as they stand now, which for some is not how they stood when they arrived.</p>
+          <p className="text-xs leading-relaxed text-muted">Requests are judged as they stand now, which for some is not how they stood when they arrived.</p>
         </div>
       )}
     </div>
@@ -110,56 +116,71 @@ export function RuleHistory(props: { ruleId: string; onRolledBack: () => void; o
   if (versions === null) return <Loading />;
   const newest = versions[0]?.version;
   return (
-    <section className="mt-8">
-      <h2 className="flex items-center gap-2 text-lg font-medium tracking-tight">
-        <History size={17} aria-hidden="true" />
-        Versions
-      </h2>
-      <p className="mt-0.5 text-muted">Each time the rule is saved the earlier one is kept. Going back makes an earlier version the newest; nothing is lost.</p>
-      <ol className="mt-3 divide-y divide-line rounded-2xl border border-line">
-        {versions.map((entry) => (
-          <li key={entry.version} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sunken text-xs font-semibold tabular-nums">v{entry.version}</span>
-            <div className="min-w-0 flex-1 basis-56">
-              <p className="font-medium">
-                {entry.snapshot.name}
-                {entry.version === newest && <span className="ml-2 rounded-full bg-verified-soft px-2 py-0.5 text-[11px] font-semibold text-verified">Current</span>}
-              </p>
-              <p className="text-xs text-muted">
-                {entry.note ? `${entry.note} · ` : ""}
-                {entry.saved_by ?? "Someone"} · {clockTime(entry.saved_at)} · {entry.snapshot.mode === "live" ? "live" : "testing"}
-                {entry.applied > 0 ? ` · acted on ${entry.applied} request${entry.applied === 1 ? "" : "s"}` : ""}
-              </p>
-            </div>
-            {entry.version !== newest &&
-              (asking === entry.version ? (
-                <span className="flex flex-wrap items-center gap-2 text-xs">
-                  Make version {entry.version} the current rule?
-                  <button
-                    type="button"
-                    className={pillButton}
-                    onClick={() =>
-                      void discovery.rollbackRule(props.ruleId, entry.version).then(() => {
-                        toast.success(`Back to version ${entry.version}`);
-                        props.onRolledBack();
-                      }, props.onError)
-                    }
-                  >
-                    Go back to it
-                  </button>
-                  <button type="button" className={quietButton} onClick={() => setAsking(null)}>
-                    Keep the current one
-                  </button>
+    <section className={`${SETTINGS_CARD} mt-6 max-w-4xl`}>
+      <CardHeader
+        icon={History}
+        tone="plain"
+        title="Versions"
+        description="Each time the rule is saved the earlier one is kept. Going back makes an earlier version the newest; nothing is lost."
+      />
+      <CardSection>
+        <ol className="space-y-2">
+          {versions.map((entry) => {
+            const current = entry.version === newest;
+            return (
+              <li key={entry.version} className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border bg-surface px-4 py-3.5 ${current ? "border-line-strong" : "border-line"}`}>
+                <span
+                  className={`grid size-10 shrink-0 place-items-center rounded-xl text-xs font-semibold tabular-nums ${current ? "bg-ink text-white" : "bg-stage text-ink"}`}
+                >
+                  v{entry.version}
                 </span>
-              ) : (
-                <button type="button" className={quietButton} onClick={() => setAsking(entry.version)}>
-                  <Undo2 size={13} aria-hidden="true" />
-                  Go back to this
-                </button>
-              ))}
-          </li>
-        ))}
-      </ol>
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="flex flex-wrap items-center gap-2 font-semibold">
+                    {entry.snapshot.name}
+                    {current && (
+                      <StatusPill tone="good" dot>
+                        Current
+                      </StatusPill>
+                    )}
+                    <StatusPill tone={entry.snapshot.mode === "live" ? "primary" : "warn"}>{entry.snapshot.mode === "live" ? "Live" : "Testing"}</StatusPill>
+                  </p>
+                  <p className="mt-1 text-[13px] text-muted">
+                    {entry.note ? `${entry.note} · ` : ""}
+                    {entry.saved_by ?? "Someone"} · {clockTime(entry.saved_at)}
+                    {entry.applied > 0 ? ` · acted on ${entry.applied} request${entry.applied === 1 ? "" : "s"}` : ""}
+                  </p>
+                </div>
+                {!current &&
+                  (asking === entry.version ? (
+                    <span className="flex basis-full flex-wrap items-center justify-end gap-2 text-[13px]">
+                      Make version {entry.version} the current rule?
+                      <button
+                        type="button"
+                        className={pillButton}
+                        onClick={() =>
+                          void discovery.rollbackRule(props.ruleId, entry.version).then(() => {
+                            toast.success(`Back to version ${entry.version}`);
+                            props.onRolledBack();
+                          }, props.onError)
+                        }
+                      >
+                        Go back to it
+                      </button>
+                      <button type="button" className={quietButton} onClick={() => setAsking(null)}>
+                        Keep the current one
+                      </button>
+                    </span>
+                  ) : (
+                    <button type="button" className={quietButton} onClick={() => setAsking(entry.version)}>
+                      <Undo2 size={13} aria-hidden="true" />
+                      Go back to this
+                    </button>
+                  ))}
+              </li>
+            );
+          })}
+        </ol>
+      </CardSection>
     </section>
   );
 }

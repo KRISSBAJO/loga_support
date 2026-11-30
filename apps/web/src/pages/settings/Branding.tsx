@@ -1,13 +1,13 @@
-import { ArrowRight, ArrowUpRight, ImagePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Eye, Image as ImageIcon, ImagePlus, MessageSquareQuote, Palette, Pipette, SendHorizontal, Trash2 } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
+import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, FIELD_LABEL, SectionHeading, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
 import { api, ApiError, type Brand, type Me } from "../../lib/api.ts";
 import { brandVariables, isBrandColor } from "../../lib/brandColor.ts";
 import { toast } from "../../lib/toast.tsx";
 import { fieldClass, initialsOf, pillButton, primaryPill } from "../../lib/ui.tsx";
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const DEFAULT_GREETING = "How can we help?";
 // Starting points only: any colour can be typed or picked.
 const SWATCHES = ["#c4a7ff", "#0b0d12", "#2563eb", "#0f766e", "#16a34a", "#f59e0b", "#ea580c", "#e11d48"];
@@ -83,15 +83,32 @@ export function BrandingSettings({ me, onError }: { me: Me; onError: (caught: un
       </PageHeading>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-        <div className={`${CARD} divide-y divide-line`}>
-          <section className="px-6 py-6 sm:px-7">
-            <Eyebrow>Logo</Eyebrow>
-            <div className="mt-4 flex flex-wrap items-center gap-4">
-              <span className="grid h-16 w-28 shrink-0 place-items-center rounded-2xl border border-line bg-canvas">
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={Palette}
+            title="Your brand"
+            description="Your logo, accent colour and opening line, shown to customers wherever they meet you."
+            meta={
+              changed ? (
+                <StatusPill tone="warn" dot>
+                  Not saved
+                </StatusPill>
+              ) : (
+                <StatusPill tone="good" dot>
+                  Live
+                </StatusPill>
+              )
+            }
+          />
+
+          <CardSection>
+            <SectionHeading icon={ImageIcon} title="Logo" />
+            <div className="mt-4 flex flex-wrap items-center gap-5">
+              <span className="grid h-20 w-32 shrink-0 place-items-center rounded-2xl border border-line bg-stage">
                 {saved.logo_url ? (
-                  <img src={saved.logo_url} alt="Your logo" className="max-h-12 max-w-24 object-contain" />
+                  <img src={saved.logo_url} alt="Your logo" className="max-h-14 max-w-28 object-contain" />
                 ) : (
-                  <span className="grid size-10 place-items-center rounded-xl bg-ink text-sm font-semibold text-white">{initialsOf(me.workspace.name)}</span>
+                  <span className="grid size-11 place-items-center rounded-xl bg-ink text-sm font-semibold text-white">{initialsOf(me.workspace.name)}</span>
                 )}
               </span>
               <div className="min-w-0 flex-1 basis-56">
@@ -125,17 +142,17 @@ export function BrandingSettings({ me, onError }: { me: Me; onError: (caught: un
                     </button>
                   )}
                 </div>
-                <p className="mt-2 text-xs text-muted">PNG, JPEG or WebP, up to 512 KB. Without one, your initials are shown.</p>
+                <p className="mt-2.5 text-[13px] leading-relaxed text-muted">PNG, JPEG or WebP, up to 512 KB. Without one, your initials are shown.</p>
               </div>
             </div>
-          </section>
+          </CardSection>
 
-          <section className="px-6 py-6 sm:px-7">
-            <Eyebrow>Accent colour</Eyebrow>
-            <p className="mt-2 leading-relaxed text-muted">
+          <CardSection>
+            <SectionHeading icon={Pipette} title="Accent colour" />
+            <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-muted">
               Used for buttons and highlights. Text on it is set dark or white automatically, so it always reads.
             </p>
-            <div className="mt-4 flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Accent colour">
+            <div className="mt-4 flex flex-wrap items-center gap-2.5" role="radiogroup" aria-label="Accent colour">
               {SWATCHES.map((swatch) => (
                 <button
                   key={swatch}
@@ -151,7 +168,7 @@ export function BrandingSettings({ me, onError }: { me: Me; onError: (caught: un
                   style={{ background: swatch }}
                 />
               ))}
-              <label className="relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-line-strong text-muted" title="Pick any colour">
+              <label className="relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full border border-dashed border-line-strong text-muted hover:text-ink" title="Pick any colour">
                 <span aria-hidden="true">+</span>
                 <input
                   type="color"
@@ -162,32 +179,39 @@ export function BrandingSettings({ me, onError }: { me: Me; onError: (caught: un
                 />
               </label>
             </div>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 text-xs font-medium text-muted">
-                Hex
-                <input
-                  value={hex}
-                  onChange={(event) => {
-                    const value = event.target.value.trim().toLowerCase();
-                    setHex(value);
-                    if (isBrandColor(value)) setColor(value);
-                    else if (value === "") setColor(null);
-                  }}
-                  placeholder="#7c3aed"
-                  spellCheck={false}
-                  className={`${fieldClass} w-32 font-mono text-[13px] text-ink ${hexProblem ? "border-danger" : ""}`}
-                />
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2.5">
+                <span className={FIELD_LABEL}>Hex</span>
+                <span className="relative">
+                  <span
+                    className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 rounded-full border border-black/10"
+                    style={{ background: color ?? "transparent" }}
+                    aria-hidden="true"
+                  />
+                  <input
+                    value={hex}
+                    onChange={(event) => {
+                      const value = event.target.value.trim().toLowerCase();
+                      setHex(value);
+                      if (isBrandColor(value)) setColor(value);
+                      else if (value === "") setColor(null);
+                    }}
+                    placeholder="#7c3aed"
+                    spellCheck={false}
+                    className={`${fieldClass} w-36 pl-8 font-mono text-[13px] text-ink ${hexProblem ? "border-danger" : ""}`}
+                  />
+                </span>
               </label>
-              <button type="button" className="text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => choose(null)}>
+              <button type="button" className="text-[13px] font-medium text-muted underline-offset-2 hover:text-ink hover:underline" onClick={() => choose(null)}>
                 Use the default
               </button>
-              {hexProblem && <span className="text-xs text-danger">Write it like #7c3aed.</span>}
+              {hexProblem && <span className="text-[13px] text-danger">Write it like #7c3aed.</span>}
             </div>
-          </section>
+          </CardSection>
 
-          <section className="px-6 py-6 sm:px-7">
-            <Eyebrow>Opening line</Eyebrow>
-            <label className="mt-3 block text-xs font-medium text-muted">
+          <CardSection>
+            <SectionHeading icon={MessageSquareQuote} title="Opening line" />
+            <label className="mt-3 block text-[13px] text-muted">
               The first thing a customer reads
               <input
                 className={`${fieldClass} mt-2 h-12 text-[15px] text-ink`}
@@ -197,16 +221,19 @@ export function BrandingSettings({ me, onError }: { me: Me; onError: (caught: un
                 maxLength={80}
               />
             </label>
-            <p className="mt-2 text-xs text-muted">{greeting.length}/80. Leave it empty to greet a signed-in customer by name.</p>
-          </section>
+            <p className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-muted">
+              <span>Leave it empty to greet a signed-in customer by name.</span>
+              <span className="tabular-nums">{greeting.length}/80</span>
+            </p>
+          </CardSection>
 
-          <div className="flex items-center justify-end gap-3 px-6 py-4 sm:px-7">
-            {changed && <span className="text-xs text-muted">You have changes that are not saved.</span>}
+          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-6 py-4 sm:px-7">
+            <span className="text-xs text-muted">{changed ? "You have changes that are not saved." : "Everything here is live."}</span>
             <button className={`${primaryPill} h-10 px-5`} disabled={busy || !changed || hexProblem} onClick={() => void save()}>
               {busy ? "Saving…" : "Save branding"}
             </button>
-          </div>
-        </div>
+          </footer>
+        </section>
 
         <Preview name={me.workspace.name} color={color} greeting={greeting.trim() || DEFAULT_GREETING} logoUrl={saved.logo_url} />
       </div>
@@ -219,7 +246,7 @@ function Preview(props: { name: string; color: string | null; greeting: string; 
   return (
     <aside className="xl:sticky xl:top-0">
       <div className="mb-3 px-1">
-        <Eyebrow>Preview</Eyebrow>
+        <SectionHeading icon={Eye} title="Live preview" aside={<span className="text-xs text-muted">Updates as you edit</span>} />
       </div>
       <div className="overflow-hidden rounded-3xl border border-line bg-surface shadow-lift" style={brandVariables(props.color) as CSSProperties}>
         <div className="flex items-center gap-2.5 px-4 py-3.5">

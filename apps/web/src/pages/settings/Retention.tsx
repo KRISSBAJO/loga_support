@@ -1,7 +1,8 @@
-import { CalendarClock, Pencil } from "lucide-react";
+import { CalendarClock, Inbox, Pencil, ScrollText, ShieldCheck, UserX } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, FIELD_LABEL, FormPage, SectionHeading, SETTINGS_CARD, Stat, StatusPill } from "../../components/SettingsKit.tsx";
 import { api, type RetentionSettings } from "../../lib/api.ts";
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
@@ -11,7 +12,6 @@ import { darkPill, pillButton, primaryPill } from "../../lib/ui.tsx";
 // page shows what a period would remove before it is saved, and a saved
 // period waits a day before it acts.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const CHOICES = [null, 6, 12, 24, 36, 60, 84] as const;
 
 const said = (months: number | null) =>
@@ -69,15 +69,49 @@ export function RetentionSettings({ onError }: { onError: (caught: unknown) => v
       {saved === null && <Loading />}
 
       {saved && !editing && (
-        <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-stage">
-            <CalendarClock size={19} aria-hidden="true" />
-          </span>
-          <div className="min-w-0 flex-1 basis-64">
-            <p className="text-xs text-muted">Closed requests are kept for</p>
-            <p className="mt-1 text-2xl font-medium tracking-tight">{saved.months === null ? "As long as the workspace exists" : said(saved.months)}</p>
-            {saved.months !== null && (
-              <p className="mt-2 leading-relaxed text-muted">
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={CalendarClock}
+            tone="ink"
+            title="Retention period"
+            description="How long a closed request keeps what was written in it."
+            meta={
+              saved.months === null ? (
+                <StatusPill tone="muted">Keeping everything</StatusPill>
+              ) : waiting ? (
+                <StatusPill tone="warn" dot>
+                  Starts {clockTime(saved.takes_effect_at!)}
+                </StatusPill>
+              ) : (
+                <StatusPill tone="good" dot>
+                  In force
+                </StatusPill>
+              )
+            }
+            aside={
+              <button
+                onClick={() => {
+                  setChoice(saved.months);
+                  setEditing(true);
+                }}
+                className={pillButton}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                Change
+              </button>
+            }
+          />
+
+          <CardSection>
+            <div className={`grid gap-4 ${saved.months === null ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+              <Stat label="Closed requests are kept for" value={saved.months === null ? "Always" : said(saved.months)} />
+              {saved.months !== null && <Stat label="Past the period now" value={saved.due?.requests ?? 0} tone={saved.due && saved.due.requests > 0 ? "warn" : undefined} />}
+              <Stat label="Removed so far" value={saved.removed} />
+            </div>
+            {saved.months === null ? (
+              <p className="mt-4 px-1 text-[14px] leading-relaxed text-muted">Closed requests are kept as long as the workspace exists.</p>
+            ) : (
+              <p className="mt-4 px-1 text-[14px] leading-relaxed text-muted">
                 {waiting
                   ? `This period was set recently. It starts removing on ${clockTime(saved.takes_effect_at!)}; change it before then if it is wrong.`
                   : "Checked every hour."}{" "}
@@ -87,76 +121,78 @@ export function RetentionSettings({ onError }: { onError: (caught: unknown) => v
               </p>
             )}
             {saved.removed > 0 && (
-              <p className="mt-2 text-xs text-muted">
+              <p className="mt-1.5 px-1 text-[13px] text-muted">
                 So far the content of {saved.removed} {saved.removed === 1 ? "request has" : "requests have"} been removed.
               </p>
             )}
-          </div>
-          <button
-            onClick={() => {
-              setChoice(saved.months);
-              setEditing(true);
-            }}
-            className={pillButton}
-          >
-            <Pencil size={14} aria-hidden="true" />
-            Change
-          </button>
+          </CardSection>
+
+          <CardSection>
+            <SectionHeading icon={ShieldCheck} title="What is never touched" />
+            <ul className="mt-4 space-y-3 text-[14px] leading-relaxed text-muted">
+              <li className="flex items-start gap-3">
+                <Inbox size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                Open and recently closed requests are never touched. The request's place in your history and reports stays.
+              </li>
+              <li className="flex items-start gap-3">
+                <UserX size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                A customer whose every request has been removed is forgotten too: their name, their email address and their sign-ins.
+              </li>
+              <li className="flex items-start gap-3">
+                <ScrollText size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                Each change to this setting, and each removal, is written to the audit log. The audit log itself is kept.
+              </li>
+            </ul>
+          </CardSection>
         </section>
       )}
 
       {saved && editing && (
-        <section className={`${CARD} px-6 py-6`}>
-          <h2 className="text-lg font-medium tracking-tight">Keep closed requests for</h2>
-          <div role="radiogroup" aria-label="Retention period" className="mt-4 flex flex-wrap gap-2">
-            {CHOICES.map((months) => (
-              <button
-                key={String(months)}
-                type="button"
-                role="radio"
-                aria-checked={choice === months}
-                onClick={() => setChoice(months)}
-                className={`h-10 rounded-full border px-4 font-medium transition-colors ${
-                  choice === months ? "border-ink bg-ink text-white" : "border-line-strong hover:bg-canvas"
-                }`}
-              >
-                {months === null ? "Always" : said(months)}
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-5 rounded-2xl bg-canvas px-4 py-3 leading-relaxed" role="status">
-            {choice === null ? (
-              "Nothing will be removed. You can still erase one customer, or redact one message, by hand."
-            ) : preview === null ? (
-              "Counting…"
-            ) : preview.requests === 0 ? (
-              `No closed request is older than ${said(choice)} yet. Nothing would be removed today.`
-            ) : (
+        <FormPage
+          back={{ label: "Retention", onClick: () => setEditing(false) }}
+          icon={CalendarClock}
+          tone="ink"
+          title="Keep closed requests for"
+          description="Pick how long a closed request keeps its messages, files and verified details."
+          side={
+            <div>
+              <p className={FIELD_LABEL}>What this would remove</p>
+              <div className="mt-3 text-[14px] leading-relaxed" role="status">
+                {choice === null ? (
+                  "Nothing will be removed. You can still erase one customer, or redact one message, by hand."
+                ) : preview === null ? (
+                  <span className="text-muted">Counting…</span>
+                ) : preview.requests === 0 ? (
+                  `No closed request is older than ${said(choice)} yet. Nothing would be removed today.`
+                ) : (
+                  <>
+                    <strong>
+                      {preview.requests} closed {preview.requests === 1 ? "request" : "requests"}
+                    </strong>{" "}
+                    {preview.requests === 1 ? "is" : "are"} already older than {said(choice)}
+                    {preview.oldest ? `, the oldest from ${new Date(preview.oldest).toLocaleDateString(undefined, { month: "long", year: "numeric" })}` : ""}. Their
+                    messages and files would be removed for good, starting a day after you save.
+                  </>
+                )}
+              </div>
+            </div>
+          }
+          note={confirming ? <span className="font-semibold text-danger">This cannot be undone once it starts.</span> : "Each change is written to the audit log, and a new period waits a day before it removes anything."}
+          actions={
+            confirming ? (
               <>
-                <strong>
-                  {preview.requests} closed {preview.requests === 1 ? "request" : "requests"}
-                </strong>{" "}
-                {preview.requests === 1 ? "is" : "are"} already older than {said(choice)}
-                {preview.oldest ? `, the oldest from ${new Date(preview.oldest).toLocaleDateString(undefined, { month: "long", year: "numeric" })}` : ""}. Their messages and
-                files would be removed for good, starting a day after you save.
-              </>
-            )}
-          </div>
-
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            {confirming ? (
-              <>
-                <span className="text-muted">This cannot be undone once it starts.</span>
-                <button type="button" disabled={busy} onClick={() => void save()} className={darkPill}>
-                  Yes, set {said(choice).toLowerCase()}
-                </button>
                 <button type="button" onClick={() => setConfirming(false)} className={pillButton}>
                   Go back
                 </button>
+                <button type="button" disabled={busy} onClick={() => void save()} className={darkPill}>
+                  Yes, set {said(choice).toLowerCase()}
+                </button>
               </>
             ) : (
               <>
+                <button type="button" onClick={() => setEditing(false)} className={pillButton}>
+                  Cancel
+                </button>
                 <button
                   type="button"
                   disabled={busy || choice === saved.months || (choice !== null && preview === null)}
@@ -166,19 +202,34 @@ export function RetentionSettings({ onError }: { onError: (caught: unknown) => v
                 >
                   Save
                 </button>
-                <button type="button" onClick={() => setEditing(false)} className={pillButton}>
-                  Cancel
-                </button>
               </>
-            )}
+            )
+          }
+        >
+          <div>
+            <p className={FIELD_LABEL}>Retention period</p>
+            <div role="radiogroup" aria-label="Retention period" className="mt-3 flex flex-wrap gap-1 rounded-3xl bg-stage p-1">
+              {CHOICES.map((months) => (
+                <button
+                  key={String(months)}
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === months}
+                  onClick={() => setChoice(months)}
+                  className={`h-9 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold transition-colors ${
+                    choice === months ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink"
+                  }`}
+                >
+                  {months === null ? "Always" : said(months)}
+                </button>
+              ))}
+            </div>
+            <p className="mt-3 text-[13px] leading-relaxed text-muted">
+              Once a request has been closed for longer than this, its messages, files and verified details are removed for good.
+            </p>
           </div>
-        </section>
+        </FormPage>
       )}
-
-      <p className="mt-6 max-w-2xl text-xs leading-relaxed text-muted">
-        Open and recently closed requests are never touched. A customer whose every request has been removed is forgotten too: their name, their
-        email address and their sign-ins. Each change to this setting, and each removal, is written to the audit log. The audit log itself is kept.
-      </p>
     </>
   );
 }

@@ -1,13 +1,13 @@
-import { Archive, Download, LoaderCircle, PackageOpen, TriangleAlert } from "lucide-react";
+import { Archive, Check, Clock, Download, History, KeyRound, ListChecks, LoaderCircle, PackageOpen, ScrollText, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState } from "react";
-import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
+import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, EmptyState, LIST_ROW, SectionHeading, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
 import { api, ApiError, type Me, type WorkspaceExport } from "../../lib/api.ts";
 import { timeAgo } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
 import { darkPill, primaryPill } from "../../lib/ui.tsx";
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const INCLUDED = [
   "Every request, with its custom fields and verified context",
   "Every message, including internal notes",
@@ -73,48 +73,81 @@ export function DataExportSettings({ me, onError }: { me: Me; onError: (caught: 
         Take a copy of everything your workspace holds, as one archive of plain files you can open anywhere.
       </PageHeading>
 
-      <div className="space-y-6">
-        <section className={`${CARD} p-6 sm:p-7`}>
-          <div className="flex flex-wrap items-start gap-x-6 gap-y-5">
-            <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-sunken">
-              <PackageOpen size={20} aria-hidden="true" />
-            </span>
-            <div className="min-w-0 flex-1 basis-72">
-              <h2 className="text-lg font-medium tracking-tight">Export everything</h2>
-              <ul className="mt-3 space-y-1.5 text-muted">
-                {INCLUDED.map((line) => (
-                  <li key={line} className="flex gap-2.5">
-                    <span className="mt-[0.55rem] size-1.5 shrink-0 rounded-full bg-primary-ink" aria-hidden="true" />
-                    {line}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-4 text-xs leading-relaxed text-muted">
-                API keys, signing secrets, webhook secrets and passwords are never included. The archive is kept for 7 days, then
-                deleted. Each download is recorded.
-              </p>
-            </div>
+      <section className={SETTINGS_CARD}>
+        <CardHeader
+          icon={PackageOpen}
+          tone="ink"
+          title="Export everything"
+          description="One archive of plain files, built in the background. You can leave this page while it is prepared."
+          meta={
+            preparing ? (
+              <StatusPill tone="primary" dot>
+                Preparing
+              </StatusPill>
+            ) : undefined
+          }
+          aside={
             <button className={`${primaryPill} h-10 px-5`} disabled={starting || preparing} onClick={() => void start()}>
               <Archive size={15} aria-hidden="true" />
               {preparing ? "Preparing…" : "Start export"}
             </button>
-          </div>
-        </section>
+          }
+        />
 
-        {exports === null && <Loading />}
-        {exports && exports.length > 0 && (
-          <section className={CARD}>
-            <div className="px-6 pt-6 sm:px-7">
-              <Eyebrow>Exports</Eyebrow>
+        <CardSection>
+          <div className="grid gap-6 md:grid-cols-2">
+            <div>
+              <SectionHeading icon={ListChecks} title="What is included" />
+              <ul className="mt-4 space-y-3 text-[14px]">
+                {INCLUDED.map((line) => (
+                  <li key={line} className="flex items-start gap-3">
+                    <span className="mt-px grid size-5 shrink-0 place-items-center rounded-full bg-verified-soft text-verified" aria-hidden="true">
+                      <Check size={12} strokeWidth={3} />
+                    </span>
+                    {line}
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="mt-3 divide-y divide-line border-t border-line">
-              {exports.map((entry) => (
-                <ExportRow key={entry.id} entry={entry} />
-              ))}
-            </ul>
-          </section>
-        )}
-      </div>
+            <div>
+              <SectionHeading icon={ShieldCheck} title="Kept safe" />
+              <ul className="mt-4 space-y-3 text-[14px] text-muted">
+                <li className="flex items-start gap-3">
+                  <KeyRound size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  API keys, signing secrets, webhook secrets and passwords are never included.
+                </li>
+                <li className="flex items-start gap-3">
+                  <Clock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  The archive is kept for 7 days, then deleted.
+                </li>
+                <li className="flex items-start gap-3">
+                  <ScrollText size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  Each download is recorded.
+                </li>
+              </ul>
+            </div>
+          </div>
+        </CardSection>
+
+        <CardSection>
+          <SectionHeading icon={History} title="Exports" />
+          <div className="mt-4">
+            {exports === null && <Loading />}
+            {exports && exports.length === 0 && (
+              <EmptyState icon={Archive} title="No exports yet">
+                Start an export above. It appears here while it is prepared, and you can download it once it is ready.
+              </EmptyState>
+            )}
+            {exports && exports.length > 0 && (
+              <ul className="space-y-2">
+                {exports.map((entry) => (
+                  <ExportRow key={entry.id} entry={entry} />
+                ))}
+              </ul>
+            )}
+          </div>
+        </CardSection>
+      </section>
     </>
   );
 }
@@ -126,11 +159,14 @@ function ExportRow({ entry }: { entry: WorkspaceExport }) {
   });
   const daysLeft = entry.expires_at ? Math.max(1, Math.ceil((Date.parse(entry.expires_at) - Date.now()) / 86_400_000)) : null;
 
+  const pill = { pending: ["primary", "Preparing"], ready: ["good", "Ready"], expired: ["muted", "Expired"], failed: ["danger", "Failed"] } as const;
+  const [pillTone, pillText] = pill[entry.status];
+
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-6 py-4 sm:px-7">
+    <li className={`${LIST_ROW} ${entry.status === "expired" ? "bg-stage text-muted" : ""}`}>
       <span
-        className={`grid size-9 shrink-0 place-items-center rounded-xl ${
-          entry.status === "ready" ? "bg-verified-soft text-verified" : entry.status === "failed" ? "bg-danger-soft text-danger" : "bg-sunken text-muted"
+        className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+          entry.status === "ready" ? "bg-verified-soft text-verified" : entry.status === "failed" ? "bg-danger-soft text-danger" : entry.status === "expired" ? "bg-canvas text-muted" : "bg-primary-soft text-primary-ink"
         }`}
       >
         {entry.status === "pending" ? (
@@ -142,18 +178,21 @@ function ExportRow({ entry }: { entry: WorkspaceExport }) {
         )}
       </span>
       <div className="min-w-0 flex-1 basis-56">
-        <p className="font-medium">
+        <p className="flex flex-wrap items-center gap-2 font-semibold">
           {entry.status === "pending" && "Being prepared"}
-          {entry.status === "ready" && `Ready${entry.size_bytes ? ` · ${size(entry.size_bytes)}` : ""}`}
+          {entry.status === "ready" && `Workspace archive${entry.size_bytes ? ` · ${size(entry.size_bytes)}` : ""}`}
           {entry.status === "expired" && "Deleted after 7 days"}
           {entry.status === "failed" && "Could not be built"}
+          <StatusPill tone={pillTone} dot={entry.status === "pending"}>
+            {pillText}
+          </StatusPill>
         </p>
-        <p className="mt-0.5 text-xs text-muted">
+        <p className="mt-1 text-[13px] text-muted">
           Started by {entry.requested_by} {timeAgo(entry.created_at)}
           {entry.status === "ready" && daysLeft !== null && ` · kept for ${daysLeft} more ${daysLeft === 1 ? "day" : "days"}`}
         </p>
-        {counts.length > 0 && entry.status !== "failed" && <p className="mt-1 text-xs text-muted">{counts.join(" · ")}</p>}
-        {entry.status === "failed" && entry.error && <p className="mt-1 text-xs text-danger">{entry.error}</p>}
+        {counts.length > 0 && entry.status !== "failed" && <p className="mt-0.5 text-[13px] text-muted">{counts.join(" · ")}</p>}
+        {entry.status === "failed" && entry.error && <p className="mt-1 text-[13px] text-danger">{entry.error}</p>}
       </div>
       {entry.status === "ready" && (
         <a href={api.exportDownloadUrl(entry.id)} download className={darkPill}>

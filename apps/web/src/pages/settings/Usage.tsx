@@ -1,14 +1,38 @@
+import {
+  AppWindow,
+  ChartColumn,
+  Gauge,
+  HardDrive,
+  Inbox,
+  LifeBuoy,
+  Mail,
+  MessageCircle,
+  MessagesSquare,
+  Paperclip,
+  Reply,
+  Sparkles,
+  StickyNote,
+  UserRound,
+  Webhook,
+  type LucideIcon,
+} from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Loading } from "../../components/Loading.tsx";
-import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
+import { PageHeading } from "../../components/Rail.tsx";
+import { CardHeader, CardSection, SectionHeading, SETTINGS_CARD, Stat, StatusPill } from "../../components/SettingsKit.tsx";
 import { api, type Me, type Usage } from "../../lib/api.ts";
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const CHANNEL_LABEL: Record<string, string> = {
   api: "Your application",
   portal: "Help center",
   widget: "Widget",
   email: "Email",
+};
+const CHANNEL_ICON: Record<string, LucideIcon> = {
+  api: AppWindow,
+  portal: LifeBuoy,
+  widget: MessageCircle,
+  email: Mail,
 };
 
 /** 1,284 stays as it is; 12,940 becomes 12.9K. */
@@ -61,63 +85,91 @@ export function UsageSettings({ me, onError }: { me: Me; onError: (caught: unkno
       </PageHeading>
 
       <div className="space-y-6">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Tile label="Seats in use" value={compact(usage.seats.active)}>
-            {people(usage.seats.admins, "administrator", "administrators")} · {people(usage.seats.agents, "agent", "agents")}
-            {usage.seats.invited > 0 && ` · ${usage.seats.invited} invited`}
-          </Tile>
-          <Tile label="Requests this month" value={compact(usage.requests.this_month)}>
-            {change === 0 ? "The same as" : `${change > 0 ? "+" : "−"}${compact(Math.abs(change))} vs`} {monthName(lastMonth, "long")}
-          </Tile>
-          <Tile label="Open right now" value={compact(usage.requests.open_now)}>
-            Waiting on your team or a customer
-          </Tile>
-          <Tile label="Customers" value={compact(usage.customers.total)}>
-            {usage.customers.new_this_month} new this month
-          </Tile>
-        </div>
-
-        <section className={`${CARD} p-6 sm:p-7`}>
-          <h2 className="text-lg font-medium tracking-tight">Requests created each month</h2>
-          <p className="mt-1 text-muted">The last six months. This month is still filling up.</p>
-          <RequestsChart history={usage.requests.history} />
+        <section className={SETTINGS_CARD}>
+          <CardHeader
+            icon={Gauge}
+            tone="ink"
+            title={`${monthName(thisMonth, "long")} at a glance`}
+            description="The numbers that matter most, counted so far this month."
+            meta={<StatusPill tone="primary" dot>Month in progress</StatusPill>}
+          />
+          <CardSection>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Figure label="Seats in use" value={compact(usage.seats.active)}>
+                {people(usage.seats.admins, "administrator", "administrators")} · {people(usage.seats.agents, "agent", "agents")}
+                {usage.seats.invited > 0 && ` · ${usage.seats.invited} invited`}
+              </Figure>
+              <Figure label="Requests this month" value={compact(usage.requests.this_month)}>
+                {change === 0 ? "The same as" : `${change > 0 ? "+" : "−"}${compact(Math.abs(change))} vs`} {monthName(lastMonth, "long")}
+              </Figure>
+              <Figure label="Open right now" value={compact(usage.requests.open_now)}>
+                Waiting on your team or a customer
+              </Figure>
+              <Figure label="Customers" value={compact(usage.customers.total)}>
+                {usage.customers.new_this_month} new this month
+              </Figure>
+            </div>
+          </CardSection>
         </section>
 
-        <div className="grid gap-4 lg:grid-cols-2">
-          <section className={`${CARD} p-6 sm:p-7`}>
-            <Eyebrow>Messages this month</Eyebrow>
-            <dl className="mt-3">
-              <Row label="From customers" value={usage.messages.from_customers} />
-              <Row label="Replies from your team" value={usage.messages.replies} />
-              <Row label="Internal notes" value={usage.messages.notes} />
-            </dl>
+        <section className={SETTINGS_CARD}>
+          <CardHeader icon={ChartColumn} title="Requests created each month" description="The last six months. This month is still filling up." />
+          <CardSection>
+            <RequestsChart history={usage.requests.history} />
+          </CardSection>
+        </section>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className={SETTINGS_CARD}>
+            <CardHeader icon={MessagesSquare} title="Messages" description="Everything written on requests this month." />
+            <CardSection>
+              <SectionHeading icon={MessagesSquare} title="This month, by who wrote" />
+              <dl className="mt-3">
+                <Row icon={UserRound} label="From customers" value={usage.messages.from_customers} />
+                <Row icon={Reply} label="Replies from your team" value={usage.messages.replies} />
+                <Row icon={StickyNote} label="Internal notes" value={usage.messages.notes} />
+              </dl>
+            </CardSection>
             {usage.messages.by_channel.length > 0 && (
-              <>
-                <div className="mt-6">
-                  <Eyebrow>Where customers wrote from</Eyebrow>
-                </div>
+              <CardSection>
+                <SectionHeading icon={Inbox} title="Where customers wrote from" />
                 <dl className="mt-3">
                   {usage.messages.by_channel.map((entry) => (
-                    <Row key={entry.channel} label={CHANNEL_LABEL[entry.channel] ?? entry.channel} value={entry.messages} />
+                    <Row key={entry.channel} icon={CHANNEL_ICON[entry.channel] ?? Inbox} label={CHANNEL_LABEL[entry.channel] ?? entry.channel} value={entry.messages} />
                   ))}
                 </dl>
-              </>
+              </CardSection>
             )}
           </section>
 
-          <section className={`${CARD} p-6 sm:p-7`}>
-            <Eyebrow>Allowances this month</Eyebrow>
-            <dl className="mt-3">
-              <Row label="Notification emails sent" value={usage.emails.sent} note={usage.emails.failed > 0 ? `${usage.emails.failed} failed` : undefined} />
-              <Row label="AI summaries and drafts" value={usage.ai.calls} note={usage.ai.calls > 0 ? `${compact(usage.ai.input_tokens + usage.ai.output_tokens)} tokens` : undefined} />
-              <Row label="Webhook deliveries" value={usage.webhooks.delivered} note={usage.webhooks.failed > 0 ? `${usage.webhooks.failed} failed` : undefined} />
-            </dl>
-            <div className="mt-6">
-              <Eyebrow>Storage, all time</Eyebrow>
-            </div>
-            <dl className="mt-3">
-              <Row label="Files attached to requests" value={usage.storage.files} note={usage.storage.files > 0 ? bytes(usage.storage.bytes) : undefined} />
-            </dl>
+          <section className={SETTINGS_CARD}>
+            <CardHeader icon={Sparkles} title="Allowances and storage" description="What the workspace sent and kept on your behalf." />
+            <CardSection>
+              <SectionHeading icon={Sparkles} title="Allowances this month" />
+              <dl className="mt-3">
+                <Row
+                  icon={Mail}
+                  label="Notification emails sent"
+                  value={usage.emails.sent}
+                  note={usage.emails.failed > 0 ? `${usage.emails.failed} failed` : undefined}
+                  noteTone={usage.emails.failed > 0 ? "danger" : undefined}
+                />
+                <Row icon={Sparkles} label="AI summaries and drafts" value={usage.ai.calls} note={usage.ai.calls > 0 ? `${compact(usage.ai.input_tokens + usage.ai.output_tokens)} tokens` : undefined} />
+                <Row
+                  icon={Webhook}
+                  label="Webhook deliveries"
+                  value={usage.webhooks.delivered}
+                  note={usage.webhooks.failed > 0 ? `${usage.webhooks.failed} failed` : undefined}
+                  noteTone={usage.webhooks.failed > 0 ? "danger" : undefined}
+                />
+              </dl>
+            </CardSection>
+            <CardSection>
+              <SectionHeading icon={HardDrive} title="Storage, all time" />
+              <dl className="mt-3">
+                <Row icon={Paperclip} label="Files attached to requests" value={usage.storage.files} note={usage.storage.files > 0 ? bytes(usage.storage.bytes) : undefined} />
+              </dl>
+            </CardSection>
           </section>
         </div>
       </div>
@@ -125,24 +177,28 @@ export function UsageSettings({ me, onError }: { me: Me; onError: (caught: unkno
   );
 }
 
-/** A figure: its label, the number, and one quiet line of context. */
-function Tile({ label, value, children }: { label: string; value: string; children: ReactNode }) {
+/** A Stat tile with one quiet line of context under the number. The kit's Stat has no such line, so it is wrapped here. */
+function Figure({ label, value, children }: { label: string; value: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-36 flex-col rounded-2xl border border-line bg-surface p-5">
-      <p className="text-muted">{label}</p>
-      <p className="mt-3 text-[2.5rem] font-semibold leading-none tabular-nums tracking-[-0.04em]">{value}</p>
-      <p className="mt-auto pt-3 text-xs leading-snug text-muted">{children}</p>
+    <div className="flex flex-col">
+      <Stat label={label} value={value} />
+      <p className="mt-2 px-1 text-[13px] leading-snug text-muted">{children}</p>
     </div>
   );
 }
 
-function Row({ label, value, note }: { label: string; value: number; note?: string | undefined }) {
+function Row({ icon: Icon, label, value, note, noteTone }: { icon: LucideIcon; label: string; value: number; note?: string | undefined; noteTone?: "danger" | undefined }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-line py-2.5 last:border-0">
-      <dt>{label}</dt>
-      <dd className="flex items-baseline gap-2 tabular-nums">
-        {note && <span className="text-xs text-muted">{note}</span>}
-        <span className="font-semibold">{value.toLocaleString()}</span>
+    <div className="flex items-center justify-between gap-4 border-b border-line py-3 last:border-0 last:pb-0">
+      <dt className="flex min-w-0 items-center gap-3 text-[14px]">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-stage text-muted" aria-hidden="true">
+          <Icon size={15} />
+        </span>
+        {label}
+      </dt>
+      <dd className="flex items-center gap-2.5 tabular-nums">
+        {note && (noteTone ? <StatusPill tone={noteTone}>{note}</StatusPill> : <span className="text-[13px] text-muted">{note}</span>)}
+        <span className="text-[15px] font-semibold">{value.toLocaleString()}</span>
       </dd>
     </div>
   );
@@ -161,7 +217,7 @@ function RequestsChart({ history }: { history: Usage["requests"]["history"] }) {
   const HEIGHT = 168;
 
   return (
-    <figure className="mt-6">
+    <figure>
       <div className="relative flex items-end gap-2 border-b border-line-strong" style={{ height: HEIGHT + 28 }} onPointerLeave={() => setActive(null)}>
         {history.map((entry, index) => {
           const height = Math.round((entry.requests / top) * HEIGHT);
