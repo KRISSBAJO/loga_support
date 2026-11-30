@@ -10,7 +10,7 @@ import {
   type Channel,
   type DirectoryPerson,
   type Integration,
-  type IntegrationDetail,
+  type EscalationPolicy, type IntegrationDetail,
   type IntegrationTemplate,
   type Me,
   type RuleInput,
@@ -332,6 +332,11 @@ function OneApp(props: {
     void loadDeliveries();
   }, [id, took, loadDeliveries, onError]);
 
+  const [chains, setChains] = useState<EscalationPolicy[]>([]);
+  useEffect(() => {
+    void api.escalationPolicies().then((result) => setChains(result.policies), () => undefined);
+  }, []);
+
   const save = (work: Promise<IntegrationDetail>, said?: string) =>
     work.then((next) => {
       took(next);
@@ -497,6 +502,21 @@ function OneApp(props: {
             </label>
           </div>
           <p className="mt-2 text-xs text-muted">They are told in their Activity, and it is said in the alert's conversation. An alert is escalated once each time it fires.</p>
+          <label className="mt-4 block border-t border-line pt-4 font-medium">
+            Or follow a chain
+            <select className={`${fieldClass} mt-2 w-64`} value={app.escalation_policy_id ?? ""} onChange={(event) => void save(api.updateIntegration(id, { escalation_policy_id: event.target.value || null }), event.target.value ? "This app now follows the chain" : "Back to a single escalation")}>
+              <option value="">No chain</option>
+              {chains.map((chain) => (
+                <option key={chain.id} value={chain.id}>
+                  {chain.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="mt-2 text-xs text-muted">
+            A chain pages whoever is on call at once, then the next person if nobody acknowledges, and so on. While a chain is chosen, the two settings above are not used.
+            {chains.length === 0 ? " Make one under On call." : ""}
+          </p>
         </section>
 
         {app.kind === "events" && (

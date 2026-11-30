@@ -53,6 +53,7 @@ const integrationFields = {
   mapping: z.record(z.enum(["event", "id", "occurred_at", "fields"]), z.string().trim().regex(/^[A-Za-z0-9_.-]{1,100}$/)).optional(),
   escalate_after_minutes: z.number().int().min(1).max(10_080).nullable().optional(),
   escalate_to: z.uuid().nullable().optional(),
+  escalation_policy_id: z.uuid().nullable().optional(),
 };
 const createBody = z.object({ kind: z.enum(["monitoring", "events"]), name, ...integrationFields });
 const updateBody = z.object({ name: name.optional(), enabled: z.boolean().optional(), ...integrationFields });

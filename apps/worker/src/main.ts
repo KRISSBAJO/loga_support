@@ -1,4 +1,4 @@
-import { applyRetention, deliverSlackMessage, fireDueReminders, notifyPerson, purgeDueWorkspaces, sendDigests, tendAlerts, vapidFromEnv, type NotifyOptions, type NotifyPersonPayload, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
+import { applyRetention, deliverSlackMessage, fireDueReminders, notifyPerson, purgeDueWorkspaces, sendDigests, tendAlerts, textFromEnv, vapidFromEnv, type NotifyOptions, type NotifyPersonPayload, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -96,6 +96,8 @@ function isSignInLinkPayload(payload: unknown): payload is SendSignInLinkPayload
 const notifyOptions: NotifyOptions = {
   webOrigin,
   vapid: vapidFromEnv(process.env),
+  text: textFromEnv(process.env),
+  secretsKey: requireEnv("SECRETS_KEY"),
   expoAccessToken: process.env.EXPO_ACCESS_TOKEN || null,
   ...(process.env.EXPO_PUSH_URL ? { expoUrl: process.env.EXPO_PUSH_URL } : {}),
   sendEmail: (email) => transport.send(email),

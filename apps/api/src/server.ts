@@ -40,6 +40,8 @@ import { registerAgentApi } from "./routes/agent.ts";
 import { registerFileRoutes } from "./routes/files.ts";
 import { registerInboundApi } from "./routes/inbound.ts";
 import { registerNotificationsApi } from "./routes/notifications.ts";
+import { registerOncallApi } from "./routes/oncall.ts";
+import { registerHomeApi } from "./routes/home.ts";
 import { registerOpsApi } from "./routes/ops.ts";
 import { registerSiteAdminApi } from "./routes/siteAdmin.ts";
 import { registerPortalApi } from "./routes/portal.ts";
@@ -58,7 +60,7 @@ export interface AppOptions {
   billingFetch?: typeof fetch;
   /** Stands in for the network when a workspace's identity provider is called. */
   ssoFetch?: typeof fetch;
-  /** Stands in for the push services. */
+  /** Stands in for the push services, the text services and Teams. */
   pushFetch?: typeof fetch;
   /** Stands in for Slack. */
   slackFetch?: typeof fetch;
@@ -146,6 +148,8 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerAlertsApi(app, pool, config, options.slackFetch ? { slackFetch: options.slackFetch } : {});
   registerDiscoveryApi(app, pool, config, ai);
   registerNotificationsApi(app, pool, config, options.pushFetch ? { pushFetch: options.pushFetch } : {});
+  registerOncallApi(app, pool, config, options.pushFetch ? { fetch: options.pushFetch } : {});
+  registerHomeApi(app, pool, config);
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
   registerUsageApi(app, pool, config, store);
