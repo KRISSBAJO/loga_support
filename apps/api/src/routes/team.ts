@@ -9,6 +9,7 @@ import { syncSeats } from "../services/billing.ts";
 import {
   acceptInvitation,
   createQueue,
+  QUEUE_COLORS,
   deleteQueue,
   inviteTeammate,
   lookupInvitation,
@@ -38,6 +39,7 @@ const memberBody = z
 const queueName = z.string().trim().min(1).max(60);
 const queueFields = {
   description: z.string().trim().max(200).nullable().optional(),
+  color: z.enum(QUEUE_COLORS).optional(),
   member_ids: z.array(z.uuid()).max(500).optional(),
   categories: z.array(z.string().trim().min(1).max(63)).max(50).optional(),
   fallback: z.literal(true).optional(),
@@ -102,6 +104,7 @@ export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config
   const queueInput = (body: z.infer<typeof updateQueueBody>) => ({
     name: body.name,
     description: body.description === "" ? null : body.description,
+    color: body.color,
     memberIds: body.member_ids,
     categories: body.categories,
     fallback: body.fallback,
