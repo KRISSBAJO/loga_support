@@ -131,18 +131,6 @@ function Avatar({ name, tone = "plum" }: { name: string; tone?: "plum" | "sand" 
 }
 
 const DUE_TONE = { overdue: { bg: "#FBE4E1", ink: "#9B2C20" }, soon: { bg: "#FBEBCF", ink: "#8A5A0B" }, later: { bg: "#EFEAF2", ink: "#5B4E63" } } as const;
-function DueChip({ ticket, dark = false }: { ticket: HomeTicket; dark?: boolean }) {
-  const label = dueLabel(ticket);
-  if (!label || !ticket.due) return null;
-  const tone = DUE_TONE[ticket.due];
-  return (
-    <View style={[s.chip, { backgroundColor: dark && ticket.due === "later" ? "rgba(255,255,255,0.12)" : tone.bg }]}>
-      <View style={[s.chipDot, { backgroundColor: dark && ticket.due === "later" ? "#D9C8E6" : tone.ink }]} />
-      <Text style={[s.chipText, { color: dark && ticket.due === "later" ? "#EADFF1" : tone.ink }]}>{label}</Text>
-    </View>
-  );
-}
-
 function SectionHead({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
     <View style={s.sectionHead}>
@@ -180,7 +168,7 @@ export function HomeScreen(props: Props) {
   const { summary, canAct, busy } = props;
   const [query, setQuery] = React.useState("");
   const [hint, setHint] = React.useState(false);
-  const [at, setAt] = React.useState(0);
+  const [filter, setFilter] = React.useState<"mine" | "due" | "unassigned">("mine");
   const input = React.useRef<React.ElementRef<typeof TextInput>>(null);
   const now = new Date();
 
@@ -191,30 +179,26 @@ export function HomeScreen(props: Props) {
     input.current?.focus();
   }
 
-  const next = summary.next;
-  const index = Math.min(at, Math.max(0, next.length - 1));
-  const hero = next[index];
-  const rest = next.filter((_, position) => position !== index);
   const { counts } = summary;
-  const needs = counts.alerts + counts.waiting + counts.unread;
+  const filters = [
+    { key: "mine", label: "Assigned", count: counts.mine, more: summary.partial?.mineMore },
+    { key: "due", label: "Due soon", count: counts.due_soon, more: summary.partial?.mineMore },
+    { key: "unassigned", label: "Unassigned", count: counts.unassigned, more: summary.partial?.unassignedMore },
+  ] as const;
+  const tickets = filter === "unassigned" ? summary.unassigned : filter === "due"
+    ? summary.next.filter(ticket => ticket.due === "overdue" || ticket.due === "soon")
+    : summary.next;
+  const partial = filter === "unassigned" ? summary.partial?.unassignedMore : summary.partial?.mineMore;
+  const empty = filter === "unassigned" ? "No unassigned requests." : filter === "due"
+    ? "Nothing overdue or due in the next hour." : "No assigned requests waiting on your reply.";
   const pausedUntil = summary.quiet.dnd_now && summary.quiet.dnd_until ? `Notifications are paused until ${clock(new Date(summary.quiet.dnd_until))}` : null;
   const quietUntil = !pausedUntil && summary.quiet.quiet_now ? `Quiet hours${summary.quiet.quiet_to ? ` until ${summary.quiet.quiet_to}` : ""}` : null;
 
   return (
     <View style={s.page}>
-      {/* Who, when, and how much. */}
-      <View style={s.greeting}>
-        <View style={s.grow}>
-          <Text style={s.eyebrow}>{now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }).toUpperCase()}</Text>
-          <Text accessibilityRole="header" style={s.hello}>
-            {greeting(now.getHours())}
-            {summary.me.first_name ? `, ${summary.me.first_name}` : ""}
-          </Text>
-          <Text style={s.subhello}>
-            {summary.workspace.name}{!summary.partial && (" · "+(needs === 0 ? "nothing is waiting on you" : needs+" "+(needs===1?"thing needs":"things need")+" you"))}
-          </Text>
-        </View>
-        <Avatar name={summary.me.display_name} />
+      <View>
+        <Text accessibilityRole="header" style={s.hello}>My work</Text>
+        <Text style={s.subhello}>{summary.workspace.name} · {now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}</Text>
       </View>
 
       <View style={s.search}>
@@ -309,72 +293,38 @@ export function HomeScreen(props: Props) {
         </Text>
       )}
 
-      {/* The numbers. */}
-      <View style={s.tiles}>
-        <Tap fill label={`${counts.mine} assigned to me`} onPress={() => props.openInbox("mine")} style={s.tile}>
-          <Text style={s.tileNumber}>{counts.mine}{summary.partial?.mineMore?"+":""}</Text>
-          <Text style={s.tileLabel}>Assigned{"\n"}to me</Text>
-        </Tap>
-        <Tap fill label={`${counts.due_soon} due within the hour`} onPress={() => props.openInbox("mine")} style={[s.tile, counts.due_soon > 0 && s.tileWarm]}>
-          <Text style={[s.tileNumber, counts.due_soon > 0 && s.tileNumberWarm]}>{counts.due_soon}{summary.partial?.mineMore?"+":""}</Text>
-          <Text style={[s.tileLabel, counts.due_soon > 0 && s.tileLabelWarm]}>Due within{"\n"}the hour</Text>
-        </Tap>
-        <Tap fill label={`${counts.unassigned} unassigned`} onPress={() => props.openInbox("unassigned")} style={s.tile}>
-          <Text style={s.tileNumber}>{counts.unassigned}{summary.partial?.unassignedMore?"+":""}</Text>
-          <Text style={s.tileLabel}>Waiting for{"\n"}an owner</Text>
-        </Tap>
-      </View>
-
-      {/* The one thing to do next. */}
-      {hero ? (
-        <View style={s.hero}>
-          <View style={s.heroTop}>
-            <Text style={s.heroKicker}>NEEDS YOU{next.length > 1 ? `  ·  ${index + 1} OF ${next.length}` : ""}</Text>
-            <DueChip ticket={hero} dark />
-          </View>
-          <Text style={s.heroTitle} numberOfLines={3}>
-            {hero.subject}
-          </Text>
-          <Text style={s.heroByline}>
-            {hero.customer_name} · {hero.team_name ?? "No queue"} · {hero.reference}
-          </Text>
-          <View style={s.heroActions}>
-            <Tap onPress={() => props.openTicket(hero.id, hero.desk)} style={s.heroPrimary}>
-              <Text style={s.heroPrimaryText}>Open conversation</Text>
-              <Text style={s.heroPrimaryText}>→</Text>
-            </Tap>
-            {next.length > 1 && (
-              <Tap label="Show the next one" onPress={() => setAt((index + 1) % next.length)} style={s.heroNext}>
-                <Text style={s.heroNextText}>Next</Text>
-              </Tap>
-            )}
-          </View>
-          {next.length > 1 && (
-            <View style={s.dots} accessible={false}>
-              {next.map((ticket, position) => (
-                <View key={ticket.id} style={[s.dot, position === index && s.dotOn]} />
-              ))}
+      <View>
+        <View style={s.filters} accessibilityRole="tablist">
+          {filters.map(item => (
+            <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected: filter === item.key }}
+              onPress={() => setFilter(item.key)} style={[s.filter, filter === item.key && s.activeFilter]}>
+              <Text style={[s.filterText, filter === item.key && s.selectedText]}>{item.label} {item.count}{item.more ? "+" : ""}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <SectionHead title={filter === "mine" ? "Needs attention" : filter === "due" ? "Upcoming and overdue" : "Needs an owner"}
+          action="Inbox" onAction={() => props.openInbox(filter === "unassigned" ? "unassigned" : "mine")} />
+        <View style={s.card}>
+          {tickets.length === 0 && <Text style={s.empty}>{partial ? "No matching requests in this preview. Open Inbox for the full queue." : empty}</Text>}
+          {tickets.map((ticket, index) => (
+            <View key={ticket.id} style={[s.ticketRow, index > 0 && s.lineRule]}>
+              <Pressable accessibilityRole="button" onPress={() => props.openTicket(ticket.id, ticket.desk)} style={s.ticketLink}>
+                <View style={s.grow}>
+                  <Text style={s.lineTitle} numberOfLines={2}>{ticket.subject}</Text>
+                  <Text style={s.lineBody} numberOfLines={2}>{[ticket.customer_name, ticket.team_name].filter(Boolean).join(" · ")}</Text>
+                  {ticket.due && <Text style={[s.deadline, { color: DUE_TONE[ticket.due].ink }]}>{dueLabel(ticket)}</Text>}
+                </View>
+                <Text accessible={false} style={s.chevron}>›</Text>
+              </Pressable>
+              {filter === "unassigned" && props.take && (
+                <Tap label={"Take " + ticket.subject} disabled={!canAct || busy} onPress={() => props.take!(ticket.id)} style={s.take}>
+                  <Text style={s.takeText}>Take</Text>
+                </Tap>
+              )}
             </View>
-          )}
+          ))}
         </View>
-      ) : (
-        <View style={s.clear}>
-          <View style={s.clearSeal} accessible={false}>
-            <View style={s.tick} />
-          </View>
-          <Text style={s.clearTitle}>{summary.partial?.mineMore?"Your assigned queue":"You're all caught up."}</Text>
-          <Text style={s.clearBody}>
-            {summary.partial?.mineMore ? "Open your inbox to see all assigned requests." : counts.unassigned > 0
-              ? `Nothing of yours is waiting. ${counts.unassigned} ${counts.unassigned === 1 ? "request has" : "requests have"} no owner yet.`
-              : "Nothing of yours is waiting on a reply. Enjoy the quiet."}
-          </Text>
-          {counts.unassigned > 0 && (
-            <Tap onPress={() => props.openInbox("unassigned")} style={s.clearButton}>
-              <Text style={s.clearButtonText}>See what needs an owner</Text>
-            </Tap>
-          )}
-        </View>
-      )}
+      </View>
 
       {/* What people said to me. */}
       {summary.activity.length > 0 && (
@@ -421,64 +371,6 @@ export function HomeScreen(props: Props) {
         </View>
       )}
 
-      {/* The rest of my queue. */}
-      {rest.length > 0 && (
-        <View>
-          <SectionHead title="Up next" action="Inbox" onAction={() => props.openInbox("mine")} />
-          <View style={s.card}>
-            {rest.map((ticket, position) => (
-              <Tap key={ticket.id} onPress={() => props.openTicket(ticket.id, ticket.desk)} style={[s.line, position > 0 && s.lineRule]}>
-                <Avatar name={ticket.customer_name} />
-                <View style={s.grow}>
-                  <Text style={s.lineTitle} numberOfLines={2}>
-                    {ticket.subject}
-                  </Text>
-                  <Text style={s.lineBody} numberOfLines={1}>
-                    {ticket.customer_name} · {ticket.reference}
-                  </Text>
-                  <View style={s.lineChip}>
-                    <DueChip ticket={ticket} />
-                  </View>
-                </View>
-                <Text style={s.chevron}>›</Text>
-              </Tap>
-            ))}
-          </View>
-        </View>
-      )}
-
-      {/* Nobody's yet. */}
-      {summary.unassigned.length > 0 && (
-        <View>
-          <SectionHead title="Needs an owner" action={counts.unassigned > summary.unassigned.length ? `All ${counts.unassigned}` : undefined} onAction={() => props.openInbox("unassigned")} />
-          <View style={s.card}>
-            {summary.unassigned.map((ticket, position) => (
-              <View key={ticket.id} style={[s.line, position > 0 && s.lineRule]}>
-                <Pressable accessibilityRole="button" onPress={() => props.openTicket(ticket.id, ticket.desk)} style={s.growRow}>
-                  <Avatar name={ticket.customer_name} />
-                  <View style={s.grow}>
-                    <Text style={s.lineTitle} numberOfLines={2}>
-                      {ticket.subject}
-                    </Text>
-                    <Text style={s.lineBody} numberOfLines={1}>
-                      {ticket.customer_name} · {ticket.team_name ?? "No queue"}
-                    </Text>
-                    <View style={s.lineChip}>
-                      <DueChip ticket={ticket} />
-                    </View>
-                  </View>
-                </Pressable>
-                {props.take && (
-                  <Tap label={`Take ${ticket.subject}`} disabled={!canAct || busy} onPress={() => props.take!(ticket.id)} style={s.take}>
-                    <Text style={s.takeText}>Take</Text>
-                  </Tap>
-                )}
-              </View>
-            ))}
-          </View>
-        </View>
-      )}
-
       {/* Why the phone is silent. */}
       {(pausedUntil || quietUntil) && (
         <View style={s.quiet}>
@@ -519,12 +411,7 @@ export function HomeSkeleton() {
         {bar("48%", 12)}
       </View>
       {bar("100%", 52, 26)}
-      <View style={s.tiles}>
-        {[0, 1, 2].map((n) => (
-          <View key={n} style={[s.tile, { height: 96, backgroundColor: "#F1ECF3", borderColor: "#F1ECF3" }]} />
-        ))}
-      </View>
-      <View style={{ height: 210, borderRadius: 26, backgroundColor: "#E4DBE8" }} />
+      {bar("100%", 44)}
       <View style={{ gap: 14 }}>
         {bar(110, 20)}
         {bar("100%", 64, 18)}
@@ -584,7 +471,7 @@ const s = StyleSheet.create({
   avatarSand: { backgroundColor: "#F3EADB" },
   avatarText: { fontSize: 14, fontWeight: "700", color: "#4A3558", letterSpacing: 0.3 },
 
-  search: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingLeft: 4, paddingRight: 14, borderRadius: 26, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE, ...lift },
+  search: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingLeft: 4, paddingRight: 14, borderRadius: 26, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE },
   searchButton: { width: 46, minHeight: 48, alignItems: "center", justifyContent: "center" },
   searchInput: { flex: 1, minWidth: 0, minHeight: 48, fontSize: 16, color: INK, paddingVertical: 8 },
   glass: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: "#9874BC" },
@@ -614,47 +501,22 @@ const s = StyleSheet.create({
   alertSecondary: { minHeight: 46, paddingHorizontal: 20, borderRadius: 14, justifyContent: "center", borderWidth: 1, borderColor: "#E9BFB8", backgroundColor: "#FFFFFF" },
   alertSecondaryText: { color: "#8A2A20", fontWeight: "600", fontSize: 15 },
 
-  tiles: { flexDirection: "row", gap: 12 },
-  tile: { minHeight: 104, padding: 16, borderRadius: 22, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE, justifyContent: "space-between", ...lift },
-  tileWarm: { backgroundColor: "#FFF4DF", borderColor: "#F3DDB0" },
-  // Not the serif: its old-style figures make a nought look like a letter.
-  tileNumber: { fontSize: 34, lineHeight: 40, fontWeight: "700", letterSpacing: -1.4, color: INK, fontVariant: ["tabular-nums"] },
-  tileNumberWarm: { color: "#7A4D06" },
-  tileLabel: { fontSize: 12, lineHeight: 16, fontWeight: "600", color: SOFT, marginTop: 8 },
-  tileLabelWarm: { color: "#8A5A0B" },
-
-  hero: { borderRadius: 28, padding: 24, backgroundColor: "#2F2233", ...lift, shadowOpacity: 0.18 },
-  heroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" },
-  heroKicker: { fontSize: 11, fontWeight: "700", letterSpacing: 1.5, color: "#CDB9DB" },
-  heroTitle: { fontFamily: serif, fontSize: 30, lineHeight: 36, letterSpacing: -0.9, color: "#FFF9F3", marginTop: 16 },
-  heroByline: { fontSize: 14, color: "#DCCFE3", marginTop: 10 },
-  heroActions: { flexDirection: "row", gap: 10, marginTop: 22 },
-  heroPrimary: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 50, paddingHorizontal: 22, borderRadius: 16, backgroundColor: "#E6D3F4" },
-  heroPrimaryText: { fontWeight: "700", fontSize: 15, color: "#2F1C38" },
-  heroNext: { minHeight: 50, paddingHorizontal: 20, borderRadius: 16, justifyContent: "center", backgroundColor: "rgba(255,255,255,0.10)" },
-  heroNextText: { fontWeight: "600", fontSize: 15, color: "#F1E7F6" },
-  dots: { flexDirection: "row", gap: 6, marginTop: 20 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.22)" },
-  dotOn: { width: 18, backgroundColor: "#E6D3F4" },
-
-  chip: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingHorizontal: 10, minHeight: 26, borderRadius: 13 },
-  chipDot: { width: 6, height: 6, borderRadius: 3 },
-  chipText: { fontSize: 12, fontWeight: "700" },
-
-  clear: { alignItems: "center", paddingVertical: 34, paddingHorizontal: 24, borderRadius: 28, backgroundColor: "#F4EEF8", borderWidth: 1, borderColor: "#E8DDF0" },
-  clearSeal: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", backgroundColor: "#FFFFFF", ...lift },
-  tick: { width: 20, height: 11, borderLeftWidth: 3, borderBottomWidth: 3, borderColor: "#6C4A86", transform: [{ rotate: "-45deg" }, { translateY: -3 }] },
-  clearTitle: { fontFamily: serif, fontSize: 28, letterSpacing: -0.8, color: INK, marginTop: 18, textAlign: "center" },
-  clearBody: { fontSize: 15, lineHeight: 22, color: SOFT, marginTop: 8, textAlign: "center", maxWidth: 300 },
-  clearButton: { minHeight: 46, paddingHorizontal: 20, borderRadius: 14, justifyContent: "center", backgroundColor: "#2F2233", marginTop: 18 },
-  clearButtonText: { color: "#FFFFFF", fontWeight: "600", fontSize: 15 },
+  filters: { flexDirection: "row", borderBottomWidth: StyleSheet.hairlineWidth, borderColor: LINE, marginBottom: 20 },
+  filter: { flex: 1, minHeight: 44, justifyContent: "center", alignItems: "center", paddingVertical: 8, borderBottomWidth: 2, borderColor: "transparent" },
+  activeFilter: { borderColor: "#9874BC" },
+  filterText: { color: SOFT, fontSize: 13, fontWeight: "500", textAlign: "center" },
+  selectedText: { color: INK, fontWeight: "700" },
+  ticketRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  ticketLink: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 16, minHeight: 64 },
+  deadline: { fontSize: 12, marginTop: 7, fontWeight: "600" },
+  empty: { paddingVertical: 20, fontSize: 14, color: SOFT },
 
   sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12, paddingHorizontal: 2 },
   sectionTitle: { fontFamily: serif, fontSize: 24, letterSpacing: -0.7, color: INK },
   sectionLink: { minHeight: 30, justifyContent: "center" },
   sectionLinkText: { fontSize: 13, fontWeight: "700", color: "#6C4A86" },
 
-  card: { borderRadius: 22, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE, paddingHorizontal: 16, ...lift },
+  card: { borderRadius: 14, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: LINE, paddingHorizontal: 16 },
   line: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 16, minHeight: 72 },
   lineRule: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#E4DCE7" },
   lineTitle: { fontSize: 16, lineHeight: 21, fontWeight: "600", letterSpacing: -0.2, color: INK },

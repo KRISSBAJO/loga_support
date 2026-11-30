@@ -28,7 +28,7 @@ const s = StyleSheet.create({
   bar: {
     flexDirection: "row", marginHorizontal: 10, marginTop: 4, marginBottom: 4, padding: 4,
     borderRadius: 32, borderWidth: 1, borderColor: "#E3DDE5", backgroundColor: "#FFFFFF",
-    shadowColor: "#34253D", shadowOffset: { width: 0, height: 2 }, shadowRadius: 6, shadowOpacity: 0.10, elevation: 3,
+    shadowColor: "#34253D", shadowOffset: { width: 0, height: 2 }, shadowRadius: 6, shadowOpacity: 0.06, elevation: 2,
   },
   tab: { flex: 1, minHeight: 48, paddingVertical: 5, gap: 3, alignItems: "center", justifyContent: "center", borderRadius: 24 },
   active: { backgroundColor: "#E9DFFF" },
