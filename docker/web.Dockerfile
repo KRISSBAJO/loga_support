@@ -5,10 +5,18 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter @logaxp/web
 COPY apps/web apps/web
-RUN pnpm --filter @logaxp/web build
+RUN pnpm --filter @logaxp/web build && chmod -R a+rX apps/web/dist
+
+FROM node:22-slim AS homepage
+WORKDIR /landing
+COPY landing/package.json landing/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY landing/ ./
+RUN npm run build -- --base=/homepage/ && chmod -R a+rX dist
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY --from=build /app/apps/web/dist/ /usr/share/nginx/html/
+COPY --from=homepage /landing/dist/ /usr/share/nginx/html/homepage/
 COPY --chmod=0444 docker/web.conf.template /opt/web.conf.template
 ENV PORT=8080
 EXPOSE 8080

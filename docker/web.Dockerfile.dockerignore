@@ -1,0 +1,17 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/
+!apps/web/
+!apps/web/**
+!docker/
+!docker/web.conf.template
+!landing/
+!landing/**
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.log
