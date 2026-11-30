@@ -654,50 +654,59 @@ const WAITING_DOT = { team: "bg-primary-ink", customer: "bg-line-strong", third_
 function TicketRow({ ticket, selected, onSelect }: { ticket: InboxTicket; selected: boolean; onSelect: () => void }) {
   const open = ticket.status === "open";
   const due = open ? dueLabel(ticket.next_response_due_at) : null;
+  // Within the hour: worth a second look before it turns red.
+  const soon = due && !due.overdue && ticket.next_response_due_at !== null && Date.parse(ticket.next_response_due_at) - Date.now() < 3_600_000;
   const customer = ticket.customer_name ?? ticket.customer_email ?? "Customer";
+  const pressing = open && (ticket.priority === "urgent" || ticket.priority === "high");
   return (
     <li>
       <button
         onClick={onSelect}
         aria-current={selected ? "true" : undefined}
-        className={`flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition-colors ${
+        className={`flex w-full items-center gap-3.5 rounded-2xl border px-3.5 py-3.5 text-left transition-colors ${
           selected ? "border-primary bg-primary-soft" : "border-transparent hover:bg-canvas"
         }`}
       >
-        <Avatar name={customer} tone={selected ? "ink" : "plain"} />
+        <Avatar name={customer} tone={selected ? "ink" : "plain"} size="lg" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate font-semibold">{customer}</span>
-              {open && (ticket.priority === "urgent" || ticket.priority === "high") && (
-                <span
-                  className={`shrink-0 rounded-md px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide ${
-                    ticket.priority === "urgent" ? "bg-danger-soft text-danger" : "bg-note text-note-ink"
-                  }`}
-                >
-                  {ticket.priority}
-                </span>
-              )}
-            </span>
+          {/* Who, and how soon. */}
+          <div className="flex items-center justify-between gap-3">
+            <span className="truncate text-[13px] text-muted">{customer}</span>
             {due ? (
-              <span className={`shrink-0 text-xs ${due.overdue ? "font-semibold text-danger" : "text-muted"}`}>{due.text}</span>
+              <span
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  due.overdue ? "bg-danger-soft text-danger" : soon ? "bg-note text-note-ink" : "bg-sunken text-muted"
+                }`}
+              >
+                {due.text}
+              </span>
             ) : (
-              <span className="shrink-0 text-xs text-muted">{timeAgo(ticket.updated_at)}</span>
+              <span className="shrink-0 text-[11px] text-muted">{timeAgo(ticket.updated_at)}</span>
             )}
           </div>
-          <p className="mt-0.5 truncate">{ticket.subject}</p>
-          <p className="mt-0.5 truncate text-xs text-muted">
-            {ticket.latest_visibility === "internal" && <span className="font-medium text-note-ink">Team only · </span>}
-            {/* A note's mentions read as names here, not as the markup they are stored in. */}
-            {ticket.latest_message ? plainMentions(ticket.latest_message) : "Message removed"}
+          {/* What it is about: the one line that matters. */}
+          <p className="mt-1 flex items-start gap-2">
+            {pressing && <span className={`mt-1.5 size-2 shrink-0 rounded-full ${ticket.priority === "urgent" ? "bg-danger" : "bg-note-ink"}`} title={`${ticket.priority} priority`} aria-label={`${ticket.priority} priority`} />}
+            <span className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-tight">{ticket.subject}</span>
           </p>
-          <p className="mt-2 flex items-center gap-1.5 text-xs text-muted">
-            <span className={`size-1.5 shrink-0 rounded-full ${open ? WAITING_DOT[ticket.waiting_on] : "bg-verified"}`} aria-hidden="true" />
-            <span className="truncate">
-              {open ? WAITING_ON_LABEL[ticket.waiting_on] : "Resolved"} · {ticket.team_name ?? "No team"} ·{" "}
-              {ticket.assignee_name ?? "Unassigned"}
+          {/* Whose turn, which queue, and who has it. */}
+          <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={`size-1.5 shrink-0 rounded-full ${open ? WAITING_DOT[ticket.waiting_on] : "bg-verified"}`} aria-hidden="true" />
+              <span className="truncate">
+                {open ? WAITING_ON_LABEL[ticket.waiting_on] : "Resolved"}
+                {ticket.team_name ? ` · ${ticket.team_name}` : ""}
+              </span>
             </span>
-          </p>
+            {ticket.assignee_name ? (
+              <span className="flex shrink-0 items-center gap-1.5" title={`Assigned to ${ticket.assignee_name}`}>
+                <span className="sr-only">Assigned to {ticket.assignee_name}</span>
+                <Avatar name={ticket.assignee_name} tone="note" size="sm" />
+              </span>
+            ) : (
+              <span className="shrink-0 rounded-full border border-dashed border-line-strong px-2 py-0.5 text-[11px]">Unassigned</span>
+            )}
+          </div>
         </div>
       </button>
     </li>
