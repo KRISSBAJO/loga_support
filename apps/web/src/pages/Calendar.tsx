@@ -89,6 +89,10 @@ interface Props {
 
 export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onOpenIncident, onSessionExpired }: Props) {
   const [zone, setZone] = useState(browserZone);
+  // Whose clock the calendar is shown on: the person's own (when they have one) or the desk's.
+  const [clock, setClock] = useState<"mine" | "desk">(() => (window.localStorage.getItem(CLOCK_KEY) === "desk" ? "desk" : "mine"));
+  const [clocks, setClocks] = useState<{ desk: string; mine: string | null } | null>(null);
+  const [savingZone, setSavingZone] = useState(false);
   const now = useNow();
   const today = dayOf(now, zone);
   const [anchor, setAnchor] = useState(() => dayOf(Date.now(), browserZone()));
@@ -164,11 +168,14 @@ export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
         if (past) setHistory(new Map(past.days.map((day) => [day.day, day])));
         setFailed(null);
         shownOnce.current = true;
-        // The first answer says which clock the desk keeps; from then on everything is shown on it.
-        if (range.timezone && range.timezone !== zone) {
+        // The answer says which clock the desk keeps and which the person keeps; everything is shown on the one chosen.
+        const own = range.me.timezone ?? null;
+        setClocks((current) => (current && current.desk === range.timezone && current.mine === own ? current : { desk: range.timezone, mine: own }));
+        const wanted = clock === "mine" && own ? own : range.timezone;
+        if (wanted && wanted !== zone) {
           const before = dayOf(Date.now(), zone);
-          setAnchor((current) => (current === before ? dayOf(Date.now(), range.timezone) : current));
-          setZone(range.timezone);
+          setAnchor((current) => (current === before ? dayOf(Date.now(), wanted) : current));
+          setZone(wanted);
         }
       })
       .catch((error: unknown) => {
@@ -182,7 +189,7 @@ export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
       .finally(() => {
         if (id === sequence.current) setLoading(false);
       });
-  }, [first, last, zone, today, view, onSessionExpired]);
+  }, [first, last, zone, today, view, clock, onSessionExpired]);
 
   useEffect(() => {
     load();
@@ -373,7 +380,37 @@ export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
               </>
             }
             title={<span aria-live="polite">{title}</span>}
-            description={`On the desk's clock, ${zone.replace(/_/g, " ")}.`}
+            description={
+              <ClockLine
+                zone={zone}
+                clocks={clocks}
+                clock={clock}
+                saving={savingZone}
+                onChoose={(next) => {
+                  setClock(next);
+                  try {
+                    window.localStorage.setItem(CLOCK_KEY, next);
+                  } catch {
+                    // Remembering is a convenience.
+                  }
+                }}
+                onUseDevice={() => {
+                  setSavingZone(true);
+                  void api.saveNotificationSettings({ my_timezone: browserZone() }).then(
+                    () => {
+                      toast.success(`Your clock is now ${browserZone().replace(/_/g, " ")}`, { detail: "Your quiet hours and morning summary follow it too." });
+                      setClock("mine");
+                      setSavingZone(false);
+                      load();
+                    },
+                    (error: unknown) => {
+                      setSavingZone(false);
+                      fail(error);
+                    },
+                  );
+                }}
+              />
+            }
             actions={
               <>
                 <div className="flex items-center gap-1">
@@ -561,6 +598,7 @@ export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
             setCover({ day, person: person ?? null });
           }}
           onChanged={() => void load()}
+          deskZone={clocks?.desk}
         />
       )}
 
@@ -582,3 +620,59 @@ export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
     </div>
   );
 }
+
+const CLOCK_KEY = "relay.calendar.clock";
+const place = (zone: string) => zone.replace(/_/g, " ");
+
+/**
+ * Which clock the times are on, and a way to change it. The desk keeps its working hours on its own
+ * clock; each person may keep their own. When the two differ, both are named and either can be chosen.
+ */
+function ClockLine(props: {
+  zone: string;
+  clocks: { desk: string; mine: string | null } | null;
+  clock: "mine" | "desk";
+  saving: boolean;
+  onChoose: (next: "mine" | "desk") => void;
+  onUseDevice: () => void;
+}) {
+  const { clocks } = props;
+  const device = browserZone();
+  if (!clocks) return <>On {place(props.zone)} time.</>;
+  if (clocks.mine && clocks.mine !== clocks.desk) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span>
+          {props.zone === clocks.mine ? <>On your clock, {place(clocks.mine)}. The desk keeps {place(clocks.desk)}.</> : <>On the desk's clock, {place(clocks.desk)}. Yours is {place(clocks.mine)}.</>}
+        </span>
+        <span role="radiogroup" aria-label="Show times on" className="inline-flex rounded-full bg-stage p-0.5">
+          {(["mine", "desk"] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              role="radio"
+              aria-checked={props.clock === choice}
+              onClick={() => props.onChoose(choice)}
+              className={`h-6 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${props.clock === choice ? "bg-ink text-white" : "text-muted hover:text-ink"}`}
+            >
+              {choice === "mine" ? "Your time" : "Desk time"}
+            </button>
+          ))}
+        </span>
+      </span>
+    );
+  }
+  if (!clocks.mine && device !== clocks.desk) {
+    // Someone working from another zone than the desk's, who has not said so yet.
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span>On the desk's clock, {place(clocks.desk)}. This device is on {place(device)}.</span>
+        <button type="button" disabled={props.saving} onClick={props.onUseDevice} className="font-semibold text-ink underline underline-offset-2 disabled:opacity-60">
+          Show my time instead
+        </button>
+      </span>
+    );
+  }
+  return <>On the desk's clock, {place(clocks.desk)}.</>;
+}
+

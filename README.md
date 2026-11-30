@@ -416,6 +416,10 @@ Team, **Calendar**: the desk's own time in one place, and a place to act on it.
 
 **Limits worth knowing.** Away has an end date but no start, so someone away shows from today. The feed is read every few hours by the calendar apps, not instantly. Planned work has no page of its own to open. Meetings and team events are deliberately not part of it.
 
+## Time zones for a spread-out team
+
+The workspace keeps one clock for its work (Settings, **Service targets**): it decides working hours and when replies are due. Each person can keep their own under **Notification preferences, Your time zone**, or with **Show my time instead** on the calendar. Set, it is the clock their calendar is shown on (with **Your time / Desk time** to switch, and the desk's time beside each item), and the one their quiet hours and morning summary follow. The desk's working hours are moved across correctly: a Lagos desk open 09:00–17:00 shows as open until 10:00 in the morning for someone in Chicago. Migration `0052_personal_time_zone.sql`.
+
 ## Site admin
 
 For the people who run the platform, at `/ops`. It is switched on by setting `OPERATOR_ACCESS_KEY` (32 characters or more).

@@ -1019,7 +1019,12 @@ export interface NotificationSettings {
   urgent_breaks_quiet: boolean;
   push_kinds: PushKind[];
   digest: "off" | "daily" | "weekly";
+  /** The workspace's clock: working hours and reply targets. */
   timezone: string;
+  /** This person's own clock, or null to follow the workspace's. */
+  my_timezone: string | null;
+  /** The clock their quiet hours, digest and calendar follow: their own, else the workspace's. */
+  clock: string;
   devices: { id: string; kind: "web" | "expo"; label: string | null; created_at: string; last_sent_at: string | null }[];
   /** Null when browser notifications are not set up on this server. */
   push: { web_public_key: string | null };
@@ -1267,7 +1272,8 @@ export interface CalendarRange {
   on_call: CalendarOnCall[];
   people: { id: string; name: string }[];
   queues: { id: string; name: string; color: string }[];
-  me: { id: string; name: string };
+  /** `timezone` is the person's own clock, when they have set one. */
+  me: { id: string; name: string; timezone?: string | null };
 }
 
 export interface CalendarHistoryDay {
@@ -1422,7 +1428,7 @@ export const api = {
   aiSummary: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/summary`, { method: "POST", body: {} }),
   aiDraft: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/draft`, { method: "POST", body: {} }),
   notificationSettings: () => request<NotificationSettings>("/v1/staff/notifications/settings"),
-  saveNotificationSettings: (change: Partial<Pick<NotificationSettings, "quiet_from" | "quiet_to" | "urgent_breaks_quiet" | "push_kinds" | "digest" | "text_route" | "text_kinds">> & { dnd_minutes?: number }) =>
+  saveNotificationSettings: (change: Partial<Pick<NotificationSettings, "quiet_from" | "quiet_to" | "urgent_breaks_quiet" | "push_kinds" | "digest" | "text_route" | "text_kinds" | "my_timezone">> & { dnd_minutes?: number }) =>
     request<NotificationSettings>("/v1/staff/notifications/settings", { method: "PUT", body: change }),
   sendPhoneCode: (phone: string) => request<{ phone: string; sent_by: "sms" | "whatsapp" }>("/v1/staff/notifications/phone", { method: "POST", body: { phone } }),
   confirmPhone: (code: string) => request<NotificationSettings>("/v1/staff/notifications/phone/verify", { method: "POST", body: { code } }),

@@ -1031,7 +1031,16 @@ To act from the calendar, use the calls already described: move a reminder with 
 
 **A feed for calendar apps.** `POST /v1/staff/calendar-feed` → `201 { "url": "https://…/v1/calendar/feed/cal_….ics" }`, shown once. Google Calendar, Outlook and Apple Calendar can subscribe to it: it holds the person's own on-call turns and reminders for the last week and the next eight, named by reference, never with a customer's words. Asking again makes a new address and the old one stops; `DELETE /v1/staff/calendar-feed` turns it off; `GET` says whether one is on. On a phone, offer the address to the system calendar rather than drawing it yourself.
 
-## 19. Not available yet
+## 19. Each person's own time zone
+
+A team spread across countries keeps one clock for its work, the workspace's (`timezone`), which decides working hours and reply targets. Each person may also keep their own:
+
+- `GET /v1/staff/notifications/settings` carries `my_timezone` (an IANA name such as `America/Chicago`, or `null` to follow the workspace's) and `clock`, the one in use.
+- `PUT` the same with `{ "my_timezone": "America/Chicago" }`, or `null`. An unknown name is a `400`.
+- Quiet hours and the morning summary follow `clock`.
+- The calendar (section 18) returns it as `me.timezone`: show times on it, and the desk's alongside where they differ. On a phone, offer to use the device's own zone.
+
+## 20. Not available yet
 
 So nobody builds against something that is not there:
 

@@ -176,7 +176,8 @@ export function registerCalendarApi(app: FastifyInstance, pool: Pool, config: Co
         on_call: turns,
         people: people.rows,
         queues: queues.rows,
-        me: { id: me, name: request.staff!.displayName },
+        // The clock to show it on: the person's own, if they set one. Working hours and holidays stay on the desk's clock (`timezone`).
+        me: { id: me, name: request.staff!.displayName, timezone: (await tx.query<{ tz: string | null }>("SELECT timezone AS tz FROM staff_memberships WHERE id = $1", [me])).rows[0]?.tz ?? null },
       };
     });
   });

@@ -66,7 +66,7 @@ export function TimeGrid(props: GridProps) {
       days.map((day) => {
         const start = dayStart(day, timeZone);
         const end = dayStart(nextDay(day), timeZone);
-        const open = openSpans(day, range);
+        const open = openSpans(day, range, timeZone);
         const points = props.items.filter(isPoint).map((item) => ({ item, ...placeOf(item, timeZone) })).filter((entry) => entry.day === day).sort((a, b) => a.ms - b.ms);
         const slots = new Map<number, PointItem[]>();
         for (const entry of points) {
@@ -422,7 +422,7 @@ export function PressureLine(props: { days: string[]; items: CalendarItem[]; tim
         Due
       </figcaption>
       {days.map((day, index) => {
-        const open = openSpans(day, props.range);
+        const open = openSpans(day, props.range, props.timeZone);
         return (
           <div key={day} className="relative border-l border-line px-1.5 pb-1.5 pt-1.5" aria-hidden="true">
             <div className="flex h-7 items-end gap-px">

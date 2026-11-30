@@ -164,8 +164,8 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
               m.push_kinds, m.notify_mentions, m.urgent_breaks_quiet,
               (m.dnd_until IS NOT NULL AND m.dnd_until > now()) AS dnd,
               (m.quiet_from IS NOT NULL AND CASE WHEN m.quiet_from <= m.quiet_to
-                 THEN (now() AT TIME ZONE w.timezone)::time >= m.quiet_from AND (now() AT TIME ZONE w.timezone)::time < m.quiet_to
-                 ELSE (now() AT TIME ZONE w.timezone)::time >= m.quiet_from OR (now() AT TIME ZONE w.timezone)::time < m.quiet_to END) AS quiet,
+                 THEN (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time >= m.quiet_from AND (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time < m.quiet_to
+                 ELSE (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time >= m.quiet_from OR (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time < m.quiet_to END) AS quiet,
               EXISTS (SELECT 1 FROM staff_notifications n WHERE n.activity_id = a.id AND n.created_at >= a.updated_at) AS already,
               m.display_name AS person_name, m.phone, m.phone_verified_at IS NOT NULL AS phone_verified, m.text_route, m.text_kinds,
               COALESCE(np.mandatory_kinds, '{}') AS mandatory_kinds, COALESCE(np.urgent_always_breaks, false) AS urgent_always_breaks,
@@ -311,9 +311,9 @@ export async function sendDigests(pool: Pool, options: NotifyOptions): Promise<n
            JOIN workspaces w ON w.id = m.workspace_id
            JOIN activity_items a ON a.membership_id = m.id AND a.read_at IS NULL
           WHERE m.deactivated_at IS NULL AND m.digest <> 'off'
-            AND extract(hour FROM now() AT TIME ZONE w.timezone) >= 8
-            AND (m.digest = 'daily' OR extract(isodow FROM now() AT TIME ZONE w.timezone) = 1)
-            AND m.digest_sent_on IS DISTINCT FROM (now() AT TIME ZONE w.timezone)::date
+            AND extract(hour FROM now() AT TIME ZONE COALESCE(m.timezone, w.timezone)) >= 8
+            AND (m.digest = 'daily' OR extract(isodow FROM now() AT TIME ZONE COALESCE(m.timezone, w.timezone)) = 1)
+            AND m.digest_sent_on IS DISTINCT FROM (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::date
           GROUP BY m.id, w.name`,
       );
       let here = 0;
@@ -334,7 +334,7 @@ export async function sendDigests(pool: Pool, options: NotifyOptions): Promise<n
           "INSERT INTO staff_notifications (workspace_id, membership_id, kind, title, url) VALUES ($1, $2, 'digest', $3, $4) RETURNING id::text AS id",
           [workspaceId, person.id, title, url],
         );
-        await tx.query("UPDATE staff_memberships SET digest_sent_on = (now() AT TIME ZONE (SELECT timezone FROM workspaces WHERE id = $2))::date WHERE id = $1", [person.id, workspaceId]);
+        await tx.query("UPDATE staff_memberships SET digest_sent_on = (now() AT TIME ZONE person_timezone($1))::date WHERE id = $1", [person.id]);
         if (!person.email) {
           await record(tx, workspaceId, made.rows[0]!.id, "email", "skipped", "No email address is on file.");
           continue;

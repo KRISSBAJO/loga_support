@@ -1,4 +1,4 @@
-import { BellRing, Clock3, Laptop, Mail, MessageSquareText, MonitorSmartphone, Smartphone, Trash2 } from "lucide-react";
+import { BellRing, Clock3, Globe2, Laptop, Mail, MessageSquareText, MonitorSmartphone, Smartphone, Trash2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type NotificationSettings, type PushKind, type TextRoute } from "../lib/api.ts";
 import { disablePush, enablePush, pushPermission, PushRefused, pushSupported, thisDevice } from "../lib/push.ts";
@@ -119,8 +119,44 @@ export function NotifyControls() {
   const saveQuiet = () =>
     quiet.from && quiet.to && quiet.from !== quiet.to && (quiet.from !== settings.quiet_from || quiet.to !== settings.quiet_to) && void save({ quiet_from: quiet.from, quiet_to: quiet.to });
 
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const zones = (() => {
+    const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    return [...new Set([device, settings.timezone, ...(settings.my_timezone ? [settings.my_timezone] : []), ...all])].sort();
+  })();
+  const nice = (zone: string) => zone.replace(/_/g, " ");
+
   return (
     <>
+      <Band id="notify-clock" icon={Globe2} title="Your time zone">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-60 text-[13px] leading-relaxed text-muted">
+            {settings.my_timezone ? (
+              <>Your calendar, quiet hours and morning summary follow <span className="font-semibold text-ink">{nice(settings.my_timezone)}</span>. The desk keeps {nice(settings.timezone)} for working hours.</>
+            ) : (
+              <>You follow the desk's clock, {nice(settings.timezone)}.{device !== settings.timezone ? ` This device is on ${nice(device)}.` : ""}</>
+            )}
+          </p>
+          <select
+            aria-label="Your time zone"
+            className={SELECT}
+            disabled={busy}
+            value={settings.my_timezone ?? ""}
+            onChange={(event) => void save({ my_timezone: event.target.value || null })}
+          >
+            <option value="">Same as the desk ({nice(settings.timezone)})</option>
+            {device !== settings.timezone && <option value={device}>This device: {nice(device)}</option>}
+            <optgroup label="All time zones">
+              {zones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {nice(zone)}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+      </Band>
+
       <Band id="notify-devices" icon={MonitorSmartphone} title="Notify me on">
         {settings.devices.length > 0 && (
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
@@ -259,7 +295,7 @@ export function NotifyControls() {
               />
             }
           >
-            By your workspace's clock ({settings.timezone}).{settings.quiet_now ? " It is quiet now." : ""}
+            By your clock ({nice(settings.clock)}).{settings.quiet_now ? " It is quiet now." : ""}
             {settings.quiet_from !== null && (
               <span className="mt-3 flex flex-wrap items-center gap-3 text-ink">
                 <label className="flex items-center gap-2">

@@ -34,8 +34,8 @@ export function registerHomeApi(app: FastifyInstance, pool: Pool, config: Config
         `SELECT m.display_name, w.name AS workspace_name, w.timezone, m.dnd_until,
                 (m.dnd_until IS NOT NULL AND m.dnd_until > now()) AS dnd_now, to_char(m.quiet_to, 'HH24:MI') AS quiet_to,
                 (m.quiet_from IS NOT NULL AND CASE WHEN m.quiet_from <= m.quiet_to
-                   THEN (now() AT TIME ZONE w.timezone)::time >= m.quiet_from AND (now() AT TIME ZONE w.timezone)::time < m.quiet_to
-                   ELSE (now() AT TIME ZONE w.timezone)::time >= m.quiet_from OR (now() AT TIME ZONE w.timezone)::time < m.quiet_to END) AS quiet_now
+                   THEN (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time >= m.quiet_from AND (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time < m.quiet_to
+                   ELSE (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time >= m.quiet_from OR (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time < m.quiet_to END) AS quiet_now
            FROM staff_memberships m JOIN workspaces w ON w.id = m.workspace_id WHERE m.id = $1`,
         [staff.membershipId],
       );

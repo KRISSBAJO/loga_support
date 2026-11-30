@@ -137,8 +137,19 @@ export function DetailSheet(props: {
   onAddCover: (day: string, person?: Person) => void;
   /** After something changed here that the calendar should show. */
   onChanged?: () => void;
+  /** The desk's clock, when the times are shown on someone else's: each time then says the desk's too. */
+  deskZone?: string;
 }) {
   const { target, timeZone } = props;
+  const bothClocks = (at: string) =>
+    props.deskZone && props.deskZone !== timeZone ? (
+      <span className="flex flex-col">
+        <span>{sayMoment(at, timeZone)}</span>
+        <span className="text-xs font-medium text-muted">{sayMoment(at, props.deskZone)} for the desk</span>
+      </span>
+    ) : (
+      sayMoment(at, timeZone)
+    );
   const [mode, setMode] = useState<"idle" | "hand" | "move">("idle");
   const [busy, setBusy] = useState(false);
   const item = target.type === "item" ? target.item : null;
@@ -299,7 +310,7 @@ export function DetailSheet(props: {
           <p className="mb-5 text-[15px] leading-relaxed">{shown.ticket.subject}</p>
           <Facts
             rows={[
-              ["Due", <span className="inline-flex flex-wrap items-center gap-2">{sayMoment(shown.at, timeZone)}{shown.late && <StatusPill tone="danger">Late</StatusPill>}</span>],
+              ["Due", <span className="inline-flex flex-wrap items-center gap-2">{bothClocks(shown.at)}{shown.late && <StatusPill tone="danger">Late</StatusPill>}</span>],
               ["Customer", shown.ticket.customer_name],
               ["Queue", shown.ticket.queue ? <QueueTag name={shown.ticket.queue.name} color={shown.ticket.queue.color} /> : "No queue"],
               ["Assigned to", shown.ticket.mine ? "You" : (shown.ticket.assignee?.name ?? "Nobody yet")],
@@ -312,7 +323,7 @@ export function DetailSheet(props: {
       {shown.kind === "reminder" && (
         <>
           {shown.note && <p className="mb-5 rounded-xl bg-note px-3.5 py-2.5 text-[13px] leading-relaxed text-note-ink">{shown.note}</p>}
-          <Facts rows={[["When", sayMoment(shown.at, timeZone)], ["About", shown.accessible ? shown.title : "Something you can no longer open"]]} />
+          <Facts rows={[["When", bothClocks(shown.at)], ["About", shown.accessible ? shown.title : "Something you can no longer open"]]} />
         </>
       )}
       {shown.kind === "alert" && (
@@ -355,7 +366,7 @@ export function DetailSheet(props: {
           </div>
           <form onSubmit={submitWhen} className="mt-4 flex flex-wrap items-end gap-2">
             <label className="min-w-0 flex-1 basis-48">
-              <span className="text-xs text-muted">Or a time, on the desk's clock ({timeZone})</span>
+              <span className="text-xs text-muted">Or a time, on {timeZone.replace(/_/g, " ")} time</span>
               <input type="datetime-local" value={when} onChange={(event) => setWhen(event.target.value)} className={`${fieldClass} mt-1.5`} required />
             </label>
             <button type="submit" disabled={busy} className={primaryPill}>
@@ -628,7 +639,7 @@ export function CoverDialog(props: {
   };
 
   return (
-    <Dialog title="Add cover" icon={<UserRoundPlus size={19} aria-hidden="true" />} onClose={props.onClose} subtitle={`${sayDay(props.day, { weekday: "long", day: "numeric", month: "long" })}, on the desk's clock (${props.timeZone}).`}>
+    <Dialog title="Add cover" icon={<UserRoundPlus size={19} aria-hidden="true" />} onClose={props.onClose} subtitle={`${sayDay(props.day, { weekday: "long", day: "numeric", month: "long" })}, on ${props.timeZone.replace(/_/g, " ")} time.`}>
       {props.schedules.length === 0 ? (
         <div className="mt-6">
           <EmptyState icon={PhoneCall} title="No rotas yet">
