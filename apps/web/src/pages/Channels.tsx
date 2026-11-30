@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
 import { CatchUpPanel, DraftArticle, RemindMe } from "../components/Handoff.tsx";
 import { NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
+import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelNotify, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
 import { discovery } from "../lib/discovery.ts";
+import { useLive } from "../lib/live.ts";
 import { clockTime, dayLabel, hourTime, sameDay, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -16,7 +17,8 @@ import { darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton 
 // time, each with a way back.
 
 const CARD = "rounded-3xl border border-line bg-surface shadow-card";
-const REFRESH_MS = 6000;
+// The server says when a channel moves. This is only for a connection that has quietly gone.
+const REFRESH_MS = 30_000;
 
 interface Props {
   me: Me;
@@ -387,6 +389,14 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
     return () => window.clearInterval(timer);
   }, [threadId, loadThread]);
 
+  // Someone posted, somewhere in the workspace: read again what is on screen.
+  useLive(["channels"], () => {
+    if (document.hidden) return;
+    void loadChannels();
+    if (openId) void loadPosts(openId, true).then(() => api.readChannel(openId).then(loadChannels, () => undefined));
+    if (threadId) void loadThread(threadId, true);
+  });
+
   // Newest at the bottom, as a conversation reads.
   const ordered = useMemo(() => [...(posts?.posts ?? [])].reverse(), [posts]);
   useEffect(() => {
@@ -497,6 +507,27 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 </h1>
                 <p className="truncate text-[13px] text-muted">{detail?.topic || (detail ? `${detail.member_count} ${detail.member_count === 1 ? "member" : "members"}` : "")}</p>
               </div>
+              {detail?.my_role && !detail.archived_at && (
+                <label className={`${pillButton} cursor-pointer gap-1.5 pr-1.5`} title="How much of this channel you are notified about">
+                  {detail.my_notify === "none" ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}
+                  <span className="sr-only">Notify me about this channel</span>
+                  <select
+                    className="cursor-pointer bg-transparent text-[13px] font-medium outline-none"
+                    value={detail.my_notify ?? "all"}
+                    onChange={(event) => {
+                      const notify = event.target.value as ChannelNotify;
+                      void api.setChannelNotify(detail.id, notify).then(() => {
+                        setDetail({ ...detail, my_notify: notify });
+                        toast.success(notify === "all" ? "You will be notified of everything here." : notify === "mentions" ? "Only mentions here will notify you." : "This channel is muted. It still shows in Activity.");
+                      }, fail);
+                    }}
+                  >
+                    <option value="all">Everything</option>
+                    <option value="mentions">Mentions only</option>
+                    <option value="none">Muted</option>
+                  </select>
+                </label>
+              )}
               {detail && (
                 <button type="button" onClick={() => setShowMembers(!showMembers)} className={pillButton} aria-expanded={showMembers}>
                   <UsersRound size={14} aria-hidden="true" />

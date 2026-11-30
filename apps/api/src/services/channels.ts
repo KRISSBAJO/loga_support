@@ -127,12 +127,14 @@ interface ChannelRow {
   archived_at: Date | null;
   created_at: Date;
   my_role: "owner" | "member" | null;
+  /** How much of this channel I am told about. Null when I am not a member. */
+  my_notify: "all" | "mentions" | "none" | null;
   member_count: number;
   unread: number;
 }
 
 const CHANNEL = `c.id, c.name, c.topic, c.kind, c.visibility, c.team_id, c.incident_id, c.archived_at, c.created_at,
-  me.role AS my_role,
+  me.role AS my_role, me.notify AS my_notify,
   (SELECT count(*)::int FROM channel_members n WHERE n.channel_id = c.id) AS member_count,
   CASE WHEN me.membership_id IS NULL THEN 0 ELSE
     (SELECT count(*)::int FROM channel_posts p

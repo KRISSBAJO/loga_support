@@ -1,4 +1,4 @@
-import { loadBillingConfig, type BillingConfig } from "@logaxp/db";
+import { loadBillingConfig, vapidFromEnv, type BillingConfig, type VapidKeys } from "@logaxp/db";
 import { loadRootEnv, requireEnv } from "@logaxp/db";
 import { readAiSettings, type AiSettings } from "./ai/client.ts";
 
@@ -37,6 +37,10 @@ export interface Config {
   signupMinSeconds: number;
   /** Where the API is reached from outside: what a connected app, or Slack, is told to call. */
   publicApiUrl: string;
+  /** The keys browser push is signed with. Null when it is not set up: VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY. */
+  push: VapidKeys | null;
+  /** Optional. Expo asks for it only when "enhanced security" is on for the project. */
+  expoAccessToken: string | null;
   /** Slack's API. Changed only to point at a stand-in. */
   slackApiUrl: string;
   /** Requests per minute per client address. Tests raise these. */
@@ -66,6 +70,8 @@ export function loadConfig(): Config {
     landingOrigins: (process.env.LANDING_ORIGINS ?? "http://localhost:4310,http://localhost:4311").split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean),
     signupMinSeconds: Number(process.env.SIGNUP_MIN_SECONDS ?? 3),
     publicApiUrl: (process.env.PUBLIC_API_URL ?? process.env.WEB_ORIGIN ?? "http://localhost:4301").replace(/\/+$/, ""),
+    push: vapidFromEnv(process.env),
+    expoAccessToken: process.env.EXPO_ACCESS_TOKEN || null,
     slackApiUrl: process.env.SLACK_API_URL ?? "https://slack.com/api",
     rateLimits: { global: 600, signIn: 10, createTicket: 120, portalSignIn: 20, upload: 30, signup: 10, ai: 30, appEvents: 300 },
   };

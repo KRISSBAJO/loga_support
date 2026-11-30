@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loading } from "./components/Loading.tsx";
+import { connectLive, disconnectLive, useLive } from "./lib/live.ts";
 import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
 import { Activity } from "./pages/Activity.tsx";
 import { Alerts } from "./pages/Alerts.tsx";
@@ -50,13 +51,15 @@ function takeOpeningScreen(): Screen | null {
 }
 const openingScreen = takeOpeningScreen();
 
-/** A link from Slack or an email can lead to one alert or one incident: /?alert=<id>, /?incident=<id>. */
-function takeOpeningRecord(): { alert: string | null; incident: string | null } {
+/** A link from a notification, Slack or an email can lead to one alert, incident or channel thread: /?alert=<id>, /?incident=<id>, /?channel=<id>&thread=<id>. */
+function takeOpeningRecord(): { alert: string | null; incident: string | null; channel: string | null; thread: string | null } {
   const params = new URLSearchParams(window.location.search);
-  const found = { alert: params.get("alert"), incident: params.get("incident") };
-  if (!found.alert && !found.incident) return found;
+  const found = { alert: params.get("alert"), incident: params.get("incident"), channel: params.get("channel"), thread: params.get("thread") };
+  if (!found.alert && !found.incident && !found.channel) return found;
   params.delete("alert");
   params.delete("incident");
+  params.delete("channel");
+  params.delete("thread");
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
   return found;
@@ -81,7 +84,7 @@ export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   // Set when the platform has suspended this workspace: what the team is told in place of the desk.
   const [closed, setClosed] = useState<string | null>(null);
-  const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : openingRecord.alert ? "alerts" : openingRecord.incident ? "incidents" : (openingScreen ?? "inbox"));
+  const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : openingRecord.alert ? "alerts" : openingRecord.incident ? "incidents" : openingRecord.channel ? "channels" : (openingScreen ?? "inbox"));
   const [alertId, setAlertId] = useState<string | null>(openingRecord.alert);
   const [incidentId, setIncidentId] = useState<string | null>(openingRecord.incident);
   const openAlert = (id: string) => {
@@ -93,8 +96,8 @@ export function App() {
     setScreen("incidents");
   };
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
-  const [opening, setOpening] = useState<{ channelId: string; threadId?: string | null } | undefined>(undefined);
-  // How much is waiting in Activity, for the inbox's side panel. Asked now and then; nothing here is pushed.
+  const [opening, setOpening] = useState<{ channelId: string; threadId?: string | null } | undefined>(openingRecord.channel ? { channelId: openingRecord.channel, threadId: openingRecord.thread } : undefined);
+  // How much is waiting in Activity, for the inbox's side panel. The server says when it changes; a slow timer covers a lost connection.
   const [waiting, setWaiting] = useState(0);
   // And how many alerts are firing with nobody on them.
   const [alertsWaiting, setAlertsWaiting] = useState(0);
@@ -106,9 +109,16 @@ export function App() {
   useEffect(() => {
     if (!signedIn) return;
     void loadWaiting();
-    const timer = window.setInterval(() => !document.hidden && void loadWaiting(), 20_000);
+    const timer = window.setInterval(() => !document.hidden && void loadWaiting(), 60_000);
     return () => window.clearInterval(timer);
   }, [signedIn, loadWaiting]);
+  useLive(["activity", "alerts"], () => signedIn && void loadWaiting());
+  const liveDesk = me?.desk;
+  useEffect(() => {
+    if (!liveDesk) return;
+    connectLive(liveDesk);
+    return disconnectLive;
+  }, [liveDesk]);
 
   const loadSession = useCallback(async () => {
     try {

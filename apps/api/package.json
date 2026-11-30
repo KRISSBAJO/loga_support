@@ -12,7 +12,8 @@
     "email-reply": "tsx src/dev/emailReply.ts",
     "ai-check": "tsx src/dev/aiCheck.ts",
     "load-test": "tsx src/dev/loadTest.ts",
-    "demo-setup": "tsx src/dev/demoSetup.ts"
+    "demo-setup": "tsx src/dev/demoSetup.ts",
+    "push-keys": "tsx src/dev/pushKeys.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
