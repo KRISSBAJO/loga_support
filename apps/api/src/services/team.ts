@@ -1,5 +1,6 @@
 import {
   enqueueJob,
+  enqueueJobIn,
   hashToken,
   JOBS,
   randomToken,
@@ -55,13 +56,17 @@ export async function peopleOverview(tx: Tx, actor: Actor) {
   const invitations = await tx.query<{
     id: string;
     email: string;
+    name: string | null;
     role: "admin" | "agent";
+    queues: string[];
     created_at: Date;
     expires_at: Date;
     expired: boolean;
     invited_by: string;
   }>(
-    `SELECT i.id, i.email::text AS email, i.role, i.created_at, i.expires_at, (i.expires_at <= now()) AS expired,
+    `SELECT i.id, i.email::text AS email, i.display_name AS name, i.role,
+            COALESCE((SELECT array_agg(t.name ORDER BY lower(t.name)) FROM teams t WHERE t.id = ANY (i.team_ids)), '{}') AS queues,
+            i.created_at, i.expires_at, (i.expires_at <= now()) AS expired,
             m.display_name AS invited_by
        FROM invitations i
        JOIN staff_memberships m ON m.workspace_id = i.workspace_id AND m.id = i.invited_by_membership_id
@@ -104,6 +109,120 @@ export async function inviteTeammate(tx: Tx, actor: Actor, input: { email: strin
   await audit(tx, actor, "invitation.sent", { type: "invitation", id }, { role: input.role });
   await enqueueJob(tx, JOBS.sendStaffInvitation, { workspaceId: actor.workspaceId, invitationId: id } satisfies SendStaffInvitationPayload);
   return { id };
+}
+
+// --- Inviting many people at once -------------------------------------------------
+
+export const MAX_BULK_INVITES = 2000;
+/** Seconds between invitation emails in a long list: two a second, well inside what mail services accept. */
+const SEND_SPACING = 0.5;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export interface BulkInviteRow {
+  email: string;
+  name?: string | null | undefined;
+  /** "admin" or "agent"; left out, the list's own role. */
+  role?: string | null | undefined;
+  /** Queue names, matched without regard to case; left out, the list's own queues. */
+  queues?: string[] | null | undefined;
+}
+export type BulkOutcome = "invite" | "already_member" | "already_invited" | "invalid_email" | "listed_twice" | "unknown_queue" | "bad_role" | "name_too_long";
+
+/**
+ * A whole list of people at once. With `dryRun` nothing is saved: it says what
+ * would happen to each line. Otherwise everyone who can be invited is, and the
+ * rest are left out with the reason. People already on the team, or already
+ * invited, are not sent another email; "resend to everyone waiting" does that.
+ * The emails go out steadily, two a second, rather than all at once.
+ */
+export async function bulkInvite(
+  tx: Tx,
+  actor: Actor,
+  input: { rows: BulkInviteRow[]; role: "admin" | "agent"; teamIds: string[]; dryRun: boolean },
+) {
+  const teams = await tx.query<{ id: string; name: string }>("SELECT id, name FROM teams");
+  const byName = new Map(teams.rows.map((team) => [team.name.trim().toLowerCase(), team.id]));
+  const known = new Set(teams.rows.map((team) => team.id));
+  if (input.teamIds.some((id) => !known.has(id))) throw new DomainError(422, "unknown_queue", "One of those queues no longer exists.");
+  const teamName = new Map(teams.rows.map((team) => [team.id, team.name]));
+
+  const members = new Set(
+    (await tx.query<{ email: string }>(
+      "SELECT lower(e.email) AS email FROM workspace_staff_emails() e JOIN staff_memberships m ON m.id = e.membership_id WHERE m.deactivated_at IS NULL",
+    )).rows.map((row) => row.email),
+  );
+  const invited = new Set(
+    (await tx.query<{ email: string }>("SELECT lower(email::text) AS email FROM invitations WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()")).rows.map(
+      (row) => row.email,
+    ),
+  );
+
+  const seen = new Set<string>();
+  const lines = input.rows.map((row, index) => {
+    const email = row.email.trim().toLowerCase();
+    const name = row.name?.trim() || null;
+    const rawRole = row.role?.trim().toLowerCase() || null;
+    const role = rawRole === null ? input.role : rawRole === "admin" || rawRole === "administrator" ? "admin" : rawRole === "agent" ? "agent" : null;
+    const wanted = row.queues?.map((queue) => queue.trim()).filter(Boolean) ?? [];
+    const missing = wanted.filter((queue) => !byName.has(queue.toLowerCase()));
+    const teamIds = wanted.length > 0 ? [...new Set(wanted.flatMap((queue) => byName.get(queue.toLowerCase()) ?? []))] : input.teamIds;
+    const line = { line: index + 1, email, name, role: role ?? input.role, queues: teamIds.map((id) => teamName.get(id)!), teamIds };
+    const outcome = (message: string | null, result: BulkOutcome) => ({ ...line, outcome: result, message });
+    if (!EMAIL.test(email) || email.length > 254) return outcome(`"${row.email.trim() || "(blank)"}" is not an email address.`, "invalid_email");
+    if (seen.has(email)) return outcome("Already earlier in the list.", "listed_twice");
+    seen.add(email);
+    if (name && name.length > 120) return outcome("The name is longer than 120 characters.", "name_too_long");
+    if (role === null) return outcome(`"${row.role}" is not a role. Use admin or agent.`, "bad_role");
+    if (missing.length > 0) return outcome(`No queue is called ${missing.map((queue) => `"${queue}"`).join(", ")}.`, "unknown_queue");
+    if (members.has(email)) return outcome("Already on the team.", "already_member");
+    if (invited.has(email)) return outcome("Already invited and waiting.", "already_invited");
+    return outcome(null, "invite");
+  });
+
+  const going = lines.filter((line) => line.outcome === "invite");
+  if (!input.dryRun) {
+    for (const [index, line] of going.entries()) {
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO invitations (workspace_id, email, role, token_hash, invited_by_membership_id, expires_at, display_name, team_ids)
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(days => $6), $7, $8)
+         ON CONFLICT (workspace_id, email) WHERE accepted_at IS NULL AND revoked_at IS NULL
+         DO UPDATE SET role = EXCLUDED.role, token_hash = EXCLUDED.token_hash, invited_by_membership_id = EXCLUDED.invited_by_membership_id,
+                       expires_at = EXCLUDED.expires_at, created_at = now(), display_name = EXCLUDED.display_name, team_ids = EXCLUDED.team_ids
+         RETURNING id`,
+        [actor.workspaceId, line.email, line.role, hashToken(randomToken()), actor.membershipId, INVITATION_DAYS, line.name, line.teamIds.length ? line.teamIds : null],
+      );
+      await enqueueJobIn(tx, JOBS.sendStaffInvitation, { workspaceId: actor.workspaceId, invitationId: rows[0]!.id } satisfies SendStaffInvitationPayload, index * SEND_SPACING);
+    }
+    await audit(tx, actor, "invitation.list_sent", { type: "workspace", id: actor.workspaceId }, {
+      invited: going.length,
+      left_out: lines.length - going.length,
+    });
+  }
+  const counts = {} as Record<BulkOutcome, number>;
+  for (const line of lines) counts[line.outcome] = (counts[line.outcome] ?? 0) + 1;
+  return {
+    dry_run: input.dryRun,
+    invited: going.length,
+    left_out: lines.length - going.length,
+    counts,
+    // About how long the emails take to go out.
+    sending_seconds: Math.ceil(going.length * SEND_SPACING),
+    rows: lines.map(({ teamIds: _teamIds, ...line }) => line),
+  };
+}
+
+/** Everyone invited who has not joined yet, expired links included: a fresh link each, a full week again, sent steadily. */
+export async function resendWaiting(tx: Tx, actor: Actor): Promise<{ sent: number }> {
+  const open = await tx.query<{ id: string }>(
+    `UPDATE invitations SET expires_at = now() + make_interval(days => $1)
+      WHERE accepted_at IS NULL AND revoked_at IS NULL RETURNING id`,
+    [INVITATION_DAYS],
+  );
+  for (const [index, row] of open.rows.entries()) {
+    await enqueueJobIn(tx, JOBS.sendStaffInvitation, { workspaceId: actor.workspaceId, invitationId: row.id } satisfies SendStaffInvitationPayload, index * SEND_SPACING);
+  }
+  if (open.rows.length > 0) await audit(tx, actor, "invitation.resent_all", { type: "workspace", id: actor.workspaceId }, { sent: open.rows.length });
+  return { sent: open.rows.length };
 }
 
 /** Sends the email again with a fresh link, and gives the invitation a full week again. */
@@ -205,7 +324,7 @@ const invitationClosed = () =>
   new DomainError(404, "invitation_not_open", "This invitation has expired or was already used. Ask your administrator for a new one.");
 
 export async function lookupInvitation(pool: Pool, token: string) {
-  const { rows } = await pool.query<{ workspace_name: string; email: string; role: string; has_account: boolean }>(
+  const { rows } = await pool.query<{ workspace_name: string; email: string; role: string; has_account: boolean; display_name: string | null }>(
     "SELECT * FROM staff_invitation_by_token($1)",
     [hashToken(token)],
   );
@@ -216,6 +335,8 @@ export async function lookupInvitation(pool: Pool, token: string) {
     email: invitation.email,
     role: invitation.role,
     needs_password: !invitation.has_account,
+    // The name they were invited by, to start the form with.
+    name: invitation.display_name,
   };
 }
 
