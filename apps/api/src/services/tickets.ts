@@ -1,4 +1,5 @@
 import { organizationForRequest } from "./organizations.ts";
+import { z } from "zod";
 import { queueWebhooksForEvent } from "./webhooks.ts";
 import { createHash, randomInt } from "node:crypto";
 import { enqueueJob, JOBS, runAutomations, type DeliverNotificationPayload, type NotifyStaffPayload, type Tx } from "@logaxp/db";
@@ -336,8 +337,31 @@ function filterClause(filter: TicketFilter): { where: string; params: unknown[];
   }
 }
 
-export async function listTickets(tx: Tx, filter: TicketFilter) {
+const inboxPosition = z.object({
+  id: z.uuid(), due: z.iso.datetime({offset:true}).nullable(), updated: z.iso.datetime({offset:true}),
+});
+
+export async function listTickets(tx: Tx, filter: TicketFilter, cursor?: string) {
   const { where, params, order } = filterClause(filter);
+  let continuation = "";
+  if (cursor) {
+    let position: z.infer<typeof inboxPosition>;
+    try {
+      position = inboxPosition.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+    } catch {
+      throw new DomainError(400, "invalid_cursor", "Invalid inbox page.");
+    }
+    const updated = "$" + params.push(position.updated);
+    const id = "$" + params.push(position.id);
+    const later = `(t.updated_at,t.id) < (${updated}::timestamptz,${id}::uuid)`;
+    if (filter.kind === "search") continuation = later;
+    else {
+      const due = "$" + params.push(position.due);
+      const sortDue = "coalesce(t.next_response_due_at,'infinity'::timestamptz)";
+      const boundary = `coalesce(${due}::timestamptz,'infinity'::timestamptz)`;
+      continuation = `(${sortDue} > ${boundary} OR (${sortDue} = ${boundary} AND ${later}))`;
+    }
+  }
   const { rows } = await tx.query(
     `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.priority,
             t.assignee_id, sm.display_name AS assignee_name,
@@ -345,7 +369,8 @@ export async function listTickets(tx: Tx, filter: TicketFilter) {
             t.next_response_due_at, t.created_at, t.updated_at,
             c.display_name AS customer_name, c.email AS customer_email,
             a.name AS application_name,
-            latest.body AS latest_message, latest.visibility AS latest_visibility
+              latest.body AS latest_message, latest.visibility AS latest_visibility,
+              json_build_object('id',t.id,'due',t.next_response_due_at,'updated',t.updated_at) AS position
        FROM tickets t
        JOIN contacts c ON c.workspace_id = t.workspace_id AND c.id = t.contact_id
        JOIN applications a ON a.workspace_id = t.workspace_id AND a.id = t.application_id
@@ -358,12 +383,13 @@ export async function listTickets(tx: Tx, filter: TicketFilter) {
           ORDER BY m.seq DESC
           LIMIT 1
        ) latest ON true
-      WHERE ${where}
-      ORDER BY ${order}
-      LIMIT 100`,
+        WHERE ${where} ${continuation ? "AND " + continuation : ""}
+        ORDER BY ${order}, t.id DESC
+        LIMIT 101`,
     params,
   );
-  return rows;
+  const next_cursor = rows.length > 100 ? Buffer.from(JSON.stringify(rows[99]!.position)).toString("base64url") : null;
+  return { tickets: rows.slice(0,100).map(({position, ...ticket}) => ticket), next_cursor };
 }
 
 /** Open-ticket counts for the navigation: the fixed views and every team queue. */

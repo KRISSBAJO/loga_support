@@ -237,18 +237,21 @@ export const METRIC_EVENTS = {
 export type Metric = keyof typeof METRIC_EVENTS;
 
 /** The requests behind one of the report's counts: one row per history entry, newest first. */
-export async function reportRequests(tx: Tx, input: RangeInput, metric: Metric) {
+export async function reportRequests(tx: Tx, input: RangeInput, metric: Metric, before?: string) {
   const range = await resolveRange(tx, input);
   const { rows } = await tx.query<{ event_id: string; at: Date; id: string; reference: string; subject: string; status: string }>(
     `SELECT e.id::text AS event_id, e.created_at AS at, t.id, t.reference, t.subject, t.status
        FROM ticket_events e
        JOIN tickets t ON t.id = e.ticket_id
       WHERE e.type = $3 AND e.created_at >= $1 AND e.created_at < $2
+        AND ($4::bigint IS NULL OR e.id < $4)
       ORDER BY e.id DESC
-      LIMIT 500`,
-    [range.starts, range.ends, METRIC_EVENTS[metric]],
+      LIMIT 501`,
+    [range.starts, range.ends, METRIC_EVENTS[metric], before ?? null],
   );
-  return { range: { from: range.from, to: range.to, timezone: range.timezone }, metric, requests: rows };
+  const requests = rows.slice(0, 500);
+  return { range: { from: range.from, to: range.to, timezone: range.timezone }, metric, requests,
+    next_cursor: rows.length > 500 ? requests[499]!.event_id : null };
 }
 
 /** A connected application says how many transactions it handled on a day. Sending the day again replaces it. */
