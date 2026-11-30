@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } 
 import { Dialog } from "../../components/Dialog.tsx";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, ApiError, type AdminQueue, type Me, type QueuesOverview } from "../../lib/api.ts";
-import { Avatar, fieldClass, pillButton, primaryPill } from "../../lib/ui.tsx";
+import { Avatar, fieldClass, pillButton, primaryPill, QUEUE_COLORS, QueueTag, type QueueColor } from "../../lib/ui.tsx";
 import { ConfirmButton } from "../Settings.tsx";
 
 const CARD = "rounded-3xl border border-line bg-surface shadow-card";
@@ -118,7 +118,10 @@ export function QueuesSettings({ me, onError }: { me: Me; onError: (caught: unkn
                 return (
                   <li key={queue.id} className={`${CARD} flex flex-col p-6`}>
                     <div className="flex items-start gap-3">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
+                      <span
+                        className="grid size-10 shrink-0 place-items-center rounded-xl"
+                        style={{ backgroundColor: QUEUE_COLORS[queue.color as QueueColor]?.soft, color: QUEUE_COLORS[queue.color as QueueColor]?.ink }}
+                      >
                         {queue.is_fallback ? <Inbox size={18} aria-hidden="true" /> : <Layers size={18} aria-hidden="true" />}
                       </span>
                       <div className="min-w-0 flex-1">
@@ -200,6 +203,8 @@ function QueueDialog(props: {
   const { queue, overview } = props;
   const [name, setName] = useState(queue?.name ?? "");
   const [description, setDescription] = useState(queue?.description ?? "");
+  // A new queue is given the colour used least, unless one is chosen here.
+  const [color, setColor] = useState<string | null>(queue?.color ?? null);
   const [topics, setTopics] = useState<string[]>(queue?.categories ?? []);
   const [topicDraft, setTopicDraft] = useState("");
   const [memberIds, setMemberIds] = useState<string[]>(queue?.member_ids ?? []);
@@ -245,6 +250,7 @@ function QueueDialog(props: {
     const draft = {
       name: name.trim(),
       description: description.trim() || null,
+      ...(color ? { color } : {}),
       member_ids: memberIds,
       categories: pending && !topics.includes(pending) ? [...topics, pending] : topics,
       ...(fallback && !queue?.is_fallback ? { fallback: true as const } : {}),
@@ -307,6 +313,33 @@ function QueueDialog(props: {
             maxLength={200}
           />
         </label>
+
+        <fieldset className="mt-5">
+          <legend className="font-medium">
+            Colour <span className="font-normal text-muted">{queue ? "" : "(optional: one is chosen for you)"}</span>
+          </legend>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {(Object.keys(QUEUE_COLORS) as QueueColor[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-label={QUEUE_COLORS[key].label}
+                aria-pressed={color === key}
+                title={QUEUE_COLORS[key].label}
+                onClick={() => setColor(key)}
+                className={`grid size-9 place-items-center rounded-full border-2 transition-transform ${color === key ? "scale-110 border-ink" : "border-transparent hover:scale-105"}`}
+              >
+                <span className="size-6 rounded-full" style={{ backgroundColor: QUEUE_COLORS[key].dot }} />
+              </button>
+            ))}
+            {name.trim() && color && (
+              <span className="ml-2">
+                <QueueTag name={name.trim()} color={color} />
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-[13px] text-muted">Shown beside the queue's name on every request, so a mixed list can be told apart at a glance.</p>
+        </fieldset>
 
         <div className="mt-5">
           <label htmlFor="queue-topics" className="font-medium">

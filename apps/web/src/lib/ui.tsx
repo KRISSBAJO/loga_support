@@ -84,3 +84,36 @@ export function Switch(props: { checked: boolean; label: string; onChange: (next
     </button>
   );
 }
+
+// ---- Queues ---------------------------------------------------------------------------------
+// Each queue has a colour, so a mixed list can be sorted by eye. The name is
+// always shown with it: the colour is never the only signal.
+
+export const QUEUE_COLORS = {
+  plum: { soft: "#F1E8F7", ink: "#5B3A78", dot: "#8B5FB0", label: "Plum" },
+  blue: { soft: "#E4EEFB", ink: "#1F4E8C", dot: "#3B7BD4", label: "Blue" },
+  teal: { soft: "#DDF3F1", ink: "#0F5E59", dot: "#1E9C93", label: "Teal" },
+  green: { soft: "#E3F4E6", ink: "#22613A", dot: "#3C9A5C", label: "Green" },
+  amber: { soft: "#FBEFD2", ink: "#7A5306", dot: "#C98A0B", label: "Amber" },
+  orange: { soft: "#FCE7DA", ink: "#8A3F12", dot: "#D9702B", label: "Orange" },
+  rose: { soft: "#FBE3EA", ink: "#8E2548", dot: "#D2527E", label: "Rose" },
+  slate: { soft: "#ECEEF1", ink: "#414956", dot: "#7A8494", label: "Grey" },
+} as const;
+export type QueueColor = keyof typeof QUEUE_COLORS;
+const queueColor = (color: string | null | undefined) => QUEUE_COLORS[(color ?? "slate") as QueueColor] ?? QUEUE_COLORS.slate;
+
+/** A queue's name on its colour. */
+export function QueueTag(props: { name: string; color: string | null | undefined }) {
+  const tone = queueColor(props.color);
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: tone.soft, color: tone.ink }}>
+      <span className="size-1.5 shrink-0 rounded-full" style={{ backgroundColor: tone.dot }} aria-hidden="true" />
+      <span className="truncate">{props.name}</span>
+    </span>
+  );
+}
+
+/** Just the dot, for places where the name is already beside it. */
+export function QueueDot(props: { color: string | null | undefined; className?: string }) {
+  return <span className={`inline-block size-2.5 shrink-0 rounded-full ${props.className ?? ""}`} style={{ backgroundColor: queueColor(props.color).dot }} aria-hidden="true" />;
+}
