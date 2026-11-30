@@ -47,7 +47,7 @@ export function loadConfig(): Config {
   loadRootEnv();
   return {
     databaseAppUrl: requireEnv("DATABASE_APP_URL"),
-    port: Number(process.env.API_PORT ?? 4300),
+    port: Number(process.env.API_PORT ?? process.env.PORT ?? 4300),
     webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:4301",
     secretsKey: requireEnv("SECRETS_KEY"),
     billing: loadBillingConfig(process.env),

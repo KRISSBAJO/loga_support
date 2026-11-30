@@ -9,7 +9,7 @@ const hub = new StreamHub();
 await hub.start(config.databaseAppUrl);
 const app = await buildApp(pool, config, { logger: true, hub });
 
-await app.listen({ port: config.port, host: "127.0.0.1" });
+await app.listen({ port: config.port, host: process.env.API_HOST ?? "127.0.0.1" });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
