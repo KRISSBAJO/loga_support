@@ -216,6 +216,13 @@ export function registerAgentApi(
     return withWorkspace(pool, staff.workspaceId, (tx) => listTickets(tx, filter, query.cursor));
   });
 
+  app.get("/v1/agent/contacts/:id/tickets", staffOnly, async (request) => {
+    const { id } = idParams.parse(request.params);
+    const { cursor } = inboxQuery.pick({ cursor: true }).parse(request.query);
+    return withWorkspace(pool, request.staff!.workspaceId, (tx) =>
+      listTickets(tx, { kind: "contact", contactId: id }, cursor));
+  });
+
   app.get("/v1/agent/inbox-counts", staffOnly, async (request) => {
     const staff = request.staff!;
     return withWorkspace(pool, staff.workspaceId, (tx) => inboxCounts(tx, staff.membershipId));
