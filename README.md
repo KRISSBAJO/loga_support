@@ -319,6 +319,50 @@ Set `PUBLIC_API_URL` to the address the API is reached at from outside, so the s
 
 **Checked against a stand-in, not the real service:** Slack (sending, the button, thread replies) and Grafana's own sender. The Grafana payload format is the documented one; a real Grafana contact point has not been pointed at it yet.
 
+## Search, views, reminders and explainable automation
+
+Collaboration, phase 3. Finding things, keeping hold of them, and being able to trust what the rules did.
+
+- **Search everything** (Team, **Search everything**). One box over requests, the replies and notes on them, channels, incidents, alerts, articles and file names. It matches inside words, shows the words around the match, and opens the exact note or post. It can be narrowed by kind, queue, author, state, connected app and date. Every query runs as the person searching, so what they cannot open they do not find: not as a result, not as a snippet, not in a count.
+- **Saved views** (Team, **Views**). A filter over requests, alerts or incidents, kept for oneself or shared with the team, with chosen columns and order. A view holds no copy: opening it asks again, so a change made anywhere shows at once, and a shared view shows each person only what is theirs to see. "Whoever is looking" makes one shared view of "mine" each person's own.
+- **Reminders** ("Remind me" on a request, a thread, an incident; "Later" on a line in Activity). One person's own, with a time or without. When it comes due it appears in their Activity. It never moves a request, changes its owner or touches when the team's reply is due; a test asserts the request is byte-for-byte unchanged.
+- **Automation that can be explained** (Settings, **Automation**).
+  - *Try it first*: a rule being written is held against the desk's last 300 requests. It says how many it would have acted on, shows some with the reason, and shows the nearest misses with what they lacked. Nothing is changed.
+  - *Versions*: every save keeps the earlier rule. Going back makes an earlier version the newest; nothing is lost. Each run records which version ran.
+  - *Why is this here?* (on any request): where it started, every move since and who or what made it, and for each rule that acted, the version that ran and each condition it met, in plain sentences.
+- **Knowledge from discussions.** "Draft an article" on a thread, or on a request (the team's words only, never the customer's). The draft records where it came from and cannot be published until someone other than its drafter has reviewed it; changing the words after a review means it is read again. Every article now keeps what it said before each change.
+- **AI catch-up** ("Catch me up" on a thread or an incident). The discussion is read as the person asking and sent to the model as that one discussion and nothing else. Every point must name the messages it rests on; the names are checked against what was sent, and a point that names none is shown as not backed by a message. A discussion that is not theirs to read is not sent anywhere.
+
+Migration `0043_discovery_automation.sql`. Tested in `apps/api/test/discovery.test.ts`, including the internal IT scenario (a rule routes an access request to Identity; the decision is previewed, explained, and the request found by search and a shared view).
+
+**Limits worth knowing.** Search is a substring match with trigram indexes on notes and channel posts, not a ranked full-text engine, and the contents of attached files are not searched (their names are). The dry run judges requests as they stand now, not as they stood when they arrived. AI catch-up has been tested against a stand-in model, not a real one. Automation still acts on requests only: rules triggered by alerts or incidents are not built.
+
+**One loading sign.** `components/Loading.tsx` is used everywhere something is being fetched: the mark's three pieces light in turn. Three sizes (`page`, `block`, `inline`); still for anyone who asks for reduced motion.
+
+## Site admin
+
+For the people who run the platform, at `/ops`. It is switched on by setting `OPERATOR_ACCESS_KEY` (32 characters or more).
+
+- **Operators are named people with roles.** Owner (everything), admin (workspaces, people, trials, money), support (look, un-stick, end sessions, support access), finance (money and trials), read-only. Each signs in with their own email and password, and everything they do is recorded under their name. The shared key still opens the console, as nobody in particular with every right: it is how the first operator is made and the way back in if every account is lost. Sign in with it once, add yourself under **Operators**, then use your own account.
+- **Workspaces.** Every workspace with its plan, people, how busy it is and what it has set up. An operator can move the end of a trial, flag a workspace, keep a note about it, and suspend or reinstate it. Anything consequential asks for a reason, which is kept with the operator's name; trial changes and suspensions also appear in the workspace's own audit log.
+- **Suspension.** A suspended workspace's team is signed out at once and cannot use the desk, and nothing new is accepted from its API keys or connected apps. Nothing is deleted. The demo cannot be suspended.
+- **People.** Find anyone who works in a workspace by part of their email or name, see their workspaces, and end all their sessions (a lost laptop). It does not lock the account.
+- **Money, growth, usage.** Monthly value by currency (never added across currencies), where every workspace stands, payments that need attention, registrations and new workspaces by day, what became of trials, the busiest and the quiet workspaces, and AI, connected apps, Slack and storage by workspace.
+- **What an operator cannot see.** The console shows plans, counts and the names and emails of staff. It never shows a request, a customer or a note. Tests assert it.
+- **Support access.** Looking inside a workspace needs that workspace's permission: one of its administrators turns it on under Settings, **Support access**, for one hour to three days, and can withdraw it at any moment. An operator then gives a reason and gets a read-only look of up to two hours, never past what was allowed. They see what an administrator sees, but not private channels or confidential employee requests, and can change nothing. The membership used is never a member of the team: it is in no list, takes no seat and cannot be signed in to. The workspace sees every look, with who and why, on that settings page and in its audit log.
+
+Tested in `apps/api/test/site-admin.test.ts`.
+
+- **Two-step sign-in for operators.** Each operator can add an authenticator app (any that makes six-digit time-based codes). Signing in then needs the password and a code; a code works once. Eight recovery codes are given when it is turned on, each good once, and an owner can reset an operator who has lost phone and codes. The secret is kept encrypted and the recovery codes as hashes. The platform key has no second step, so keep it somewhere only owners can reach.
+- **Deleting a workspace.** An owner only, and only a workspace that is already suspended and is not paying. Its address must be typed to confirm, a reason is kept, and nothing happens for seven days; until then anyone who manages workspaces can call it off, and reinstating the workspace calls it off too. After the wait the worker removes every row and stored file of that workspace in one transaction, and the accounts of people who belonged only to it. The record of who asked and why stays.
+- **Paying workspaces.** The workspace page links straight to the customer at Stripe or Paystack. Changing a paid plan or refunding a charge is done there, because the provider holds the card; the console does not move money.
+- **Registrations turned away.** Scripts that fill the hidden field or send the form too fast are counted on the Growth page, by reason and by email domain. No name or address is kept.
+- **A chart on Growth.** Workspaces created, or registrations started or finished, by day. The table under it holds every number.
+
+Migrations `0044_site_admin.sql` and `0046_admin_extras.sql`.
+
+**Not built.** Moving money from the console (plan changes and refunds are done at the payment provider), a QR code for two-step setup (the key is typed or pasted into the app), and requiring two-step sign-in of every operator.
+
 ## Public demo
 
 "View demo" on the landing page opens `/demo` there: one question (customers, employees or both), then a list of things to look at beside a live view of each. The view is the product itself, not a recording, signed in to one demo workspace that anyone may walk round. On a small screen each topic opens in its own tab instead.

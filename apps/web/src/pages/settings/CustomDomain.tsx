@@ -1,4 +1,5 @@
 import { ArrowLeft, CircleCheck, CircleDashed, Copy, Globe, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type DomainOverview } from "../../lib/api.ts";
@@ -139,7 +140,7 @@ export function CustomDomainSettings({ onError, onChanged }: { onError: (caught:
         Serve your customer help center on an address of your own. The address you were given keeps working beside it.
       </PageHeading>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
 
       {overview && !domain && (
         <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>

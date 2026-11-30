@@ -1,4 +1,5 @@
 import { ArrowUpRight, CircleAlert, CircleCheck, CreditCard, Hourglass, Lock } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
 import { api, ApiError, type BillingOverview, type BillingReturn, type Me } from "../../lib/api.ts";
@@ -106,7 +107,7 @@ export function BillingSettings(props: { me: Me; back: BillingReturn | null; onC
     return (
       <>
         <PageHeading trail={`${me.workspace.name} / Settings`} title="Billing" />
-        <p className="text-muted">Loading…</p>
+        <Loading />
       </>
     );
   }

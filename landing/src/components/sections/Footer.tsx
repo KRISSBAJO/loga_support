@@ -9,7 +9,7 @@ export function Footer() {
       <Container>
         <div className="grid gap-8 py-10 md:grid-cols-[minmax(18rem,0.85fr)_1.5fr] md:gap-12 md:py-12">
           <div>
-            <a href="#top" aria-label="LogaSupport home" className="inline-flex rounded">
+            <a href="#top" aria-label="LogaRelay home" className="inline-flex rounded">
               <Logo footer />
             </a>
             <p className="mt-3 max-w-[34ch] text-base leading-relaxed text-[#d8d0d9]">{footer.blurb}</p>

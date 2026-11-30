@@ -116,6 +116,9 @@ export function registerAlertsApi(app: FastifyInstance, pool: Pool, config: Conf
     const found = await pool.query<{ workspace_id: string; integration_id: string }>("SELECT workspace_id, integration_id FROM resolve_integration_token($1)", [hashToken(secret)]);
     const source = found.rows[0];
     if (!source) throw unauthorized("That secret is not valid.");
+    if ((await pool.query<{ suspended: boolean }>("SELECT workspace_is_suspended($1) AS suspended", [source.workspace_id])).rows[0]?.suspended) {
+      throw new DomainError(403, "workspace_suspended", "This workspace has been suspended. Nothing new is accepted.");
+    }
     const received = await receive(pool, { workspaceId: source.workspace_id, integrationId: source.integration_id }, request.body);
     if (received.outcome === "rejected") {
       return reply.code(422).send({ error: { code: "not_understood", message: received.detail ?? "The request could not be read." }, delivery_id: received.delivery_id });

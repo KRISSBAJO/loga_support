@@ -48,6 +48,8 @@ export async function peopleOverview(tx: Tx, actor: Actor) {
             (SELECT count(*)::int FROM tickets t WHERE t.assignee_id = m.id AND t.status = 'open') AS open_tickets
        FROM staff_memberships m
        JOIN workspace_staff_emails() e ON e.membership_id = m.id
+      -- The membership support looks through is not one of the team's people.
+      WHERE NOT m.support_visitor
       ORDER BY (m.deactivated_at IS NOT NULL), lower(m.display_name)`,
   );
   const invitations = await tx.query<{

@@ -18,7 +18,7 @@ export interface CodeSample {
 }
 
 const serverApi = `// Runs on your backend. Endpoint and field names are illustrative.
-const response = await fetch("https://api.logasupport.example/v1/tickets", {
+const response = await fetch("https://api.logarelay.example/v1/tickets", {
   method: "POST",
   headers: {
     // API keys are scoped to one environment and stored hashed on our side.
@@ -91,7 +91,7 @@ async function openHelp(bookingId) {
   // 2. Send the customer to your hosted help center.
   //    The token rides in the URL fragment, which browsers do not send to servers,
   //    and the help center removes it immediately after exchanging it for a session.
-  const portal = "https://omoshow.logasupport.example";
+  const portal = "https://omoshow.logarelay.example";
   window.location.assign(\`\${portal}/requests/new#token=\${token}\`);
 }
 

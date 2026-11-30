@@ -1,4 +1,5 @@
 import { CalendarDays, Hash, ListFilter, Pencil, Plus, SlidersHorizontal, ToggleRight, Type, X, type LucideIcon } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Dialog } from "../../components/Dialog.tsx";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
@@ -67,7 +68,7 @@ export function FieldsSettings({ me, onError }: { me: Me; onError: (caught: unkn
         />
       )}
 
-      {fields === null && <p className="text-muted">Loading…</p>}
+      {fields === null && <Loading />}
       {fields && (
         <div className="space-y-6">
           <section className={CARD}>

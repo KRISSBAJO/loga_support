@@ -1,4 +1,5 @@
 import { toast } from "../../lib/toast.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { ArrowUpRight, Check, Copy, Pencil, Plus, RefreshCw, RotateCw, Send, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog.tsx";
@@ -49,7 +50,7 @@ export function WebhooksSettings({ me, onError }: { me: Me; onError: (caught: un
         />
       )}
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
 
       {overview && (
         <div className="space-y-6">

@@ -37,6 +37,10 @@ export interface StaffContext {
   desk: Desk;
   /** True for the public demo's visitor: someone with no account, who may look and not touch. */
   demoVisitor: boolean;
+  /** True for the platform's support team looking inside, with the workspace's permission: read-only, for a set time. */
+  supportVisitor: boolean;
+  /** The workspace has been suspended by the platform. Nobody on its team can use it. */
+  suspended: boolean;
 }
 
 export interface ApiClientContext {
@@ -203,10 +207,12 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
 
   // Re-read the membership on every request so deactivation takes effect at once.
   const membership = await withWorkspace(pool, row.workspace_id, (tx) =>
-    tx.query<{ role: "admin" | "agent"; display_name: string; desks: Desk[]; custom: string[] | null; custom_name: string | null; demo_visitor: boolean }>(
-      `SELECT m.role, m.display_name, m.desks, r.permissions AS custom, r.name AS custom_name, m.demo_visitor
+    tx.query<{ role: "admin" | "agent"; display_name: string; desks: Desk[]; custom: string[] | null; custom_name: string | null; demo_visitor: boolean; support_visitor: boolean; suspended: boolean }>(
+      // The support membership is never an active member of the team: only a support session reaches it.
+      `SELECT m.role, m.display_name, m.desks, r.permissions AS custom, r.name AS custom_name, m.demo_visitor, m.support_visitor,
+              workspace_is_suspended(m.workspace_id) AS suspended
          FROM staff_memberships m LEFT JOIN roles r ON r.id = m.custom_role_id
-        WHERE m.id = $1 AND m.deactivated_at IS NULL`,
+        WHERE m.id = $1 AND (m.deactivated_at IS NULL OR m.support_visitor)`,
       [row.membership_id],
     ),
   );
@@ -224,6 +230,8 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
     desks: member.desks,
     desk: "customer",
     demoVisitor: member.demo_visitor,
+    supportVisitor: member.support_visitor,
+    suspended: member.suspended,
   };
 }
 
@@ -241,6 +249,15 @@ export function requireStaff(pool: Pool, config: Config) {
     const staff = token ? await loadStaffContext(pool, token) : null;
     if (!staff) throw unauthorized();
     request.staff = staff;
+
+    // A suspended workspace is closed to its team. Support, if the workspace allowed it before, can still look.
+    if (staff.suspended && !staff.supportVisitor) {
+      throw new DomainError(403, "workspace_suspended", "This workspace has been suspended. Nothing has been deleted. Contact support to find out why and what to do next.");
+    }
+    // Support looks and changes nothing, whatever the route.
+    if (staff.supportVisitor && request.method !== "GET" && !OPEN_TO_DEMO_VISITOR.has(request.routeOptions.url ?? "")) {
+      throw new DomainError(403, "support_read_only", "Support access is read-only. Nothing can be changed through it.");
+    }
 
     // The demo's visitor is anyone at all. They can read what an agent reads and change nothing,
     // whatever the route: this is the one place every staff route passes through.
@@ -294,6 +311,9 @@ export function requireApiKey(pool: Pool) {
     }>("SELECT * FROM resolve_api_key($1)", [hashToken(key)]);
     const credential = rows[0];
     if (!credential) throw unauthorized("The API key is not valid.");
+    if ((await pool.query<{ suspended: boolean }>("SELECT workspace_is_suspended($1) AS suspended", [credential.workspace_id])).rows[0]?.suspended) {
+      throw new DomainError(403, "workspace_suspended", "This workspace has been suspended. Nothing new is accepted.");
+    }
 
     request.apiClient = {
       workspaceId: credential.workspace_id,

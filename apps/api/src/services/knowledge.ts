@@ -57,7 +57,11 @@ function searchQuery(text: string): string | null {
 const SUMMARY = `a.id, a.slug, a.title, a.section, a.status, a.published_at, a.created_at, a.updated_at, a.view_count,
   (SELECT count(*)::int FROM article_feedback f WHERE f.article_id = a.id AND f.helpful) AS helpful,
   (SELECT count(*)::int FROM article_feedback f WHERE f.article_id = a.id AND NOT f.helpful) AS unhelpful,
-  (SELECT m.display_name FROM staff_memberships m WHERE m.id = a.updated_by) AS updated_by`;
+  (SELECT m.display_name FROM staff_memberships m WHERE m.id = a.updated_by) AS updated_by,
+  a.needs_review, a.reviewed_at, (SELECT m.display_name FROM staff_memberships m WHERE m.id = a.reviewed_by) AS reviewed_by,
+  (SELECT m.display_name FROM staff_memberships m WHERE m.id = a.created_by) AS drafted_by,
+  a.source_post_id::text AS source_post_id, a.source_ticket_id,
+  (SELECT p.channel_id FROM channel_posts p WHERE p.id = a.source_post_id) AS source_channel_id`;
 
 /** Everything the team has written on this desk, drafts included. */
 export async function listArticles(tx: Tx, search?: string) {
@@ -103,12 +107,31 @@ export async function updateArticle(
   id: string,
   changes: Partial<ArticleInput> & { status?: "draft" | "published" | undefined },
 ) {
-  const current = await tx.query<{ status: string; body: string; title: string }>("SELECT status, title, body FROM articles WHERE id = $1 FOR UPDATE", [id]);
+  const current = await tx.query<{ status: string; body: string; title: string; section: string | null; needs_review: boolean; reviewed_at: Date | null }>(
+    "SELECT status, title, body, section, needs_review, reviewed_at FROM articles WHERE id = $1 FOR UPDATE",
+    [id],
+  );
   const before = current.rows[0];
   if (!before) throw notFound();
   const publishing = changes.status === "published" && before.status !== "published";
   if (publishing && (changes.body ?? before.body).trim() === "") {
     throw new DomainError(422, "article_empty", "Write the article before publishing it.");
+  }
+  // Written from what the team said among themselves: a second person reads it before anyone outside can.
+  if (publishing && before.needs_review && !before.reviewed_at) {
+    throw new DomainError(422, "review_needed", "This article was drafted from an internal discussion. Someone other than its drafter must review it before it is published.");
+  }
+  // What it said before this change is kept.
+  const rewritten = (changes.title !== undefined && changes.title !== before.title) || (changes.body !== undefined && changes.body !== before.body) || changes.section !== undefined || (changes.status !== undefined && changes.status !== before.status);
+  if (rewritten) {
+    await tx.query("INSERT INTO article_revisions (workspace_id, article_id, title, section, body, status, saved_by) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
+      actor.workspaceId, id, before.title, before.section, before.body, before.status, actor.membershipId,
+    ]);
+    // A change to the words after a review needs reading again.
+    if (before.needs_review && before.reviewed_at && before.status !== "published" && (changes.body !== undefined && changes.body !== before.body)) {
+      await tx.query("UPDATE articles SET reviewed_by = NULL, reviewed_at = NULL WHERE id = $1", [id]);
+      if (changes.status === "published") throw new DomainError(422, "review_needed", "The words changed after the review. It needs reviewing again before it is published.");
+    }
   }
 
   await tx.query(

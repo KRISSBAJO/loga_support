@@ -8,7 +8,7 @@
  */
 
 export const site = {
-  name: 'LogaSupport',
+  name: 'LogaRelay',
   nameNote: 'Working name',
   stage: 'Pre-launch',
 } as const;
@@ -43,7 +43,7 @@ export const hero = {
   /** The headline is split so one phrase can carry the accent colour. */
   titleLead: 'Get every request',
   titleAccent: 'to the right team.',
-  lede: 'LogaSupport routes each ticket with the booking and payment details from your app, so agents can answer on the first reply.',
+  lede: 'LogaRelay routes each ticket with the booking and payment details from your app, so agents can answer on the first reply.',
   demoHeading: 'Product demo: one ticket, start to finish',
   demoNote: 'Example scenario with an invented booking app.',
 } as const;

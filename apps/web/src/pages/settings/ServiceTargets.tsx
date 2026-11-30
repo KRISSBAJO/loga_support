@@ -1,4 +1,5 @@
 import { BellRing, CalendarOff, Clock, Plus, SlidersHorizontal, Timer, X } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
 import { api, ApiError, PRIORITIES, PRIORITY_LABEL, type Me, type Priority, type SlaRule, type SlaSettings, type Weekday } from "../../lib/api.ts";
@@ -62,7 +63,7 @@ export function ServiceTargetsSettings({ me, onError }: { me: Me; onError: (caug
     return (
       <>
         <PageHeading trail={`${me.workspace.name} / Settings`} title="Service targets" />
-        <p className="text-muted">Loading…</p>
+        <Loading />
       </>
     );
   }

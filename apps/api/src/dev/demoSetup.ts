@@ -4,7 +4,12 @@ import { randomToken } from "../lib/secrets.ts";
 import { provisionWorkspace } from "../provision.ts";
 import { createSavedReply } from "../services/desk.ts";
 import { createIncident, postUpdate } from "../services/incidents.ts";
+import { acknowledgeAlert, assignAlert, receive } from "../services/alerts.ts";
+import { createChannel, createPost, pinPost, type Viewer } from "../services/channels.ts";
+import { incidentFromAlert } from "../services/incidents.ts";
+import { createIntegration, saveRule } from "../services/integrations.ts";
 import { createArticle, updateArticle } from "../services/knowledge.ts";
+import { saveView } from "../services/views.ts";
 import { createOrganization, setContactOrganization } from "../services/organizations.ts";
 import { createRole } from "../services/roles.ts";
 import { assignTicket, createTicket, postStaffMessage, resolveTicket, setPriority, type Priority } from "../services/tickets.ts";
@@ -237,11 +242,172 @@ async function addEmployeeDesk(workspaceId: string): Promise<boolean> {
   return true;
 }
 
+/**
+ * Gives a demo workspace its channels, a connected app and alerts: what a
+ * visitor sees under Team, Channels and Team, Alerts. Does nothing to a demo
+ * that already has a channel. Returns whether it added them.
+ */
+async function addCollaboration(workspaceId: string): Promise<boolean> {
+  const found = await ownerPool.query<{ channels: number; people: { id: string; name: string; role: "admin" | "agent" }[]; teams: { id: string; name: string }[] }>(
+    `SELECT (SELECT count(*)::int FROM channels c WHERE c.workspace_id = w.id) AS channels,
+            (SELECT json_agg(json_build_object('id', m.id, 'name', m.display_name, 'role', m.role))
+               FROM staff_memberships m WHERE m.workspace_id = w.id AND m.deactivated_at IS NULL AND NOT m.demo_visitor) AS people,
+            (SELECT json_agg(json_build_object('id', t.id, 'name', t.name)) FROM teams t WHERE t.workspace_id = w.id) AS teams
+       FROM workspaces w WHERE w.id = $1`,
+    [workspaceId],
+  );
+  const state = found.rows[0]!;
+  if (state.channels > 0) return false;
+  // The demo's people, by first name. A demo edited since it was made may have lost one: the administrator stands in.
+  const admin = state.people.find((person) => person.role === "admin")!;
+  const who = (name: string): Viewer => {
+    const person = state.people.find((entry) => entry.name.startsWith(name)) ?? admin;
+    return { workspaceId, membershipId: person.id, role: person.role };
+  };
+  const [ngozi, tunde, kemi, ola] = [who("Ngozi"), who("Tunde"), who("Kemi"), who("Ola")];
+  const at = (viewer: Viewer) => `@[${state.people.find((person) => person.id === viewer.membershipId)!.name.split(" ")[0]}](member:${viewer.membershipId})`;
+  const team = (name: string) => state.teams.find((entry) => entry.name === name)?.id ?? null;
+  const inside = <T>(work: Parameters<typeof withWorkspace<T>>[2]) => withWorkspace(appPool, workspaceId, work);
+  const say = (viewer: Viewer, channelId: string, body: string, extra: { parentId?: string; ticketId?: string } = {}) => createPost(appPool, viewer, channelId, { body, ...extra });
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+  // ---- Channels, and people talking in them ----
+  const terminals = await inside((tx) => createChannel(tx, kemi, { name: "terminal-ops", topic: "Harbour Quay, Port Elliot and Gull Island: what is happening on the ground", kind: "team", team_id: team("Sailings and terminals"), member_ids: [ola.membershipId, ngozi.membershipId, tunde.membershipId] }));
+  const payments = await inside((tx) => createChannel(tx, tunde, { name: "payments-help", topic: "Refunds, double charges and anything the payment provider is doing", kind: "team", team_id: team("Payments"), member_ids: [ngozi.membershipId, kemi.membershipId] }));
+  const general = await inside((tx) => createChannel(tx, ngozi, { name: "general", topic: "Announcements and anything that fits nowhere else", kind: "cross", member_ids: [tunde.membershipId, kemi.membershipId, ola.membershipId] }));
+
+  const welcome = await say(ngozi, general.id, "Welcome to the team channels. Requests stay in the inbox; this is where we talk about them. Type @ to mention someone, and reply in a thread to keep things together.");
+  await inside((tx) => pinPost(tx, ngozi, welcome.id, true));
+  await say(ola, general.id, "Reminder: the winter timetable starts on Monday. The Gull Island evening crossing moves to 17:10.");
+
+  const charged = await ownerPool.query<{ id: string }>("SELECT id FROM tickets WHERE workspace_id = $1 AND subject ILIKE 'Charged twice%' LIMIT 1", [workspaceId]);
+  const asked = await say(tunde, payments.id, `${at(ngozi)} this one was charged twice for the same crossing. Do we refund the second charge straight away, or wait for the provider to reverse it?`, charged.rows[0] ? { ticketId: charged.rows[0].id } : {});
+  await say(ngozi, payments.id, "Refund it now. The provider's reversal can take five working days and the customer should not wait for our paperwork.", { parentId: asked.id });
+  await say(tunde, payments.id, "Done, and I have told them it will show within three days.", { parentId: asked.id });
+  await say(kemi, payments.id, "For next time: is that the rule for every double charge, or only when it is the same crossing?", { parentId: asked.id });
+
+  await say(ola, terminals.id, "Morning. Ramp 2 at Harbour Quay is back in use after yesterday's inspection.");
+  await say(kemi, terminals.id, `${at(ola)} thanks. Port Elliot are still writing tickets by hand while their printer is out.`);
+
+  // ---- A connected app, as an administrator would set one up ----
+  const monitoring = await inside((tx) =>
+    createIntegration(tx, ngozi, { kind: "monitoring", name: "Harbour Systems", icon: "grafana", description: "Monitoring for the terminals, the booking engine and the ticket gates.", channel_ids: [terminals.id], escalate_after_minutes: 30 }),
+  );
+  const bookings = await inside((tx) =>
+    createIntegration(tx, ngozi, { kind: "events", name: "Booking engine", icon: "ticket", description: "What the booking engine reports about payments.", channel_ids: [payments.id], allowed_events: ["payment.failed", "payment.recovered"], allowed_fields: ["provider", "route"] }),
+  );
+  await inside((tx) =>
+    saveRule(tx, ngozi, bookings.id, null, {
+      name: "Payments failing at a provider",
+      event: "payment.failed",
+      group_by: ["provider"],
+      threshold: 4,
+      window_minutes: 15,
+      severity: "high",
+      title: "{count} payments failed at {provider}",
+      resolve_event: "payment.recovered",
+      quiet_minutes: 60,
+    }),
+  );
+
+  // ---- What the apps reported ----
+  const source = { workspaceId, integrationId: monitoring.id };
+  const alert = (status: "firing" | "resolved", key: string, title: string, severity: string, service: string, startedMinutesAgo: number, endedMinutesAgo?: number, labels: Record<string, string> = {}) =>
+    receive(appPool, source, {
+      status,
+      externalURL: "https://monitoring.tidewater.example",
+      alerts: [
+        {
+          status,
+          fingerprint: key,
+          labels: { alertname: key, severity, service, env: "production", ...labels },
+          annotations: { summary: title },
+          startsAt: minutesAgo(startedMinutesAgo),
+          endsAt: endedMinutesAgo === undefined ? "0001-01-01T00:00:00Z" : minutesAgo(endedMinutesAgo),
+          generatorURL: `https://monitoring.tidewater.example/alerting/${key}/view`,
+        },
+      ],
+    });
+  const idOf = (received: Awaited<ReturnType<typeof receive>>) => received.results[0]!.alert_id!;
+
+  // Over and done with, earlier today.
+  await alert("firing", "booking-latency", "Booking engine responding slowly", "warning", "booking-engine", 190, undefined, { p95: "4.2 s", threshold: "2 s" });
+  await alert("resolved", "booking-latency", "Booking engine responding slowly", "warning", "booking-engine", 190, 160);
+  // Came back after it had cleared.
+  await alert("firing", "gate-offline-pe", "Ticket gate 3 at Port Elliot is offline", "high", "ticket-gates", 300, undefined, { terminal: "Port Elliot", gate: "3" });
+  await alert("resolved", "gate-offline-pe", "Ticket gate 3 at Port Elliot is offline", "high", "ticket-gates", 300, 240);
+  const gate = idOf(await alert("firing", "gate-offline-pe", "Ticket gate 3 at Port Elliot is offline", "high", "ticket-gates", 48, undefined, { terminal: "Port Elliot", gate: "3" }));
+  // Someone is on this one.
+  const printer = idOf(await alert("firing", "printer-pe", "Ticket printer at Port Elliot not responding", "warning", "ticket-printers", 95, undefined, { terminal: "Port Elliot", last_seen: "09:12" }));
+  // The serious one, with nobody on it yet.
+  const wind = idOf(await alert("firing", "wind-gull-island", "Wind above sailing limit at Gull Island", "critical", "weather-station", 22, undefined, { station: "Gull Island pier", gust: "47 kn", limit: "40 kn" }));
+  await alert("firing", "ais-feed", "Vessel position feed delayed", "info", "ais-feed", 12, undefined, { delay: "95 s" });
+
+  await inside((tx) => acknowledgeAlert(tx, { workspaceId, membershipId: kemi.membershipId, displayName: "Kemi" }, printer, true));
+  await inside((tx) => assignAlert(tx, kemi, printer, ola.membershipId));
+  const printerPost = await ownerPool.query<{ id: string }>("SELECT post_id::text AS id FROM alerts WHERE id = $1", [printer]);
+  if (printerPost.rows[0]?.id) {
+    await say(ola, terminals.id, "Engineer is booked for 14:00. Until then Port Elliot write tickets by hand and we scan them at boarding.", { parentId: printerPost.rows[0].id });
+  }
+  await inside((tx) => acknowledgeAlert(tx, { workspaceId, membershipId: ola.membershipId, displayName: "Ola" }, gate, true));
+
+  // The wind alert is why the 17:40 is held: it is made an incident, with a lead and a channel of its own.
+  const incident = await inside((tx) => incidentFromAlert(tx, ngozi, wind, { title: "High winds at Gull Island", leadId: kemi.membershipId }));
+  const incidentChannel = (incident as unknown as { channel: { id: string } | null }).channel;
+  if (incidentChannel) {
+    await say(kemi, incidentChannel.id, "Harbour master reviews at 18:30. Holding the 17:40 at Harbour Quay until then.");
+    await say(ola, incidentChannel.id, `${at(kemi)} passengers at the quay have been told. Twelve have asked about refunds so far.`);
+  }
+
+  // Payments failing at one provider: four in a quarter of an hour is one alert, not four.
+  for (let n = 1; n <= 5; n += 1) {
+    await receive(appPool, { workspaceId, integrationId: bookings.id }, { event: "payment.failed", id: `demo-pay-${n}`, occurred_at: minutesAgo(38 - n * 3), fields: { provider: "Northbank", route: n % 2 ? "Port Elliot" : "Gull Island" } });
+  }
+  await receive(appPool, { workspaceId, integrationId: bookings.id }, { text: "Daily summary: 412 bookings, 9 refunds, 5 failed payments." });
+
+  // ---- Views a team would keep ----
+  await inside((tx) => saveView(tx, ngozi, "customer", null, { name: "Unacknowledged alerts", record: "alerts", shared: true, filters: { state: "unacknowledged" }, sort: "severity" }));
+  await inside((tx) => saveView(tx, ngozi, "customer", null, { name: "My requests, due soonest", record: "requests", shared: true, filters: { assignee: "me" }, sort: "due" }));
+  const paymentsTeam = team("Payments");
+  if (paymentsTeam) await inside((tx) => saveView(tx, tunde, "customer", null, { name: "Waiting on Payments", record: "requests", shared: true, filters: { team_id: paymentsTeam, waiting_on: "team" }, sort: "due" }));
+
+  // The visitor is in every channel, so they are under "Your channels" and not behind a Join button they cannot press.
+  await ownerPool.query(
+    `INSERT INTO channel_members (workspace_id, channel_id, membership_id, last_read_post_id)
+     SELECT c.workspace_id, c.id, m.id, COALESCE((SELECT max(p.id) FROM channel_posts p WHERE p.channel_id = c.id), 0)
+       FROM channels c JOIN staff_memberships m ON m.workspace_id = c.workspace_id AND m.demo_visitor
+      WHERE c.workspace_id = $1
+     ON CONFLICT DO NOTHING`,
+    [workspaceId],
+  );
+
+  // Nobody in the demo is real, so nothing waits in anyone's Activity, and the posts are spread over the morning.
+  await ownerPool.query("DELETE FROM activity_items WHERE workspace_id = $1", [workspaceId]);
+  await ownerPool.query(
+    `WITH ordered AS (
+       SELECT p.id, row_number() OVER (ORDER BY p.id) AS place, count(*) OVER () AS total
+         FROM channel_posts p WHERE p.workspace_id = $1 AND p.integration_id IS NULL AND p.app_event IS NULL)
+     UPDATE channel_posts p SET created_at = now() - interval '6 hours' + (interval '5 hours' * (o.place::float8 / o.total))
+       FROM ordered o WHERE p.id = o.id`,
+    [workspaceId],
+  );
+  // What an app posted is dated when the app says it happened.
+  await ownerPool.query(
+    `UPDATE channel_posts p SET created_at = CASE WHEN p.parent_id IS NULL THEN a.first_fired_at WHEN p.app_event = 'resolved' THEN COALESCE(a.resolved_at, p.created_at) ELSE p.created_at END
+       FROM alerts a WHERE a.id = p.alert_id AND p.workspace_id = $1 AND p.integration_id IS NOT NULL`,
+    [workspaceId],
+  );
+  return true;
+}
+
 try {
   const existing = await ownerPool.query<{ id: string; demo: boolean }>("SELECT id, demo FROM workspaces WHERE demo OR slug = $1", [slug]);
   if (existing.rows[0]) {
-    if (existing.rows[0].demo && (await addEmployeeDesk(existing.rows[0].id))) {
-      console.log("The demo workspace already existed. Its employee desk was added.");
+    // A demo made before a feature existed is brought up to date; one that has it already is left alone.
+    const desk = existing.rows[0].demo && (await addEmployeeDesk(existing.rows[0].id));
+    const collaboration = existing.rows[0].demo && (await addCollaboration(existing.rows[0].id));
+    if (desk || collaboration) {
+      console.log(`The demo workspace already existed. Added: ${[desk ? "its employee desk" : null, collaboration ? "channels, two connected apps, alerts, an incident from an alert and shared views" : null].filter(Boolean).join("; ")}.`);
     } else {
       console.log(`A demo workspace, or one at "${slug}", already exists. Nothing changed.`);
     }
@@ -385,8 +551,9 @@ try {
   }
 
   await addEmployeeDesk(workspace.workspaceId);
+  await addCollaboration(workspace.workspaceId);
 
-  console.log(`Created the demo workspace "Tidewater Ferries" at "${slug}": ${samples.length} requests, ${articles.length} published articles, one incident, one organization.`);
+  console.log(`Created the demo workspace "Tidewater Ferries" at "${slug}": ${samples.length} requests, ${articles.length} published articles, one incident, one organization, three channels, two connected apps and their alerts.`);
   console.log("Visitors come in through View demo. Nothing they do is saved.");
   console.log(adminEmail.endsWith(".invalid") ? "Set DEMO_ADMIN_EMAIL before running this to have an administrator who can sign in and edit the demo." : `To edit the demo, sign in as ${adminEmail} with an emailed link.`);
 } finally {

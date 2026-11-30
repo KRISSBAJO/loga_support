@@ -1,8 +1,11 @@
-import { ArrowLeft, Hash, Plus, Siren, Unlink } from "lucide-react";
+import { ArrowLeft, Hash, Plus, Siren, Sparkles, Unlink } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { SeverityTag, StatusTag } from "../components/AlertCard.tsx";
+import { CatchUpPanel, RemindMe } from "../components/Handoff.tsx";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type DirectoryPerson, type Incident, type IncidentDetail, type IncidentStatus, type Me } from "../lib/api.ts";
+import { discovery } from "../lib/discovery.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -168,7 +171,7 @@ export function Incidents({ me, openingId, onBack, onOpenChannel, onOpenAlert, o
                 </button>
               )}
 
-              {incidents === null && <p className="text-muted">Loading…</p>}
+              {incidents === null && <Loading />}
               {incidents?.length === 0 && !creating && (
                 <p className="rounded-3xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
                   No incidents. That is the good kind of empty.
@@ -226,6 +229,7 @@ function IncidentPage(props: {
   const mayPublish = !incident.lead_id || incident.lead_id === me.membership_id || me.role === "admin";
   const [audience, setAudience] = useState<"customers" | "team" | "decision">(mayPublish ? "customers" : "team");
   const [staff, setStaff] = useState<DirectoryPerson[]>([]);
+  const [catchingUp, setCatchingUp] = useState(false);
   useEffect(() => {
     void api.directory().then((result) => setStaff(result.people.filter((person) => person.desks.includes(me.desk))), () => undefined);
   }, [me.desk]);
@@ -315,6 +319,13 @@ function IncidentPage(props: {
               <span className="font-normal">{incident.lead_name ?? "Nobody"}</span>
             )}
           </label>
+          {incident.updates.length > 1 && (
+            <button type="button" className={pillButton} onClick={() => setCatchingUp(true)} disabled={catchingUp}>
+              <Sparkles size={14} className="text-primary-ink" aria-hidden="true" />
+              Catch me up
+            </button>
+          )}
+          <RemindMe target={{ incident_id: incident.id }} className={pillButton} />
           {incident.channel ? (
             <button type="button" className={pillButton} onClick={() => props.onOpenChannel(incident.channel!.id)}>
               <Hash size={14} aria-hidden="true" />
@@ -330,6 +341,8 @@ function IncidentPage(props: {
           )}
         </div>
       </header>
+
+      {catchingUp && <CatchUpPanel load={() => discovery.catchUpIncident(incident.id)} onClose={() => setCatchingUp(false)} />}
 
       {incident.linked_alerts.length > 0 && (
         <section className="mb-8">

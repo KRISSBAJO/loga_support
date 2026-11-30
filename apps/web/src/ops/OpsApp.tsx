@@ -1,10 +1,13 @@
-import { Building2, CircleCheck, Cog, LayoutDashboard, LogOut, Mail, Plug, RotateCw, ScrollText } from "lucide-react";
+import { Banknote, Building2, Cog, Gauge, LayoutDashboard, LogOut, Mail, Plug, RotateCw, ScrollText, ShieldUser, TrendingUp, UserRoundSearch } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Loading } from "../components/Loading.tsx";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { ApiError, request } from "../lib/api.ts";
 import { BRAND_NAME } from "../lib/brand.tsx";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { pillButton } from "../lib/ui.tsx";
+import { cell, Problem, Stat, Table, useOps } from "./kit.tsx";
+import { GrowthPage, MoneyPage, OperatorsPage, PeoplePage, UsagePage, WorkspacesPage, type OperatorMe } from "./SiteAdmin.tsx";
 import { fieldClass as authField, primaryButton as authButton, Question, Shell } from "../signup/Shell.tsx";
 
 // The operations console, for the people who run the platform. It shows whether
@@ -43,17 +46,8 @@ interface IntegrationFailure {
   error_message: string;
   created_at: string;
 }
-interface Workspace {
-  id: string;
-  slug: string;
-  name: string;
-  created_at: string;
-  ai_enabled: boolean;
-  open: number;
-  tickets: number;
-  staff: number;
-}
 interface AuditEntry {
+  by: string;
   action: string;
   target: string | null;
   workspace: string | null;
@@ -61,29 +55,37 @@ interface AuditEntry {
 }
 
 const TABS = [
-  { name: "Overview", icon: LayoutDashboard, title: "Platform health", about: "Whether the platform is working right now. Red means someone should look." },
+  { name: "Overview", group: "Platform", icon: LayoutDashboard, title: "Platform health", about: "Whether the platform is working right now. Red means someone should look." },
+  { name: "Workspaces", group: "Platform", icon: Building2, title: "Workspaces", about: "Every company on the platform: its plan, its people and how busy it is. Nothing their customers wrote is shown here." },
+  { name: "People", group: "Platform", icon: UserRoundSearch, title: "People", about: "Find anyone who can sign in, see which workspaces they belong to, and end their sessions if an account is at risk." },
+  { name: "Money", group: "Platform", icon: Banknote, title: "Subscriptions", about: "What is being paid for, in each currency, and the workspaces whose payment needs attention. Card details are never held here." },
+  { name: "Growth", group: "Platform", icon: TrendingUp, title: "Growth", about: "Registrations, new workspaces, what became of trials, and which workspaces are busy or have gone quiet." },
+  { name: "Usage", group: "Platform", icon: Gauge, title: "Usage", about: "The parts that cost the most to run, by workspace, over the last thirty days: AI, connected apps, Slack and stored files." },
   {
     name: "Jobs",
+    group: "Health",
     icon: Cog,
     title: "Background jobs",
     about: "Jobs that are running, have failed at least once, or have given up. Healthy jobs waiting their turn are not listed.",
   },
   {
     name: "Deliveries",
+    group: "Health",
     icon: Mail,
     title: "Notification emails",
-    about:
-      "Emails that failed or have waited more than five minutes. Replaying one is recorded here and in that workspace's own audit log.",
+    about: "Emails that failed or have waited more than five minutes. Replaying one is recorded here and in that workspace's own audit log.",
   },
   {
     name: "Integrations",
+    group: "Health",
     icon: Plug,
     title: "Rejected requests",
     about: "Requests from connected applications that were rejected in the last seven days, newest first.",
   },
-  { name: "Workspaces", icon: Building2, title: "Workspaces", about: "Every company on the platform. Nothing their customers wrote is shown here." },
-  { name: "Activity", icon: ScrollText, title: "Operator activity", about: "The last 100 things operators did in this console." },
+  { name: "Operators", group: "Console", icon: ShieldUser, title: "Operators", about: "The people who can use this console, and what each may do. Everything any of them does is recorded under their name." },
+  { name: "Activity", group: "Console", icon: ScrollText, title: "Operator activity", about: "The last 200 things operators did in this console, and who did them." },
 ] as const;
+const GROUPS = ["Platform", "Health", "Console"] as const;
 type Tab = (typeof TABS)[number]["name"];
 const button = pillButton;
 
@@ -91,10 +93,11 @@ export function OpsApp() {
   // undefined: checking. false: signed out. true: signed in. "off": no console on this server.
   const [signedIn, setSignedIn] = useState<boolean | "off" | undefined>(undefined);
   const [tab, setTab] = useState<Tab>("Overview");
+  const [me, setMe] = useState<OperatorMe | null>(null);
 
   const check = useCallback(async () => {
     try {
-      await request<Overview>("/v1/ops/overview");
+      setMe(await request<OperatorMe>("/v1/ops/me"));
       setSignedIn(true);
     } catch (caught) {
       setSignedIn(caught instanceof ApiError && caught.status === 404 ? "off" : false);
@@ -106,7 +109,7 @@ export function OpsApp() {
     void check();
   }, [check]);
 
-  if (signedIn === undefined) return <Centered>Loading…</Centered>;
+  if (signedIn === undefined) return <Loading size="page" />;
   if (signedIn === "off") {
     return (
       <Centered>
@@ -125,14 +128,26 @@ export function OpsApp() {
   return (
     <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
       <nav aria-label="Console sections" className={`${RAIL} hidden w-60 p-4 md:flex`}>
-        <RailBrand title={BRAND_NAME} subtitle="Operations" />
-        <NavHeading>Console</NavHeading>
-        <div className="space-y-1">
-          {TABS.map((item) => (
-            <NavItem key={item.name} icon={item.icon} label={item.name} count={null} active={tab === item.name} onClick={() => setTab(item.name)} />
+        <RailBrand title={BRAND_NAME} subtitle="Site admin" />
+        <div className="quiet-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+          {GROUPS.map((group) => (
+            <div key={group}>
+              <NavHeading>{group}</NavHeading>
+              <div className="space-y-0.5">
+                {TABS.filter((item) => item.group === group).map((item) => (
+                  <NavItem key={item.name} icon={item.icon} label={item.name === "Deliveries" ? "Emails" : item.name === "Integrations" ? "Rejected requests" : item.name} count={null} active={tab === item.name} onClick={() => setTab(item.name)} />
+                ))}
+              </div>
+            </div>
           ))}
         </div>
-        <div className="mt-auto">
+        <div className="shrink-0 border-t border-line-strong/60 pt-3">
+          {me && (
+            <p className="mb-1 px-2.5 text-xs leading-snug text-muted">
+              <span className="block truncate font-semibold text-ink">{me.name}</span>
+              {me.platform_key ? "Signed in with the shared key" : `${me.role[0]!.toUpperCase()}${me.role.slice(1)}`}
+            </p>
+          )}
           <NavItem icon={LogOut} label="Sign out" count={null} active={false} onClick={signOut} />
         </div>
       </nav>
@@ -163,7 +178,12 @@ export function OpsApp() {
           {tab === "Jobs" && <JobsTab />}
           {tab === "Deliveries" && <DeliveriesTab />}
           {tab === "Integrations" && <IntegrationsTab />}
-          {tab === "Workspaces" && <WorkspacesTab />}
+          {tab === "Workspaces" && me && <WorkspacesPage me={me} />}
+          {tab === "People" && me && <PeoplePage me={me} />}
+          {tab === "Money" && <MoneyPage />}
+          {tab === "Growth" && <GrowthPage />}
+          {tab === "Usage" && <UsagePage />}
+          {tab === "Operators" && me && <OperatorsPage me={me} />}
           {tab === "Activity" && <ActivityTab />}
         </div>
       </div>
@@ -176,36 +196,70 @@ function Centered({ children }: { children: ReactNode }) {
 }
 
 function OperatorSignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
+  // Operators sign in as themselves. The shared key is for setting up the first one, and for getting back in.
+  const [withKey, setWithKey] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [key, setKey] = useState("");
+  // Asked for once the password has been accepted, for an operator with two-step sign-in.
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
     try {
-      await request<void>("/v1/ops/session", { method: "POST", body: { key } });
+      await request<void>("/v1/ops/session", { method: "POST", body: withKey ? { key } : { email: email.trim(), password, ...(needsCode ? { code: code.trim() } : {}) } });
       setKey("");
+      setPassword("");
+      setCode("");
       await onSignedIn();
     } catch (caught) {
-      setError(caught instanceof ApiError && caught.status === 429 ? "Too many attempts. Wait a minute." : "That operator key is not correct.");
+      if (caught instanceof ApiError && caught.code === "two_step_required") {
+        setNeedsCode(true);
+        return;
+      }
+      setError(
+        caught instanceof ApiError && caught.status === 429
+          ? "Too many attempts. Wait a minute."
+          : caught instanceof ApiError && caught.code === "two_step_wrong"
+            ? caught.message
+            : withKey
+              ? "That operator key is not correct."
+              : "That email and password do not match an operator.",
+      );
     }
   }
 
   return (
     <Shell>
-      <Question title="Operations console" hint="For platform operators. Everything done here is recorded.">
+      <Question title="Site admin" hint="For the people who run the platform. Everything done here is recorded under your name.">
         <form onSubmit={submit}>
-          <label className="block text-sm font-medium">
-            Operator key
-            <input
-              type="password"
-              autoComplete="off"
-              value={key}
-              onChange={(event) => setKey(event.target.value)}
-              className={`${authField} mt-2`}
-              required
-            />
-          </label>
+          {withKey ? (
+            <label className="block text-sm font-medium">
+              Platform key
+              <input type="password" autoComplete="off" value={key} onChange={(event) => setKey(event.target.value)} className={`${authField} mt-2`} required autoFocus />
+            </label>
+          ) : (
+            <>
+              <label className="block text-sm font-medium">
+                Email
+                <input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className={`${authField} mt-2`} required autoFocus />
+              </label>
+              <label className="mt-4 block text-sm font-medium">
+                Password
+                <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className={`${authField} mt-2`} required />
+              </label>
+              {needsCode && (
+                <label className="mt-4 block text-sm font-medium">
+                  Code from your authenticator app
+                  <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.target.value)} className={`${authField} mt-2 tracking-[0.2em]`} placeholder="123 456" required autoFocus />
+                  <span className="mt-1.5 block text-xs font-normal text-muted">Lost your phone? Enter one of your recovery codes instead.</span>
+                </label>
+              )}
+            </>
+          )}
           {error && (
             <p role="alert" className="mt-3 rounded-xl bg-danger-soft px-4 py-2.5 text-sm text-danger">
               {error}
@@ -214,53 +268,19 @@ function OperatorSignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
           <button type="submit" className={`${authButton} mt-5 w-full`}>
             Sign in
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setWithKey(!withKey);
+              setError(null);
+            }}
+            className="mt-4 w-full text-center text-xs text-muted underline-offset-2 hover:underline"
+          >
+            {withKey ? "Sign in with your own account" : "Use the platform key instead (first-time setup, or locked out)"}
+          </button>
         </form>
       </Question>
     </Shell>
-  );
-}
-
-/** Loads one console view, with a reload function and a place for failures to show. */
-function useOps<T>(path: string) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      setData(await request<T>(path));
-      setError(null);
-    } catch (caught) {
-      setError(caught instanceof ApiError && caught.status === 401 ? "Your operator session has ended. Reload to sign in again." : "Could not load this view.");
-    }
-  }, [path]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  return { data, error, load, setError };
-}
-
-function Problem({ text }: { text: string | null }) {
-  return text ? (
-    <p role="alert" className="mb-5 rounded-xl bg-danger-soft px-4 py-3 text-danger">
-      {text}
-    </p>
-  ) : null;
-}
-
-function Stat(props: { label: string; value: number; bad?: boolean; onClick?: () => void }) {
-  const alarm = props.bad && props.value > 0;
-  return (
-    <button
-      onClick={props.onClick}
-      disabled={!props.onClick}
-      className={`flex min-h-32 flex-col justify-between rounded-2xl border p-5 text-left transition-[border-color,box-shadow] ${
-        alarm ? "border-danger/30 bg-danger-soft" : "border-line bg-surface"
-      } ${props.onClick ? "hover:border-line-strong hover:shadow-card" : ""}`}
-    >
-      <span className={`leading-snug ${alarm ? "font-medium text-danger" : "text-muted"}`}>{props.label}</span>
-      <span className={`mt-4 text-[2.5rem] font-medium leading-none tabular-nums tracking-[-0.04em] ${alarm ? "text-danger" : ""}`}>
-        {props.value.toLocaleString()}
-      </span>
-    </button>
   );
 }
 
@@ -299,34 +319,6 @@ function OverviewTab({ onOpen }: { onOpen: (tab: Tab) => void }) {
     </>
   );
 }
-
-function Table({ head, children, empty }: { head: string[]; children: ReactNode; empty: string | false }) {
-  if (empty) {
-    return (
-      <div className="rounded-2xl border border-dashed border-line-strong px-5 py-14 text-center">
-        <CircleCheck size={22} className="mx-auto text-verified" aria-hidden="true" />
-        <p className="mt-3 text-muted">{empty}</p>
-      </div>
-    );
-  }
-  return (
-    <div className="quiet-scroll overflow-x-auto rounded-2xl border border-line">
-      <table className="w-full text-left">
-        <thead className="bg-canvas text-xs text-muted">
-          <tr>
-            {head.map((label, index) => (
-              <th key={index} className="whitespace-nowrap px-5 py-3 font-medium">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
-  );
-}
-const cell = "border-t border-line px-5 py-3.5 align-top";
 
 function JobsTab() {
   const { data, error, load, setError } = useOps<{ jobs: Job[] }>("/v1/ops/jobs");
@@ -416,44 +408,15 @@ function IntegrationsTab() {
   );
 }
 
-function WorkspacesTab() {
-  const { data, error } = useOps<{ workspaces: Workspace[] }>("/v1/ops/workspaces");
-  return (
-    <>
-      <Problem text={error} />
-      <Table head={["Workspace", "Address", "Staff", "Open tickets", "All tickets", "AI", "Created"]} empty={data?.workspaces.length === 0 && "No workspaces yet."}>
-        {data?.workspaces.map((workspace) => (
-          <tr key={workspace.id}>
-            <td className={`${cell} font-medium`}>{workspace.name}</td>
-            <td className={`${cell} font-mono text-xs`}>{workspace.slug}</td>
-            <td className={`${cell} tabular-nums`}>{workspace.staff}</td>
-            <td className={`${cell} tabular-nums`}>{workspace.open}</td>
-            <td className={`${cell} tabular-nums`}>{workspace.tickets}</td>
-            <td className={cell}>
-              <span
-                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  workspace.ai_enabled ? "bg-primary-soft text-primary-ink" : "bg-sunken text-muted"
-                }`}
-              >
-                {workspace.ai_enabled ? "On" : "Off"}
-              </span>
-            </td>
-            <td className={cell}>{clockTime(workspace.created_at)}</td>
-          </tr>
-        ))}
-      </Table>
-    </>
-  );
-}
-
 function ActivityTab() {
   const { data, error } = useOps<{ entries: AuditEntry[] }>("/v1/ops/audit");
   return (
     <>
       <Problem text={error} />
-      <Table head={["Action", "Workspace", "Target", "When"]} empty={data?.entries.length === 0 && "Nothing yet."}>
+      <Table head={["Who", "Action", "Workspace", "Target", "When"]} empty={data?.entries.length === 0 && "Nothing yet."}>
         {data?.entries.map((entry, index) => (
           <tr key={index}>
+            <td className={cell}>{entry.by}</td>
             <td className={`${cell} font-medium`}>{entry.action}</td>
             <td className={cell}>{entry.workspace ?? "—"}</td>
             <td className={`${cell} font-mono text-xs`}>{entry.target ?? "—"}</td>
