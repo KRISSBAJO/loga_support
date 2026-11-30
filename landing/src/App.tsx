@@ -22,6 +22,7 @@ function MobileDetails({ label, children }: { label: string; children: ReactNode
   );
 }
 export function App() {
+  const [inboxVisit, setInboxVisit] = useState(0);
   const [demoVisit, setDemoVisit] = useState(window.location.hash === '#ticket-demo' ? 1 : 0);
   const { theme, toggle } = useTheme();
 
@@ -33,10 +34,10 @@ export function App() {
       >
         Skip to content
       </a>
-      <Nav onExplore={() => setDemoVisit(count => count + 1)} theme={theme} onToggleTheme={toggle} />
+      <Nav onInbox={() => setInboxVisit(count => count + 1)} onExplore={() => setDemoVisit(count => count + 1)} theme={theme} onToggleTheme={toggle} />
       <main id="main">
         <Hero key={demoVisit} demoVisit={demoVisit} />
-        <Audiences />
+        <Audiences key={inboxVisit} />
         <MobileDetails label="Compare verified and unverified tickets"><VerifiedVsClaimed /></MobileDetails>
         <MobileDetails label="Explore workspace tools"><Features /></MobileDetails>
         <AiLoop />

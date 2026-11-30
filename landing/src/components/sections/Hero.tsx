@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Pause, Play, Search } from 'lucide-react';
 import supportPortrait from '../../assets/support-portrait.webp';
-import coordinatorPortrait from '../../assets/venue-coordinator.webp';
+import ticketRoutingPhoto from '../../assets/ticket-routing.webp';
 import deskPortrait from '../../assets/support-desk.webp';
-import checkinPortrait from '../../assets/venue-checkin.webp';
+import keyboardPhoto from '../../assets/support-keyboard.webp';
 import { scenario } from '../../content/scenario';
 import { useMediaQuery, usePrefersReducedMotion } from '../../hooks/useMediaQuery';
 import { hero } from '../../content/site';
@@ -11,10 +11,10 @@ import { TicketComposer } from '../demo/TicketComposer';
 import { HeroDemo } from '../demo/HeroDemo';
 import { Container } from '../ui/Container';
 
-const portraits = [supportPortrait, checkinPortrait, coordinatorPortrait, deskPortrait];
+const portraits = [supportPortrait, keyboardPhoto, ticketRoutingPhoto, deskPortrait];
 
 export function Hero({ demoVisit }: { demoVisit: number }) {
-  const [view, setView] = useState<'journey' | 'routing'>('journey');
+  const [view, setView] = useState<'journey' | 'routing'>(demoVisit > 0 ? 'routing' : 'journey');
   const mobile = useMediaQuery('(max-width: 47.999rem)');
   const reducedMotion = usePrefersReducedMotion();
   const [paused, setPaused] = useState(false);
@@ -43,6 +43,9 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
               className={'absolute inset-0 h-full w-full object-cover object-[82%_center] md:object-[center_35%] motion-safe:transition-[opacity,transform] motion-safe:duration-1000 ' +
                 (index === (reducedMotion ? 0 : step) ? 'opacity-100' : 'opacity-0 motion-safe:translate-x-2')} />
           ))}
+          <div aria-hidden="true"
+            className={'pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#784733_0%,#805039_23%,rgba(136,82,56,.62)_34%,transparent_43%)] motion-safe:transition-opacity motion-safe:duration-1000 ' +
+              (!reducedMotion && portraits[step] === deskPortrait ? 'opacity-100' : 'opacity-0')} />
           {!reducedMotion && <button type="button" onClick={() => setPaused(!paused)}
             aria-label={paused ? 'Resume slideshow' : 'Pause slideshow'}
             className="absolute bottom-2 right-2 grid size-10 place-items-center rounded-full bg-black/60 text-white md:hidden">
