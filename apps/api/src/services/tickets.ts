@@ -296,6 +296,7 @@ export type TicketFilter =
   | { kind: "unassigned" }
   | { kind: "waiting_on_customer" }
   | { kind: "team"; teamId: string }
+  | { kind: "contact"; contactId: string }
   | { kind: "search"; query: string };
 
 function escapeLike(value: string): string {
@@ -315,6 +316,8 @@ function filterClause(filter: TicketFilter): { where: string; params: unknown[];
       return { where: "t.status = 'open' AND t.waiting_on = 'customer'", params: [], order: byDue };
     case "team":
       return { where: "t.status = 'open' AND t.team_id = $1", params: [filter.teamId], order: byDue };
+    case "contact":
+      return { where: "t.contact_id = $1", params: [filter.contactId], order: "t.updated_at DESC" };
     case "search":
       // Words match the subject, reference and any message, including team-only
       // notes: this is the agent's search. A customer-facing search must not
@@ -354,7 +357,7 @@ export async function listTickets(tx: Tx, filter: TicketFilter, cursor?: string)
     const updated = "$" + params.push(position.updated);
     const id = "$" + params.push(position.id);
     const later = `(t.updated_at,t.id) < (${updated}::timestamptz,${id}::uuid)`;
-    if (filter.kind === "search") continuation = later;
+    if (filter.kind === "search" || filter.kind === "contact") continuation = later;
     else {
       const due = "$" + params.push(position.due);
       const sortDue = "coalesce(t.next_response_due_at,'infinity'::timestamptz)";
