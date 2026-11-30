@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useTheme } from './hooks/useTheme';
+import { HelpChat } from './components/chat/HelpChat';
 import { AiLoop } from './components/sections/AiLoop';
 import { Audiences } from './components/sections/Audiences';
 import { Faq } from './components/sections/Faq';
@@ -46,6 +47,7 @@ export function App() {
         <Faq />
       </main>
       <Footer />
+      <HelpChat />
     </div>
   );
 }

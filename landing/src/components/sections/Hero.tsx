@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Pause, Play, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Search } from 'lucide-react';
 import supportPortrait from '../../assets/support-portrait.webp';
 import ticketRoutingPhoto from '../../assets/ticket-routing.webp';
 import deskPortrait from '../../assets/support-desk.webp';
@@ -9,6 +9,7 @@ import { useMediaQuery, usePrefersReducedMotion } from '../../hooks/useMediaQuer
 import { hero } from '../../content/site';
 import { TicketComposer } from '../demo/TicketComposer';
 import { HeroDemo } from '../demo/HeroDemo';
+import { RelayStory, relayDurations } from '../demo/RelayStory';
 import { Container } from '../ui/Container';
 
 const portraits = [supportPortrait, keyboardPhoto, ticketRoutingPhoto, deskPortrait];
@@ -21,18 +22,23 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState('');
   const [submission, setSubmission] = useState<{ message: string; visit: number }>({ message: scenario.customerMessage, visit: 0 });
-  const scenes = [
-    { label: 'Ada · Customer', text: scenario.customerMessage },
-    { label: 'LogaRelay · Verified context', text: 'Booking attached. Payment confirmed for Lagos Jazz Night.' },
-    { label: 'LogaRelay · Routing', text: 'Missing ticket delivery rule matched. Assigned to Bookings.' },
-    { label: 'Tunde · Agent reply', text: 'Hi Ada, your payment went through. I sent both tickets again. Could you check your inbox?' },
-  ];
+  // The story's clock. Pausing keeps the time left, so the progress bar and the photos stay in step.
+  const remaining = useRef<number>(relayDurations[0]);
   useEffect(() => {
     if (reducedMotion || paused) return;
-    const timer = window.setTimeout(() => setStep((step + 1) % 4), step === 3 ? 8000 : 6000);
-    return () => window.clearTimeout(timer);
+    const started = performance.now();
+    let fired = false;
+    const timer = window.setTimeout(() => {
+      fired = true;
+      const next = (step + 1) % relayDurations.length;
+      remaining.current = relayDurations[next]!;
+      setStep(next);
+    }, remaining.current);
+    return () => {
+      window.clearTimeout(timer);
+      if (!fired) remaining.current = Math.max(0, remaining.current - (performance.now() - started));
+    };
   }, [step, paused, reducedMotion]);
-  const scene = scenes[reducedMotion ? 2 : step]!;
   return (
     <>
       <section id="concert-story" aria-labelledby="hero-title" className="relative isolate m-2 overflow-hidden rounded-[1.25rem] bg-[#30212e] text-white sm:m-4 sm:rounded-[2rem]">
@@ -46,11 +52,6 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
           <div aria-hidden="true"
             className={'pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,#784733_0%,#805039_23%,rgba(136,82,56,.62)_34%,transparent_43%)] motion-safe:transition-opacity motion-safe:duration-1000 ' +
               (!reducedMotion && portraits[step] === deskPortrait ? 'opacity-100' : 'opacity-0')} />
-          {!reducedMotion && <button type="button" onClick={() => setPaused(!paused)}
-            aria-label={paused ? 'Resume slideshow' : 'Pause slideshow'}
-            className="absolute bottom-2 right-2 grid size-10 place-items-center rounded-full bg-black/60 text-white md:hidden">
-            {paused ? <Play size={15} /> : <Pause size={15} />}
-          </button>}
         </div>
         <div aria-hidden="true" className="hero-portrait-light hidden md:block pointer-events-none absolute inset-0 -z-10" />
         <div aria-hidden="true" className="hidden md:block absolute inset-0 -z-10 md:bg-[linear-gradient(90deg,rgba(31,15,14,.45),rgba(31,15,14,.24)_42%,transparent_65%)]" />
@@ -80,16 +81,9 @@ export function Hero({ demoVisit }: { demoVisit: number }) {
               </button>
             </form>
           </div>
-          <aside aria-label="Example ticket conversation" className="hidden md:block w-full max-w-72 self-end rounded-2xl bg-white p-4 text-[#211c28] shadow-xl md:justify-self-end lg:absolute lg:bottom-8 lg:right-8">
-            <div className="flex items-center justify-between text-xs font-semibold text-[#63566a]">
-              Omoshow demo
-              {!reducedMotion && <button type="button" aria-label={paused ? 'Resume slideshow and conversation' : 'Pause slideshow and conversation'} onClick={() => setPaused(!paused)} className="rounded p-2 hover:bg-[#f3edf4]">{paused ? <Play size={14}/> : <Pause size={14}/>}</button>}
-            </div>
-            <div key={scene.label} className="hero-conversation min-h-20">
-              <p className="my-2 text-sm font-semibold">{scene.label}</p>
-              <p className="text-sm leading-relaxed">{scene.text}</p>
-            </div>
-          </aside>
+          <div className="mt-4 md:mt-0 md:justify-self-end md:self-end lg:absolute lg:bottom-8 lg:right-24">
+            <RelayStory stage={step} paused={paused} still={reducedMotion} onTogglePause={() => setPaused(!paused)} />
+          </div>
         </div>
       </section>
       <section id="how" aria-label="Ticket routing demo" className="scroll-mt-24 bg-bg">
