@@ -13,6 +13,15 @@ import { DomainError } from "../lib/errors.ts";
 // another person's devices, settings or record through these routes.
 
 const number = z.string().regex(/^\d{1,18}$/);
+/** Whether a name is a time zone, such as Africa/Lagos or America/Chicago. */
+function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: name });
+    return name.includes("/") || name === "UTC";
+  } catch {
+    return false;
+  }
+}
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "A time looks like 22:00.");
 const KINDS = ["mention", "reply", "assigned", "escalation", "reminder"] as const;
 const settingsBody = z
@@ -28,6 +37,8 @@ const settingsBody = z
     // How a text reaches me, and for which kinds.
     text_route: z.enum(["off", "sms", "whatsapp"]),
     text_kinds: z.array(z.enum(KINDS)).max(KINDS.length),
+    // My own clock, an IANA name such as America/Chicago. Null to follow the workspace's.
+    my_timezone: z.string().trim().max(64).refine(isTimeZone, "That is not a time zone this server knows.").nullable(),
   })
   .partial();
 const deviceBody = z.discriminatedUnion("kind", [
@@ -53,12 +64,12 @@ export function registerNotificationsApi(app: FastifyInstance, pool: Pool, confi
     as(request, async (tx) => {
       const found = await tx.query(
         `SELECT m.dnd_until, to_char(m.quiet_from, 'HH24:MI') AS quiet_from, to_char(m.quiet_to, 'HH24:MI') AS quiet_to, m.urgent_breaks_quiet, m.push_kinds, m.digest,
-                w.timezone, m.phone, m.phone_verified_at IS NOT NULL AS phone_verified, m.text_route, m.text_kinds,
+                w.timezone, m.timezone AS my_timezone, COALESCE(m.timezone, w.timezone) AS clock, m.phone, m.phone_verified_at IS NOT NULL AS phone_verified, m.text_route, m.text_kinds,
                 json_build_object('mandatory_kinds', COALESCE(np.mandatory_kinds, '{}'), 'urgent_always_breaks', COALESCE(np.urgent_always_breaks, false), 'text_allowed', COALESCE(np.text_allowed, true)) AS workspace,
                 (m.dnd_until IS NOT NULL AND m.dnd_until > now()) AS dnd_now,
                 (m.quiet_from IS NOT NULL AND CASE WHEN m.quiet_from <= m.quiet_to
-                   THEN (now() AT TIME ZONE w.timezone)::time >= m.quiet_from AND (now() AT TIME ZONE w.timezone)::time < m.quiet_to
-                   ELSE (now() AT TIME ZONE w.timezone)::time >= m.quiet_from OR (now() AT TIME ZONE w.timezone)::time < m.quiet_to END) AS quiet_now
+                   THEN (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time >= m.quiet_from AND (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time < m.quiet_to
+                   ELSE (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time >= m.quiet_from OR (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::time < m.quiet_to END) AS quiet_now
            FROM staff_memberships m JOIN workspaces w ON w.id = m.workspace_id LEFT JOIN notification_policies np ON np.workspace_id = w.id WHERE m.id = $1`,
         [request.staff!.membershipId],
       );
@@ -96,9 +107,10 @@ export function registerNotificationsApi(app: FastifyInstance, pool: Pool, confi
                 push_kinds = COALESCE($7, push_kinds),
                 digest = COALESCE($8, digest),
                 text_route = COALESCE($9, text_route),
-                text_kinds = COALESCE($10, text_kinds)
+                text_kinds = COALESCE($10, text_kinds),
+                timezone = CASE WHEN $11 THEN $12 ELSE timezone END
           WHERE id = $1`,
-        [request.staff!.membershipId, body.dnd_minutes ?? null, body.quiet_from !== undefined, body.quiet_from ?? null, body.quiet_to ?? null, body.urgent_breaks_quiet ?? null, body.push_kinds ?? null, body.digest ?? null, body.text_route ?? null, body.text_kinds ?? null],
+        [request.staff!.membershipId, body.dnd_minutes ?? null, body.quiet_from !== undefined, body.quiet_from ?? null, body.quiet_to ?? null, body.urgent_breaks_quiet ?? null, body.push_kinds ?? null, body.digest ?? null, body.text_route ?? null, body.text_kinds ?? null, body.my_timezone !== undefined, body.my_timezone ?? null],
       ),
     );
     return settings(request);
