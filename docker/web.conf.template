@@ -15,6 +15,7 @@ map $host $home_document {
 server {
     listen ${PORT};
     server_name _;
+    absolute_redirect off;
     root /usr/share/nginx/html;
     location = / {
         if ($arg_billing != "") { return 302 /desk/$is_args$args; }
