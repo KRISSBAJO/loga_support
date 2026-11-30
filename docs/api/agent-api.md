@@ -17,8 +17,10 @@ It is updated in the same change as the routes it describes. If a route here beh
 7. [Activity inbox](#7-activity-inbox)
 8. [Channels and threads](#8-channels-and-threads)
 9. [Directory](#9-directory)
-10. [Keeping up to date](#10-keeping-up-to-date)
-11. [Not available yet](#11-not-available-yet)
+10. [Alerts](#10-alerts)
+11. [Incidents: lead, channel, timeline](#11-incidents-lead-channel-timeline)
+12. [Keeping up to date](#12-keeping-up-to-date)
+13. [Not available yet](#13-not-available-yet)
 
 ## 1. Conventions
 
@@ -265,6 +267,8 @@ POST /v1/agent/tickets/0b7e…/messages
 
 What the server does: a `public` reply sets `waiting_on` to `customer` and stops the response clock; an `internal` note changes neither. **Neither changes who owns the request.** A closed request is `409 ticket_closed`.
 
+An optional `Idempotency-Key` header identifies one message send for the signed-in agent and ticket. Retry an interrupted send with the same key and payload to receive the original message ID. Reusing that key with a different body, audience, parent or attachments returns `422 idempotency_key_reused`.
+
 Make the audience explicit before sending a public reply: the customer receives it by email at once and it cannot be unsent.
 
 ### Other actions
@@ -294,7 +298,7 @@ A mention is stored in the text itself:
 
 ## 7. Activity inbox
 
-What needs this person's attention: a mention, an answer in a conversation they are part of, a request handed to them, a reply about to be late. Alerts from connected systems are a separate thing (phase 2).
+What needs this person's attention: a mention, an answer in a conversation they are part of, a request or an alert handed to them, a reply about to be late. What connected systems are reporting is a separate thing: Alerts, section 10.
 
 ```http
 GET /v1/agent/activity?filter=unread
@@ -353,6 +357,15 @@ The body of `read` is one of:
 | `{ "thread_id": "1198" }` | Everything about that channel thread. **Send this when a thread is opened.** |
 
 Read state lives on the server: read on one device is read on all of them.
+
+An item's `where` can also be an alert or an incident:
+
+```json
+"where": { "type": "alert", "alert_id": "c41d…", "title": "Hoist 7 load above safe limit", "status": "firing", "severity": "critical" }
+"where": { "type": "incident", "incident_id": "3f2a…", "title": "Lagos shipments not synchronising", "status": "investigating", "desk": "customer" }
+```
+
+`kind: "assigned"` with an alert means it was given to this person; `kind: "escalation"` with an alert means nobody acknowledged it in time and it was escalated to them. `kind: "assigned"` with an incident means they were made its lead. Open the alert (section 10) or the incident (section 11). `accessible: false` applies as for everything else.
 
 ## 8. Channels and threads
 
@@ -474,25 +487,150 @@ No email addresses are included. `lead_*` is who to go to when a queue's work is
 
 `PUT /v1/staff/profile` with `{ "responsibilities": "…" | null, "away_until": "2026-12-20" | null }` sets the caller's own (`204`).
 
-## 10. Keeping up to date
+## 10. Alerts
 
-Nothing in phase 1 is pushed. Ask again:
+What the company's connected systems report. Kept apart from Activity: Activity is what needs one person, Alerts is what needs the team until someone says "I am on it". Giving an alert to a person puts a line in *their* Activity that points at the same alert.
+
+Reading needs only a signed-in member of staff. Acting (acknowledge, owner, close, incident) needs the `incidents.manage` permission, else `403 permission_required`.
+
+An alert posted to a **private channel** exists only for that channel's members: for anyone else the calls below answer `404 alert_not_found`, lists leave it out, and the unacknowledged count does not include it.
+
+```http
+GET /v1/agent/alerts?state=open
+```
+
+`state` is `open` (firing, default), `unacknowledged` (firing with nobody on it), `mine` (firing and I am the owner), `resolved`, `suppressed` (firing during planned work: nobody was told), or `all`. Most serious first. Up to 100.
+
+```json
+{
+  "alerts": [
+    {
+      "id": "c41d…",
+      "status": "firing",
+      "title": "Hoist 7 load above safe limit",
+      "severity": "critical",
+      "service": "hoist-7",
+      "environment": "production",
+      "labels": { "alertname": "HoistOverload", "site": "Quarry North", "description": "Load cell reads 112% for 5 minutes." },
+      "source_url": "https://grafana.example.com/alerting/grafana/abc/view",
+      "first_fired_at": "…", "fired_at": "…", "resolved_at": null,
+      "acknowledged_at": null, "acknowledged_by": null,
+      "owner_id": null, "owner_name": null,
+      "suppressed": false, "escalated_at": null,
+      "events": 1, "reopened": 0,
+      "channel_id": "77ab…", "channel_name": "hoist-operators", "post_id": "1210",
+      "incident_id": null, "replies": 1,
+      "app": { "id": "9e2f…", "name": "Hoist Operator Alerts", "icon": "grafana" },
+      "updated_at": "…"
+    }
+  ],
+  "unacknowledged": 1
+}
+```
+
+- `severity` is one of `critical`, `high`, `warning`, `info`.
+- `labels` are the sender's technical labels as short text. Show them behind a "Show details" control, not in the card itself.
+- `source_url`, when present, leads back to the sending system. Open it in the system browser.
+- `post_id` is the first post of the alert's conversation in `channel_id` (read the thread with `GET /v1/agent/posts/:id`). Both are `null` for an alert posted nowhere.
+- `app.icon` is one of a fixed set: `app`, `grafana`, `chart`, `bell`, `server`, `database`, `cart`, `truck`, `card`, `ticket`, `code`, `shield`, `cloud`, `bolt`. Draw your own picture for each; fall back to `app`.
+
+`GET /v1/agent/alerts/unacknowledged` returns `{ "unacknowledged": 1 }` for a badge.
+
+```http
+GET /v1/agent/alerts/c41d…
+```
+
+The card above, plus:
+
+```json
+{
+  "rule_name": null,
+  "history": [
+    { "id": "93", "kind": "late", "occurred_at": "…", "created_at": "…", "data": { "status": "firing" }, "actor": null },
+    { "id": "92", "kind": "resolved", "occurred_at": "…", "created_at": "…", "data": {}, "actor": null },
+    { "id": "91", "kind": "fired", "occurred_at": "…", "created_at": "…", "data": {}, "actor": null }
+  ],
+  "triggers": [ { "id": "410", "event": "shipment.sync_failed", "occurred_at": "…", "fields": { "warehouse": "Lagos", "order_id": "ORD-3" } } ],
+  "incident": null
+}
+```
+
+`history` is newest first. `kind` is one of `fired`, `refired`, `resolved`, `reopened`, `late` (an older event that arrived after a newer one and changed nothing), `acknowledged`, `unacknowledged`, `assigned` (`data.to` is the new owner's name, or null), `escalated` (`data.after_minutes`, `data.to`), `incident` (`data.title`), `announced` (planned work ended with it still firing), `closed` (by hand). `occurred_at` is the sender's clock, `created_at` ours. `triggers` are the application's own events an alert was made from, when a rule made it.
+
+| Call | Body | |
+|---|---|---|
+| `POST /v1/agent/alerts/:id/acknowledge` | `{ "acknowledged": true }` (default true) | Says "I am on it", or takes it back. Doing it twice is doing it once. `409 alert_resolved` if it is already over. Answers with the alert. |
+| `PUT /v1/agent/alerts/:id/owner` | `{ "membership_id": "5f0c…" }` or `null` | The owner is told in their Activity. `422 cannot_see_alert` if the alert is in a private channel they are not in. |
+| `POST /v1/agent/alerts/:id/close` | | Closes it by hand. If the sender reports it again, it reopens. |
+| `POST /v1/agent/alerts/:id/incident` | `{ "title": "…", "lead_id": "…" }` both optional, or `{ "incident_id": "…" }` | Makes an incident of it (a lead, a channel, the alert tied to it), `201` with the incident; or ties it to an open one, `200`. `409 already_linked` if it is already part of one. |
+
+An alert that comes back after being resolved is **the same alert, reopened**: same id, same conversation, `reopened` goes up, and the acknowledgement is cleared.
+
+### Alerts in channels
+
+A post in a channel can be sent by a connected app instead of a person. The post object in section 8 gains four fields:
+
+```json
+{
+  "id": "1210", "author_id": null, "author_name": null,
+  "body": "Hoist 7 load above safe limit",
+  "app": { "id": "9e2f…", "name": "Hoist Operator Alerts", "icon": "grafana" },
+  "app_event": "fired",
+  "via_slack": false,
+  "alert": { "id": "c41d…", "status": "resolved", "title": "Hoist 7 load above safe limit", "severity": "critical", "…": "the card, as above" }
+}
+```
+
+- **`app`** is set, and `author_id` is null, when an app sent it. Show the app's name and picture and an **App** badge, so it is never taken for a teammate.
+- **`alert`** is set on the first post of an alert's conversation and holds the alert *as it stands now*. Draw the card from it, not from `body`. It is `null` on every other post.
+- **`app_event`** says what a line written by the system is about: `fired`, `resolved`, `reopened`, `acknowledged`, `assigned`, `escalated`, `incident`, `message` (a plain message from an app), `test`. A reply with `app_event: "resolved"` is the visible recovery update. Replies with an `app_event` and an `author_id` were done by that person ("Tunde acknowledged").
+- **`via_slack`** is true for a reply that came in from a Slack thread. Mark it.
+
+People reply in the alert's thread exactly as in any other (`POST /v1/agent/channels/:id/posts` with `parent_id`).
+
+## 11. Incidents: lead, channel, timeline
+
+`GET /v1/agent/incidents` and `GET /v1/agent/incidents/:id` gain:
+
+```json
+{
+  "lead_id": "5f0c…", "lead_name": "Amaka",
+  "channel": { "id": "88cd…", "name": "inc-lagos-shipments-not-synchron-3f2a" },
+  "alerts": 1,
+  "linked_alerts": [ { "id": "c41d…", "title": "…", "status": "firing", "severity": "high", "fired_at": "…", "resolved_at": null, "app": "Warehouse" } ],
+  "updates": [ { "id": "…", "audience": "team", "kind": "system", "body": "Amaka is leading this incident.", "status": "investigating", "sent_to": 0, "resolved": 0, "created_at": "…", "author": "Amaka" } ]
+}
+```
+
+`linked_alerts` and `updates` are on the single-incident call only. An update's `kind` is `update` (something said), `decision` (something decided, always team-only), or `system` (something that happened: a lead named, a channel opened). Draw `system` entries as plain lines in the timeline.
+
+| Call | Body | |
+|---|---|---|
+| `PUT /v1/agent/incidents/:id/lead` | `{ "membership_id": "…" }` or `null` | Names the lead, who is told in their Activity. `422 unknown_member` if they do not work that desk. |
+| `POST /v1/agent/incidents/:id/channel` | | Opens a channel for the incident, or answers with the one it has. `{ "id", "name" }` |
+| `POST /v1/agent/incidents/:id/updates` | `{ "body", "audience": "customers" \| "team", "kind": "update" \| "decision", "status", "resolve_requests" }` | **Publishing to customers is explicit**: `audience: "customers"` posts the body as a reply on every linked open request. Where the incident has a lead, only the lead or an administrator may: `403 lead_only`. Show the audience and how many requests it reaches (`open_requests`) before sending. |
+
+## 12. Keeping up to date
+
+Nothing is pushed yet. Ask again:
 
 | What | How often the web desk asks |
 |---|---|
 | `GET /v1/agent/activity/unread` | every 20 seconds while visible |
 | An open channel's posts, an open thread | every 6 seconds while visible |
+| `GET /v1/agent/alerts/unacknowledged` | every 20 seconds while visible |
+| The alert list, an open alert | every 15 seconds while visible |
 | The request list | `GET /v1/agent/events?after=<cursor>` returns request events since a cursor; the web desk also holds `GET /v1/agent/stream` (server-sent events) open. Either works; start with the list call on a timer. |
 
 Stop asking while the app is in the background.
 
-## 11. Not available yet
+## 13. Not available yet
 
 So nobody builds against something that is not there:
 
 - **Push notifications.** There is no device registration and nothing is sent to a phone. Activity must be polled.
 - **A bearer token for staff.** Sign-in is the cookie described above.
 - **Single sign-on from a native app** has not been tried.
-- **Alerts and their acknowledgement, incident channels, Slack** are phase 2. This document will gain a section for each as it lands.
+- **Connecting apps, alert rules, planned work and Slack** are administration, done in the web desk under Settings (`/v1/admin/integrations`, `/v1/admin/slack`). They are not part of this contract; ask if the mobile app needs them.
 - **Editing a channel post's record link, reactions, direct messages** are not built.
 - **Searching channels and discussions** is phase 3. `GET /v1/agent/search` covers requests only.

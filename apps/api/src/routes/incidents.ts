@@ -4,7 +4,7 @@ import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
 import { requirePermission } from "../lib/permissions.ts";
-import { createIncident, getIncident, INCIDENT_STATUSES, linkTicket, listIncidents, postUpdate, unlinkTicket } from "../services/incidents.ts";
+import { createIncident, getIncident, INCIDENT_STATUSES, linkTicket, listIncidents, openIncidentChannel, postUpdate, setIncidentLead, unlinkTicket } from "../services/incidents.ts";
 
 // Incidents, for the desk a person is working in.
 
@@ -18,6 +18,7 @@ const updateBody = z.object({
   audience: z.enum(["customers", "team"]),
   status: z.enum(INCIDENT_STATUSES).optional(),
   resolve_requests: z.boolean().optional(),
+  kind: z.enum(["update", "decision"]).optional(),
 });
 const idParams = z.object({ id: z.uuid() });
 const linkParams = z.object({ id: z.uuid(), ticketId: z.uuid() });
@@ -25,9 +26,27 @@ const linkParams = z.object({ id: z.uuid(), ticketId: z.uuid() });
 export function registerIncidentsApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const staffOnly = { preHandler: requireStaff(pool, config) };
   const manageOnly = { preHandler: [requireStaff(pool, config), requirePermission("incidents.manage")] };
-  const actor = (request: { staff?: { workspaceId: string; membershipId: string } }) => ({
+  const actor = (request: { staff?: { workspaceId: string; membershipId: string; role: "admin" | "agent" } }) => ({
     workspaceId: request.staff!.workspaceId,
     membershipId: request.staff!.membershipId,
+    role: request.staff!.role,
+  });
+
+  /** Who is leading. */
+  app.put("/v1/agent/incidents/:id/lead", manageOnly, async (request) => {
+    const { id } = idParams.parse(request.params);
+    const body = z.object({ membership_id: z.uuid().nullable() }).parse(request.body);
+    return withWorkspace(pool, request.staff!.workspaceId, async (tx) => {
+      await setIncidentLead(tx, actor(request), id, body.membership_id);
+      return getIncident(tx, id);
+    });
+  });
+
+  /** A channel for the people working it. */
+  app.post("/v1/agent/incidents/:id/channel", manageOnly, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const channel = await withWorkspace(pool, request.staff!.workspaceId, (tx) => openIncidentChannel(tx, actor(request), id));
+    return reply.code(201).send(channel);
   });
 
   app.get("/v1/agent/incidents", staffOnly, async (request) => ({
@@ -51,7 +70,7 @@ export function registerIncidentsApi(app: FastifyInstance, pool: Pool, config: C
     const { id } = idParams.parse(request.params);
     const body = updateBody.parse(request.body);
     const incident = await withWorkspace(pool, request.staff!.workspaceId, (tx) =>
-      postUpdate(tx, actor(request), id, { body: body.body, audience: body.audience, status: body.status, resolveRequests: body.resolve_requests }),
+      postUpdate(tx, actor(request), id, { body: body.body, audience: body.audience, status: body.status, resolveRequests: body.resolve_requests, kind: body.kind }),
     );
     return reply.code(201).send(incident);
   });

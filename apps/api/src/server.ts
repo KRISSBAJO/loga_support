@@ -16,6 +16,7 @@ import { registerKnowledgeApi } from "./routes/knowledge.ts";
 import { registerIncidentsApi } from "./routes/incidents.ts";
 import { registerOrganizationsApi } from "./routes/organizations.ts";
 import { registerAutomationApi } from "./routes/automation.ts";
+import { registerAlertsApi } from "./routes/alerts.ts";
 import { registerAuditApi } from "./routes/audit.ts";
 import { registerChannelsApi } from "./routes/channels.ts";
 import { registerDemoApi } from "./routes/demo.ts";
@@ -54,6 +55,8 @@ export interface AppOptions {
   billingFetch?: typeof fetch;
   /** Stands in for the network when a workspace's identity provider is called. */
   ssoFetch?: typeof fetch;
+  /** Stands in for Slack. */
+  slackFetch?: typeof fetch;
   /** Stands in for DNS when a custom domain or a sending address is checked. */
   txtLookup?: TxtLookup;
 }
@@ -134,6 +137,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerScimApi(app, pool, config);
   registerChannelsApi(app, pool, config);
   registerDirectoryApi(app, pool, config);
+  registerAlertsApi(app, pool, config, options.slackFetch ? { slackFetch: options.slackFetch } : {});
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
   registerUsageApi(app, pool, config, store);

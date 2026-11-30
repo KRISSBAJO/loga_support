@@ -297,7 +297,27 @@ Collaboration, phase 1. Staff can talk to each other outside a single request, a
 
 **Asking for help does not move the request.** Mentioning a colleague, being answered, or sharing in a channel leaves the owner and queue as they were. Tests assert it.
 
-Updates are polled (a channel every six seconds while open, the Activity count every twenty), not pushed. Tested in `apps/api/test/collaboration.test.ts`. Not built yet: reactions, direct messages, editing a post in the desk, email for channel mentions, push to a phone, and incident channels (phase 2).
+Updates are polled (a channel every six seconds while open, the Activity count every twenty), not pushed. Tested in `apps/api/test/collaboration.test.ts`. Not built yet: reactions, direct messages, editing a post in the desk, email for channel mentions, and push to a phone.
+
+## Connected apps, alerts and incident work
+
+Collaboration, phase 2. A workspace can connect an application (Grafana, a warehouse system, its own backend) that posts into channels and raises alerts. All of it works inside LogaSupport; Slack is an optional extra destination.
+
+- **Apps that post** (Settings, **Apps and alerts**). An administrator names the app, picks its picture and the channels it may post to, and is shown its secret once. Wherever the app speaks it carries its own name and an **App** badge. It can post to no channel it was not given.
+- **Sending to it.** `POST /v1/app-events` with the secret as a Bearer token (or as the password of Basic authentication, or in `X-LogaSupport-Token`). Three shapes are understood: what Grafana and Alertmanager send (`{"alerts":[…]}`), a plain alert (`{"status":"firing","key":"…","title":"…"}`), and an application's own events (`{"event":"shipment.sync_failed","id":"…","fields":{…}}`). `{"text":"…"}` is a plain message.
+- **Alert cards.** A monitoring alert is one conversation in its channel: a card with Firing or Resolved, title, severity, service, environment and time; the technical labels behind **Show details**; a link to the source. Teammates acknowledge it, discuss it in its thread, take it, or make an incident of it.
+- **One event, one action.** An event is known by its key and acted on once, so a retry changes nothing. An alert is moved only by an event newer than the last one that moved it, so a firing event that arrives after its own recovery is written into the history as late and changes nothing. When trouble comes back it is the same alert, reopened, in the same conversation.
+- **Rules** turn an application's own events into alerts: how many of which event, within how many minutes, counted separately for which fields, how serious, and what says it is over (an event, or a quiet time). The workspace sets all of it; nothing about a business is in the code. Examples (Grafana, retail fulfilment, software releases, internal IT, Omoshow) are optional templates.
+- **Only what was asked for is kept.** An app can be limited to named events, and only the listed fields of an event are stored.
+- **Alerts** (Team, **Alerts**). Firing, nobody on it, mine, resolved, silenced. Each alert shows what triggered it and its whole history. Giving it to someone puts a line in their Activity that leads to the same alert.
+- **Escalation and planned work.** An alert nobody acknowledges in the set time is escalated, once, to a named person or the channel's queue escalation contact. During planned work alerts are kept and nobody is told; one still firing when the work ends is announced then.
+- **Delivery history.** Every request an app sends is recorded with what became of it: accepted, already had, arrived late, ignored, silenced, rejected. What was sent is kept thirty days and can be looked at and sent again; sending again never repeats what was done. The secret can be rotated, the old one working for a day, or ended at once.
+- **Incidents worked together.** An alert can be made an incident: a named lead, a channel of its own, a timeline of updates, decisions and what happened. Requests are linked as before and see the incident. Where an incident has a lead, only the lead (or an administrator) publishes to customers, and that is always its own explicit action.
+- **Slack, optional** (Settings, **Slack**). The company makes its own Slack app and gives its bot token and signing secret, both kept encrypted. Routes say which alerts and incidents go to which Slack channel. An alert is sent once, with later changes as replies under it. The Acknowledge button and replies in the Slack thread come back as that staff member (matched by email address) and stay internal. Nothing that came from Slack is sent back, bots are not read, and requests, customers and notes are never sent.
+
+Set `PUBLIC_API_URL` to the address the API is reached at from outside, so the settings pages show the right addresses to paste into Grafana and Slack. Migrations `0041_integrations_alerts.sql` and `0042_alert_upkeep.sql`. Tested in `apps/api/test/alerts.test.ts`, including the "Hoist Operator Alerts" scenario with Slack disconnected.
+
+**Checked against a stand-in, not the real service:** Slack (sending, the button, thread replies) and Grafana's own sender. The Grafana payload format is the documented one; a real Grafana contact point has not been pointed at it yet.
 
 ## Public demo
 

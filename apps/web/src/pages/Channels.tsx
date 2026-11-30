@@ -1,5 +1,6 @@
 import { ArrowLeft, Bell, BellOff, Hash, Lock, MessageSquare, Pin, Plus, SendHorizontal, Trash2, UsersRound, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
 import { NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
@@ -20,6 +21,7 @@ interface Props {
   opening?: { channelId: string; threadId?: string | null } | undefined;
   onBack: () => void;
   onOpenTicket: (ticketId: string, desk: string) => void;
+  onOpenAlert: (alertId: string) => void;
   onSessionExpired: () => void;
 }
 
@@ -105,10 +107,13 @@ function Post(props: {
   canModerate: boolean;
   onOpenThread?: () => void;
   onOpenTicket: Props["onOpenTicket"];
+  onOpenAlert: Props["onOpenAlert"];
   onChanged: () => void;
   onFail: (error: unknown) => void;
 }) {
   const { post, me } = props;
+  // Sent by a connected app: its own name and picture, and a badge that says so.
+  const fromApp = post.app !== null && post.author_id === null;
   const mine = post.author_id === me.membership_id;
   const act = (work: Promise<unknown>, said?: string) =>
     work.then(() => {
@@ -117,10 +122,12 @@ function Post(props: {
     }, props.onFail);
   return (
     <article id={`post-${post.id}`} className="group flex items-start gap-3 rounded-2xl px-2 py-2.5 hover:bg-canvas">
-      <Avatar name={post.author_name} tone={mine ? "primary" : "plain"} />
+      {fromApp ? <AppAvatar app={post.app!} /> : <Avatar name={post.author_name} tone={mine ? "primary" : "plain"} />}
       <div className="min-w-0 flex-1">
         <header className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted">
-          <span className="text-sm font-semibold text-ink">{post.author_name ?? "Someone"}</span>
+          <span className="text-sm font-semibold text-ink">{fromApp ? post.app!.name : (post.author_name ?? "Someone")}</span>
+          {fromApp && <AppBadge />}
+          {post.via_slack && <span className="rounded bg-sunken px-1.5 py-px text-[10px] font-semibold text-muted">from Slack</span>}
           <time dateTime={post.created_at} title={clockTime(post.created_at)}>
             {timeAgo(post.created_at)}
           </time>
@@ -148,8 +155,14 @@ function Post(props: {
         </header>
         {post.deleted ? (
           <p className="italic text-muted">This post was removed.</p>
+        ) : post.alert ? (
+          <AlertCard
+            alert={post.alert}
+            onOpen={() => props.onOpenAlert(post.alert!.id)}
+            onAcknowledge={can(me, "incidents.manage") ? () => void act(api.acknowledgeAlert(post.alert!.id), "Acknowledged") : undefined}
+          />
         ) : (
-          <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">
+          <p className={`whitespace-pre-wrap break-words text-[15px] leading-relaxed ${post.app_event && post.app_event !== "message" ? "text-muted" : ""}`}>
             <MentionText text={post.body ?? ""} me={me.membership_id} />
           </p>
         )}
@@ -166,7 +179,7 @@ function Post(props: {
   );
 }
 
-export function Channels({ me, opening, onBack, onOpenTicket, onSessionExpired }: Props) {
+export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSessionExpired }: Props) {
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(opening?.channelId ?? null);
   const [detail, setDetail] = useState<ChannelDetail | null>(null);
@@ -399,7 +412,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onSessionExpired }
               {posts === null && <p className="px-2 text-muted">Loading…</p>}
               {posts !== null && ordered.length === 0 && <p className="px-2 py-8 text-center leading-relaxed text-muted">Nothing here yet. Say what this channel is for.</p>}
               {ordered.map((post) => (
-                <Post key={post.id} post={post} me={me} canModerate={canModerate} onOpenThread={() => setThreadId(post.id)} onOpenTicket={onOpenTicket} onChanged={refresh} onFail={fail} />
+                <Post key={post.id} post={post} me={me} canModerate={canModerate} onOpenThread={() => setThreadId(post.id)} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
               ))}
               <div ref={end} />
             </div>
@@ -459,12 +472,12 @@ export function Channels({ me, opening, onBack, onOpenTicket, onSessionExpired }
                 {thread === null && <p className="px-2 text-muted">Loading…</p>}
                 {thread && (
                   <>
-                    <Post post={thread.post} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onChanged={refresh} onFail={fail} />
+                    <Post post={thread.post} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
                     <p className="my-2 border-t border-line px-2 pt-2 text-xs text-muted">
                       {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
                     </p>
                     {thread.replies.map((reply) => (
-                      <Post key={reply.id} post={reply} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onChanged={refresh} onFail={fail} />
+                      <Post key={reply.id} post={reply} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
                     ))}
                   </>
                 )}

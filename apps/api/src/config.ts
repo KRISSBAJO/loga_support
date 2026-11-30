@@ -35,8 +35,12 @@ export interface Config {
   landingOrigins: string[];
   /** A registration sent sooner than this after the form was opened is a script's, not a person's. */
   signupMinSeconds: number;
+  /** Where the API is reached from outside: what a connected app, or Slack, is told to call. */
+  publicApiUrl: string;
+  /** Slack's API. Changed only to point at a stand-in. */
+  slackApiUrl: string;
   /** Requests per minute per client address. Tests raise these. */
-  rateLimits: { global: number; signIn: number; createTicket: number; portalSignIn: number; upload: number; signup: number; ai: number };
+  rateLimits: { global: number; signIn: number; createTicket: number; portalSignIn: number; upload: number; signup: number; ai: number; appEvents?: number };
 }
 
 export function loadConfig(): Config {
@@ -61,6 +65,8 @@ export function loadConfig(): Config {
     production: process.env.NODE_ENV === "production",
     landingOrigins: (process.env.LANDING_ORIGINS ?? "http://localhost:4310,http://localhost:4311").split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean),
     signupMinSeconds: Number(process.env.SIGNUP_MIN_SECONDS ?? 3),
-    rateLimits: { global: 600, signIn: 10, createTicket: 120, portalSignIn: 20, upload: 30, signup: 10, ai: 30 },
+    publicApiUrl: (process.env.PUBLIC_API_URL ?? process.env.WEB_ORIGIN ?? "http://localhost:4301").replace(/\/+$/, ""),
+    slackApiUrl: process.env.SLACK_API_URL ?? "https://slack.com/api",
+    rateLimits: { global: 600, signIn: 10, createTicket: 120, portalSignIn: 20, upload: 30, signup: 10, ai: 30, appEvents: 300 },
   };
 }

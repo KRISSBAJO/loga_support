@@ -1,5 +1,5 @@
 import { withWorkspace, type Pool, type Tx } from "@logaxp/db";
-import { withoutMentionMarkup, type Viewer } from "./channels.ts";
+import { records, withoutMentionMarkup, type Viewer } from "./channels.ts";
 
 // The Activity inbox: what needs one person's attention. A mention, an answer
 // in a conversation they are part of, a request handed to them, a reply that
@@ -28,6 +28,12 @@ interface Row {
   thread_id: string | null;
   post_excerpt: string | null;
   post_visible: boolean;
+  alert_id: string | null;
+  // Read as this person: null when the alert is in a private channel that is no longer theirs.
+  alert_title: string | null;
+  alert_status: string | null;
+  alert_severity: string | null;
+  incident_id: string | null;
 }
 
 const excerpt = (text: string | null) => (text ? withoutMentionMarkup(text).replace(/\s+/g, " ").slice(0, 200) : null);
@@ -39,10 +45,12 @@ export async function listActivity(pool: Pool, viewer: Viewer, options: { filter
     const found = await tx.query<Row>(
       `SELECT a.id::text AS id, a.kind, a.events, a.actors, a.read_at, a.updated_at, a.ticket_id, a.message_id, a.channel_id, a.post_id::text AS post_id,
               c.name AS channel_name, COALESCE(p.parent_id, p.id)::text AS thread_id,
-              CASE WHEN p.deleted_at IS NULL THEN left(p.body, 400) END AS post_excerpt, (p.id IS NOT NULL) AS post_visible
+              CASE WHEN p.deleted_at IS NULL THEN left(p.body, 400) END AS post_excerpt, (p.id IS NOT NULL) AS post_visible,
+              a.alert_id, al.title AS alert_title, al.status AS alert_status, al.severity AS alert_severity, a.incident_id
          FROM activity_items a
          LEFT JOIN channels c ON c.id = a.channel_id
          LEFT JOIN channel_posts p ON p.id = a.post_id
+         LEFT JOIN alerts al ON al.id = a.alert_id
         WHERE a.membership_id = $1
           AND ($2::bigint IS NULL OR a.id < $2)
           AND ($3 <> 'unread' OR a.read_at IS NULL)
@@ -83,7 +91,27 @@ export async function listActivity(pool: Pool, viewer: Viewer, options: { filter
     );
   }
 
+  const incidents = await records(pool, viewer, [], [...new Set(rows.map((row) => row.incident_id).filter((id): id is string => id !== null))]);
+
   const items = rows.slice(0, limit).map((row) => {
+    if (row.alert_id) {
+      // An alert, handed to this person or left with nobody on it. It leads to the alert itself.
+      const accessible = row.alert_title !== null;
+      return {
+        id: row.id, kind: row.kind, events: row.events, actors: [...row.actors].reverse().map((id) => names.get(id) ?? "Someone"), read: row.read_at !== null, updated_at: row.updated_at, accessible,
+        where: accessible ? { type: "alert" as const, alert_id: row.alert_id, title: row.alert_title!, status: row.alert_status!, severity: row.alert_severity! } : null,
+        excerpt: null,
+      };
+    }
+    if (row.incident_id && !row.channel_id && !row.ticket_id) {
+      const incident = incidents.get(row.incident_id);
+      const accessible = incident?.visible === true && incident.type === "incident";
+      return {
+        id: row.id, kind: row.kind, events: row.events, actors: [...row.actors].reverse().map((id) => names.get(id) ?? "Someone"), read: row.read_at !== null, updated_at: row.updated_at, accessible,
+        where: accessible ? { type: "incident" as const, incident_id: row.incident_id, title: incident.title, status: incident.status, desk: incident.desk } : null,
+        excerpt: null,
+      };
+    }
     const ticket = row.ticket_id ? tickets.get(row.ticket_id) : undefined;
     const inChannel = row.channel_id !== null;
     const accessible = inChannel ? row.channel_name !== null && (row.post_id === null || row.post_visible) : row.ticket_id === null || ticket !== undefined;

@@ -539,12 +539,20 @@ export interface Incident {
   /** Linked requests this person can see, and how many of them are still open. */
   requests: number;
   open_requests: number;
+  /** Who is leading. Where there is a lead, they publish what customers are told. */
+  lead_id: string | null;
+  lead_name: string | null;
+  /** The channel opened for working it, if there is one. */
+  channel: { id: string; name: string } | null;
+  alerts: number;
 }
 
 export interface IncidentDetail extends Incident {
   updates: {
     id: string;
     audience: "customers" | "team";
+    /** "update": something said. "decision": something decided. "system": something that happened. */
+    kind: "update" | "decision" | "system";
     body: string;
     status: IncidentStatus;
     sent_to: number;
@@ -553,6 +561,7 @@ export interface IncidentDetail extends Incident {
     author: string | null;
   }[];
   linked: { id: string; reference: string; subject: string; status: string; customer_name: string | null; linked_at: string }[];
+  linked_alerts: { id: string; title: string; status: "firing" | "resolved"; severity: Severity; fired_at: string; resolved_at: string | null; app: string }[];
 }
 
 /** A knowledge base article, as the team's list shows it. */
@@ -795,6 +804,141 @@ export interface TicketDetail extends Omit<InboxTicket, "latest_message" | "late
   } | null;
 }
 
+// ---- Connected apps, alerts and Slack ----
+
+export interface AppIdentity {
+  id: string;
+  name: string;
+  /** One of a fixed set of pictures the desk draws. */
+  icon: string;
+}
+export type Severity = "critical" | "high" | "warning" | "info";
+export interface AlertCardData {
+  id: string;
+  status: "firing" | "resolved";
+  title: string;
+  severity: Severity;
+  service: string | null;
+  environment: string | null;
+  labels: Record<string, string>;
+  source_url: string | null;
+  first_fired_at: string;
+  fired_at: string;
+  resolved_at: string | null;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+  owner_id: string | null;
+  owner_name: string | null;
+  /** Fired during planned work: kept, and nobody was told. */
+  suppressed: boolean;
+  escalated_at: string | null;
+  events: number;
+  reopened: number;
+  channel_id: string | null;
+  channel_name: string | null;
+  post_id: string | null;
+  incident_id: string | null;
+  replies: number;
+  app: AppIdentity;
+}
+export interface AlertDetail extends AlertCardData {
+  rule_name: string | null;
+  history: { id: string; kind: string; occurred_at: string; created_at: string; data: Record<string, unknown>; actor: string | null }[];
+  /** The application's events that made this an alert, when a rule did. */
+  triggers: { id: string; event: string; occurred_at: string; fields: Record<string, unknown> }[];
+  incident: { id: string; title: string; status: IncidentStatus } | null;
+}
+export type AlertState = "open" | "unacknowledged" | "mine" | "resolved" | "suppressed" | "all";
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  event: string;
+  group_by: string[];
+  threshold: number;
+  window_minutes: number;
+  severity: Severity;
+  title: string;
+  resolve_event: string | null;
+  quiet_minutes: number | null;
+  channel_id: string | null;
+  enabled: boolean;
+}
+export type RuleInput = Omit<AlertRule, "id" | "enabled" | "channel_id"> & { channel_id?: string | null; enabled?: boolean };
+export interface Integration {
+  id: string;
+  kind: "monitoring" | "events";
+  name: string;
+  icon: string;
+  description: string | null;
+  token_hint: string;
+  old_secret_still_works: boolean | null;
+  previous_token_expires_at: string | null;
+  allowed_events: string[];
+  allowed_fields: string[];
+  default_channel_id: string | null;
+  escalate_after_minutes: number | null;
+  escalate_to: string | null;
+  enabled: boolean;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_failure: string | null;
+  channels: { id: string; name: string; visibility: "workspace" | "private" }[];
+  firing: number;
+  health: "healthy" | "failing" | "quiet" | "off";
+}
+export interface IntegrationDetail extends Integration {
+  rules: AlertRule[];
+  maintenance: { id: string; service: string | null; starts_at: string; ends_at: string; reason: string | null; active: boolean }[];
+  /** Present only in the answer to connecting the app or making a new secret. */
+  secret?: string;
+}
+export interface IntegrationInput {
+  kind?: "monitoring" | "events";
+  name?: string;
+  icon?: string;
+  description?: string | null;
+  channel_ids?: string[];
+  default_channel_id?: string | null;
+  allowed_events?: string[];
+  allowed_fields?: string[];
+  escalate_after_minutes?: number | null;
+  escalate_to?: string | null;
+  enabled?: boolean;
+}
+export interface IntegrationTemplate {
+  id: string;
+  label: string;
+  summary: string;
+  integration: IntegrationInput & { kind: "monitoring" | "events"; name: string };
+  rules: RuleInput[];
+}
+export interface AppDelivery {
+  id: string;
+  received_at: string;
+  outcome: "accepted" | "duplicate" | "late" | "ignored" | "suppressed" | "rejected" | "test";
+  detail: string | null;
+  results: { what: string; outcome: string; alert_id?: string }[];
+  can_replay: boolean;
+  replay_of: string | null;
+  replayed_by: string | null;
+}
+export interface SlackOverview {
+  connection: { team_name: string | null; connected_at: string; connected_by: string | null; last_ok_at: string | null; last_error: string | null; last_error_at: string | null } | null;
+  routes: { id: string; event: "alert" | "incident"; integration_id: string | null; integration_name: string | null; min_severity: Severity | null; slack_channel_id: string; slack_channel_name: string | null; enabled: boolean }[];
+  messages: { id: string; kind: string; slack_channel_id: string; status: "pending" | "sent" | "failed"; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; text: string }[];
+  events_url: string;
+  interactions_url: string;
+}
+export interface SlackRouteInput {
+  event: "alert" | "incident";
+  integration_id?: string | null;
+  min_severity?: Severity | null;
+  slack_channel_id: string;
+  slack_channel_name?: string | null;
+  enabled?: boolean;
+}
+
 // ---- The directory ----
 
 export interface DirectoryPerson {
@@ -860,6 +1004,14 @@ export interface ChannelPost {
   last_reply_at: string | null;
   following: boolean;
   record: RecordPreview | null;
+  /** The connected app that sent it, when no person did. */
+  app: AppIdentity | null;
+  /** What a line written by the system is about: "resolved", "acknowledged". */
+  app_event: string | null;
+  /** Came in from a Slack thread. */
+  via_slack: boolean;
+  /** The alert this post is the conversation about, as it stands now. */
+  alert: AlertCardData | null;
 }
 export interface Discussion {
   id: string;
@@ -886,6 +1038,8 @@ export interface ActivityItem {
   where:
     | { type: "ticket"; ticket_id: string; reference: string; subject: string; desk: string; message_id: string | null }
     | { type: "channel"; channel_id: string; channel_name: string; post_id: string | null; thread_id: string | null }
+    | { type: "alert"; alert_id: string; title: string; status: "firing" | "resolved"; severity: Severity }
+    | { type: "incident"; incident_id: string; title: string; status: IncidentStatus; desk: string }
     | null;
   excerpt: string | null;
 }
@@ -1010,6 +1164,41 @@ export const api = {
   members: () => request<{ members: Member[] }>("/v1/agent/members"),
   ticket: (id: string) => request<TicketDetail>(`/v1/agent/tickets/${id}`),
 
+  alerts: (state: AlertState = "open") => request<{ alerts: AlertCardData[]; unacknowledged: number }>(`/v1/agent/alerts?state=${state}`),
+  unacknowledgedAlerts: () => request<{ unacknowledged: number }>("/v1/agent/alerts/unacknowledged"),
+  alert: (id: string) => request<AlertDetail>(`/v1/agent/alerts/${id}`),
+  acknowledgeAlert: (id: string, acknowledged = true) => request<AlertDetail>(`/v1/agent/alerts/${id}/acknowledge`, { method: "POST", body: { acknowledged } }),
+  assignAlert: (id: string, membershipId: string | null) => request<AlertDetail>(`/v1/agent/alerts/${id}/owner`, { method: "PUT", body: { membership_id: membershipId } }),
+  closeAlert: (id: string) => request<AlertDetail>(`/v1/agent/alerts/${id}/close`, { method: "POST", body: {} }),
+  alertToIncident: (id: string, input: { incident_id?: string; title?: string; lead_id?: string }) => request<IncidentDetail>(`/v1/agent/alerts/${id}/incident`, { method: "POST", body: input }),
+  setIncidentLead: (id: string, membershipId: string | null) => request<IncidentDetail>(`/v1/agent/incidents/${id}/lead`, { method: "PUT", body: { membership_id: membershipId } }),
+  openIncidentChannel: (id: string) => request<{ id: string; name: string }>(`/v1/agent/incidents/${id}/channel`, { method: "POST", body: {} }),
+
+  integrations: () => request<{ integrations: Integration[]; templates: IntegrationTemplate[]; icons: string[]; events_url: string }>("/v1/admin/integrations"),
+  integration: (id: string) => request<IntegrationDetail>(`/v1/admin/integrations/${id}`),
+  connectIntegration: (input: IntegrationInput & { kind: "monitoring" | "events"; name: string }) => request<IntegrationDetail>("/v1/admin/integrations", { method: "POST", body: input }),
+  updateIntegration: (id: string, input: IntegrationInput) => request<IntegrationDetail>(`/v1/admin/integrations/${id}`, { method: "PATCH", body: input }),
+  removeIntegration: (id: string) => request<void>(`/v1/admin/integrations/${id}`, { method: "DELETE" }),
+  rotateIntegrationSecret: (id: string, endOldNow = false) => request<IntegrationDetail>(`/v1/admin/integrations/${id}/rotate`, { method: "POST", body: { end_old_now: endOldNow } }),
+  testIntegration: (id: string) => request<{ posted: boolean; detail: string; channel_id: string | null }>(`/v1/admin/integrations/${id}/test`, { method: "POST", body: {} }),
+  saveAlertRule: (integrationId: string, ruleId: string | null, rule: RuleInput) =>
+    request<IntegrationDetail>(`/v1/admin/integrations/${integrationId}/rules${ruleId ? `/${ruleId}` : ""}`, { method: ruleId ? "PUT" : "POST", body: rule }),
+  removeAlertRule: (integrationId: string, ruleId: string) => request<IntegrationDetail>(`/v1/admin/integrations/${integrationId}/rules/${ruleId}`, { method: "DELETE" }),
+  addMaintenance: (integrationId: string, window: { starts_at: string; ends_at: string; service?: string | null; reason?: string | null }) =>
+    request<IntegrationDetail>(`/v1/admin/integrations/${integrationId}/maintenance`, { method: "POST", body: window }),
+  endMaintenance: (integrationId: string, windowId: string) => request<IntegrationDetail>(`/v1/admin/integrations/${integrationId}/maintenance/${windowId}`, { method: "DELETE" }),
+  appDeliveries: (integrationId: string) => request<{ deliveries: AppDelivery[]; next: string | null }>(`/v1/admin/integrations/${integrationId}/deliveries`),
+  appDelivery: (integrationId: string, deliveryId: string) => request<AppDelivery & { payload: unknown }>(`/v1/admin/integrations/${integrationId}/deliveries/${deliveryId}`),
+  replayDelivery: (integrationId: string, deliveryId: string) => request<{ outcome: string; detail: string | null }>(`/v1/admin/integrations/${integrationId}/deliveries/${deliveryId}/replay`, { method: "POST", body: {} }),
+
+  slack: () => request<SlackOverview>("/v1/admin/slack"),
+  connectSlack: (input: { bot_token: string; signing_secret: string }) => request<void>("/v1/admin/slack", { method: "PUT", body: input }),
+  disconnectSlack: () => request<void>("/v1/admin/slack", { method: "DELETE" }),
+  saveSlackRoute: (routeId: string | null, route: SlackRouteInput) => request<void>(`/v1/admin/slack/routes${routeId ? `/${routeId}` : ""}`, { method: routeId ? "PUT" : "POST", body: route }),
+  removeSlackRoute: (routeId: string) => request<void>(`/v1/admin/slack/routes/${routeId}`, { method: "DELETE" }),
+  testSlackRoute: (routeId: string) => request<void>(`/v1/admin/slack/routes/${routeId}/test`, { method: "POST", body: {} }),
+  retrySlackMessage: (messageId: string) => request<void>(`/v1/admin/slack/messages/${messageId}/retry`, { method: "POST", body: {} }),
+
   directory: () => request<{ people: DirectoryPerson[]; teams: DirectoryTeam[] }>("/v1/agent/directory"),
   saveProfile: (profile: { responsibilities?: string | null; away_until?: string | null }) => request<void>("/v1/staff/profile", { method: "PUT", body: profile }),
   setQueueLead: (queueId: string, membershipId: string | null) => request<void>(`/v1/admin/queues/${queueId}/lead`, { method: "PUT", body: { membership_id: membershipId } }),
@@ -1130,7 +1319,7 @@ export const api = {
   incident: (id: string) => request<IncidentDetail>(`/v1/agent/incidents/${id}`),
   createIncident: (incident: { title: string; summary: string | null; ticket_ids?: string[] }) =>
     request<IncidentDetail>("/v1/agent/incidents", { method: "POST", body: incident }),
-  postIncidentUpdate: (id: string, update: { body: string; audience: "customers" | "team"; status?: IncidentStatus; resolve_requests?: boolean }) =>
+  postIncidentUpdate: (id: string, update: { body: string; audience: "customers" | "team"; status?: IncidentStatus; resolve_requests?: boolean; kind?: "update" | "decision" }) =>
     request<IncidentDetail>(`/v1/agent/incidents/${id}/updates`, { method: "POST", body: update }),
   linkIncident: (id: string, ticketId: string) => request<void>(`/v1/agent/incidents/${id}/tickets/${ticketId}`, { method: "PUT" }),
   unlinkIncident: (id: string, ticketId: string) => request<void>(`/v1/agent/incidents/${id}/tickets/${ticketId}`, { method: "DELETE" }),

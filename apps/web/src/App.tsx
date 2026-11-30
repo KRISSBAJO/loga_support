@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, canOpenSettings, type BillingReturn, type Me } from "./lib/api.ts";
 import { Activity } from "./pages/Activity.tsx";
+import { Alerts } from "./pages/Alerts.tsx";
 import { Channels } from "./pages/Channels.tsx";
 import { Customers } from "./pages/Customers.tsx";
 import { Directory } from "./pages/Directory.tsx";
@@ -28,7 +29,7 @@ function takeBillingReturn(): BillingReturn | null {
 }
 const billingReturn = takeBillingReturn();
 
-type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory";
+type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "customers" | "channels" | "activity" | "directory" | "alerts";
 
 /** Opens a request from somewhere that is not the inbox: on the desk it belongs to, at the note that was meant. */
 function openTicket(ticketId: string, desk: string, messageId?: string | null): void {
@@ -38,13 +39,26 @@ function openTicket(ticketId: string, desk: string, messageId?: string | null): 
 function takeOpeningScreen(): Screen | null {
   const params = new URLSearchParams(window.location.search);
   const asked = params.get("screen");
-  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory") return null;
+  if (asked !== "reports" && asked !== "knowledge" && asked !== "incidents" && asked !== "customers" && asked !== "channels" && asked !== "activity" && asked !== "directory" && asked !== "alerts") return null;
   params.delete("screen");
   const rest = params.toString();
   window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
   return asked;
 }
 const openingScreen = takeOpeningScreen();
+
+/** A link from Slack or an email can lead to one alert or one incident: /?alert=<id>, /?incident=<id>. */
+function takeOpeningRecord(): { alert: string | null; incident: string | null } {
+  const params = new URLSearchParams(window.location.search);
+  const found = { alert: params.get("alert"), incident: params.get("incident") };
+  if (!found.alert && !found.incident) return found;
+  params.delete("alert");
+  params.delete("incident");
+  const rest = params.toString();
+  window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+  return found;
+}
+const openingRecord = takeOpeningRecord();
 
 /** The home page's Sign in link says so (/?signin), so that someone who was looking at the demo gets the sign-in page and not the demo again. */
 function takeSignInRequest(): boolean {
@@ -62,12 +76,27 @@ let leftDemo = false;
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : (openingScreen ?? "inbox"));
+  const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : openingRecord.alert ? "alerts" : openingRecord.incident ? "incidents" : (openingScreen ?? "inbox"));
+  const [alertId, setAlertId] = useState<string | null>(openingRecord.alert);
+  const [incidentId, setIncidentId] = useState<string | null>(openingRecord.incident);
+  const openAlert = (id: string) => {
+    setAlertId(id);
+    setScreen("alerts");
+  };
+  const openIncident = (id: string) => {
+    setIncidentId(id);
+    setScreen("incidents");
+  };
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
   const [opening, setOpening] = useState<{ channelId: string; threadId?: string | null } | undefined>(undefined);
   // How much is waiting in Activity, for the inbox's side panel. Asked now and then; nothing here is pushed.
   const [waiting, setWaiting] = useState(0);
-  const loadWaiting = useCallback(() => api.unreadActivity().then((result) => setWaiting(result.unread), () => undefined), []);
+  // And how many alerts are firing with nobody on them.
+  const [alertsWaiting, setAlertsWaiting] = useState(0);
+  const loadWaiting = useCallback(() => {
+    void api.unacknowledgedAlerts().then((result) => setAlertsWaiting(result.unacknowledged), () => undefined);
+    return api.unreadActivity().then((result) => setWaiting(result.unread), () => undefined);
+  }, []);
   const signedIn = me !== undefined && me !== null;
   useEffect(() => {
     if (!signedIn) return;
@@ -120,13 +149,42 @@ export function App() {
       return <Customers me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
     if (screen === "incidents") {
-      return <Incidents me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+      return (
+        <Incidents
+          me={me}
+          openingId={incidentId}
+          onBack={() => setScreen("inbox")}
+          onOpenChannel={(channelId) => {
+            setOpening({ channelId });
+            setScreen("channels");
+          }}
+          onOpenAlert={openAlert}
+          onSessionExpired={() => setMe(null)}
+        />
+      );
+    }
+    if (screen === "alerts") {
+      return (
+        <Alerts
+          key={alertId ?? "list"}
+          me={me}
+          openingId={alertId}
+          onBack={() => setScreen("inbox")}
+          onOpenThread={(channelId, threadId) => {
+            setOpening({ channelId, threadId });
+            setScreen("channels");
+          }}
+          onOpenIncident={openIncident}
+          onSessionExpired={() => setMe(null)}
+          onChanged={() => void loadWaiting()}
+        />
+      );
     }
     if (screen === "knowledge") {
       return <Knowledge me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
     if (screen === "channels") {
-    return <Channels me={me} opening={opening} onBack={() => setScreen("inbox")} onOpenTicket={openTicket} onSessionExpired={() => setMe(null)} />;
+    return <Channels me={me} opening={opening} onBack={() => setScreen("inbox")} onOpenTicket={openTicket} onOpenAlert={openAlert} onSessionExpired={() => setMe(null)} />;
   }
   if (screen === "directory") {
     return (
@@ -151,6 +209,8 @@ export function App() {
           setOpening({ channelId, threadId });
           setScreen("channels");
         }}
+        onOpenAlert={openAlert}
+        onOpenIncident={openIncident}
         onSessionExpired={() => setMe(null)}
         onChanged={() => void loadWaiting()}
       />
@@ -164,6 +224,11 @@ export function App() {
       <Inbox
         me={me}
         activityWaiting={waiting}
+        alertsWaiting={alertsWaiting}
+        onOpenAlerts={() => {
+          setAlertId(null);
+          setScreen("alerts");
+        }}
       onOpenActivity={() => setScreen("activity")}
       onOpenChannels={(channelId, threadId) => {
         setOpening(channelId ? { channelId, threadId: threadId ?? null } : undefined);
@@ -172,7 +237,10 @@ export function App() {
       onOpenDirectory={() => setScreen("directory")}
       onOpenReports={() => setScreen("reports")}
         onOpenKnowledge={() => setScreen("knowledge")}
-        onOpenIncidents={() => setScreen("incidents")}
+        onOpenIncidents={() => {
+          setIncidentId(null);
+          setScreen("incidents");
+        }}
         onOpenCustomers={() => setScreen("customers")}
         onOpenSettings={(section) => {
           setSettingsSection(section);

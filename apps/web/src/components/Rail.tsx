@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { BrandMark } from "../lib/brand.tsx";
+import { BRAND_NAME, BrandMark, siteUrl } from "../lib/brand.tsx";
 
 // The frame every signed-in screen shares: a warm grey sidebar beside rounded
 // white panels, as on the home page.
@@ -13,9 +13,9 @@ export const railIcon = "size-8 text-muted hover:bg-ink/5 hover:text-ink";
 export function RailBrand({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <div className="flex items-center gap-3 px-1 pb-2 pt-1">
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white">
+      <a href={siteUrl()} target="_top" aria-label={`${BRAND_NAME} home page`} title={`${BRAND_NAME} home page`} className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white transition-opacity hover:opacity-80">
         <BrandMark className="h-5 w-5" />
-      </span>
+      </a>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[15px] font-semibold leading-tight tracking-tight">{title}</p>
         <p className="mt-0.5 text-xs text-muted">{subtitle}</p>

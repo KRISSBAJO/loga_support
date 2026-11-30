@@ -110,6 +110,8 @@ export const JOBS = {
   sweepAbandonedUploads: "sweep_abandoned_uploads",
   refreshDemo: "refresh_demo",
   remindApprovers: "remind_approvers",
+  deliverSlack: "deliver_slack",
+  tendAlerts: "tend_alerts",
 } as const;
 
 /**
@@ -399,6 +401,8 @@ export * from "./retention.ts";
 export * from "./sendingDomains.ts";
 export * from "./upkeep.ts";
 export * from "./billing.ts";
+export * from "./alerts.ts";
+export * from "./slack.ts";
 
 /** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */
 export async function withTransaction<T>(pool: Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {

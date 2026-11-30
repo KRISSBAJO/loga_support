@@ -2,6 +2,7 @@ import { chooseDesk, DESK_LABEL, type Desk } from "../lib/desk.ts";
 import { plainMentions } from "../lib/mentions.tsx";
 import {
   AtSign,
+  BellRing,
   Contact,
   Hash,
   ChartColumn,
@@ -45,7 +46,7 @@ import {
   type TicketFilter,
   type Viewer,
 } from "../lib/api.ts";
-import { BrandMark } from "../lib/brand.tsx";
+import { BRAND_NAME, BrandMark, siteUrl } from "../lib/brand.tsx";
 import { dueLabel, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { Avatar, IconButton, pillButton, primaryPill } from "../lib/ui.tsx";
@@ -76,6 +77,9 @@ interface Props {
   onOpenSettings: (section?: SettingsSection) => void;
   /** How many things are waiting in this person's Activity inbox. */
   activityWaiting: number;
+  /** Alerts firing with nobody on them. */
+  alertsWaiting: number;
+  onOpenAlerts: () => void;
   onOpenActivity: () => void;
   onOpenChannels: (channelId?: string, threadId?: string) => void;
   onOpenDirectory: () => void;
@@ -85,7 +89,7 @@ interface Props {
   onOpenCustomers: () => void;
 }
 
-export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
+export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, alertsWaiting, onOpenAlerts, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
@@ -222,9 +226,9 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
         } ${selectedId ? "hidden" : "flex"}`}
       >
         <div className={`flex items-center gap-3 ${collapsed ? "flex-col pt-1" : "px-1 pb-2 pt-1"}`}>
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white">
+          <a href={siteUrl()} target="_top" aria-label={`${BRAND_NAME} home page`} title={`${BRAND_NAME} home page`} className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white transition-opacity hover:opacity-80">
             <BrandMark className="h-5 w-5" />
-          </span>
+          </a>
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-semibold leading-tight tracking-tight">{me.workspace.name}</p>
@@ -283,6 +287,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           <NavHeading collapsed={collapsed}>Team</NavHeading>
           <div className="space-y-1">
             <NavItem collapsed={collapsed} icon={AtSign} label="Activity" count={activityWaiting > 0 ? activityWaiting : null} active={false} onClick={onOpenActivity} />
+            <NavItem collapsed={collapsed} icon={BellRing} label="Alerts" count={alertsWaiting > 0 ? alertsWaiting : null} active={false} onClick={onOpenAlerts} />
             <NavItem collapsed={collapsed} icon={Hash} label="Channels" count={null} active={false} onClick={() => onOpenChannels()} />
             <NavItem collapsed={collapsed} icon={Contact} label="Directory" count={null} active={false} onClick={onOpenDirectory} />
           </div>

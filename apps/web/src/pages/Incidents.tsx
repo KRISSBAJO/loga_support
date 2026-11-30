@@ -1,7 +1,8 @@
-import { ArrowLeft, Plus, Siren, Unlink } from "lucide-react";
+import { ArrowLeft, Hash, Plus, Siren, Unlink } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { SeverityTag, StatusTag } from "../components/AlertCard.tsx";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
-import { api, ApiError, can, type Incident, type IncidentDetail, type IncidentStatus, type Me } from "../lib/api.ts";
+import { api, ApiError, can, type DirectoryPerson, type Incident, type IncidentDetail, type IncidentStatus, type Me } from "../lib/api.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -25,11 +26,15 @@ export function IncidentTag({ status }: { status: IncidentStatus }) {
 
 interface Props {
   me: Me;
+  /** An incident to open on. */
+  openingId?: string | null | undefined;
   onBack: () => void;
+  onOpenChannel: (channelId: string) => void;
+  onOpenAlert: (alertId: string) => void;
   onSessionExpired: () => void;
 }
 
-export function Incidents({ me, onBack, onSessionExpired }: Props) {
+export function Incidents({ me, openingId, onBack, onOpenChannel, onOpenAlert, onSessionExpired }: Props) {
   const [incidents, setIncidents] = useState<Incident[] | null>(null);
   const [open, setOpen] = useState<IncidentDetail | null>(null);
   const [creating, setCreating] = useState(false);
@@ -51,6 +56,9 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (openingId) void api.incident(openingId).then(setOpen, fail);
+  }, [openingId, fail]);
 
   async function create(event: FormEvent) {
     event.preventDefault();
@@ -97,6 +105,9 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
             <IncidentPage
               incident={open}
               people={people}
+              me={me}
+              onOpenChannel={onOpenChannel}
+              onOpenAlert={onOpenAlert}
               canManage={canManage}
               onChanged={setOpen}
               onClose={() => {
@@ -202,13 +213,27 @@ export function Incidents({ me, onBack, onSessionExpired }: Props) {
 function IncidentPage(props: {
   incident: IncidentDetail;
   people: string;
+  me: Me;
   canManage: boolean;
+  onOpenChannel: (channelId: string) => void;
+  onOpenAlert: (alertId: string) => void;
   onChanged: (incident: IncidentDetail) => void;
   onClose: () => void;
   onFail: (error: unknown) => void;
 }) {
-  const { incident, people } = props;
-  const [audience, setAudience] = useState<"customers" | "team">("customers");
+  const { incident, people, me } = props;
+  // Where there is a lead, what customers are told goes out under the lead's hand.
+  const mayPublish = !incident.lead_id || incident.lead_id === me.membership_id || me.role === "admin";
+  const [audience, setAudience] = useState<"customers" | "team" | "decision">(mayPublish ? "customers" : "team");
+  const [staff, setStaff] = useState<DirectoryPerson[]>([]);
+  useEffect(() => {
+    void api.directory().then((result) => setStaff(result.people.filter((person) => person.desks.includes(me.desk))), () => undefined);
+  }, [me.desk]);
+  const change = (work: Promise<IncidentDetail>, said: string) =>
+    work.then((next) => {
+      props.onChanged(next);
+      toast.success(said);
+    }, props.onFail);
   const [status, setStatus] = useState<IncidentStatus>(incident.status);
   const [body, setBody] = useState("");
   const [resolveRequests, setResolveRequests] = useState(true);
@@ -224,7 +249,8 @@ function IncidentPage(props: {
     try {
       const updated = await api.postIncidentUpdate(incident.id, {
         body: body.trim(),
-        audience,
+        audience: audience === "decision" ? "team" : audience,
+        ...(audience === "decision" ? { kind: "decision" as const } : {}),
         status,
         ...(resolving && resolveRequests && reaches > 0 ? { resolve_requests: true } : {}),
       });
@@ -268,7 +294,60 @@ function IncidentPage(props: {
           {incident.requests === 1 ? "request" : "requests"} linked, {incident.open_requests} still open.
         </p>
         {incident.summary && <p className="mt-4 whitespace-pre-line rounded-2xl bg-note px-4 py-3 leading-relaxed text-note-ink">{incident.summary}</p>}
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex items-center gap-2 font-medium">
+            Lead
+            {props.canManage ? (
+              <select
+                className="h-9 rounded-xl border border-line bg-surface px-2.5 font-normal"
+                value={incident.lead_id ?? ""}
+                onChange={(event) => void change(api.setIncidentLead(incident.id, event.target.value || null), event.target.value ? "Lead set" : "Lead removed")}
+              >
+                <option value="">Nobody</option>
+                {staff.map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.display_name}
+                    {person.id === me.membership_id ? " (me)" : ""}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="font-normal">{incident.lead_name ?? "Nobody"}</span>
+            )}
+          </label>
+          {incident.channel ? (
+            <button type="button" className={pillButton} onClick={() => props.onOpenChannel(incident.channel!.id)}>
+              <Hash size={14} aria-hidden="true" />
+              {incident.channel.name}
+            </button>
+          ) : (
+            props.canManage && (
+              <button type="button" className={pillButton} onClick={() => void api.openIncidentChannel(incident.id).then(() => api.incident(incident.id)).then((next) => { props.onChanged(next); toast.success("Channel opened"); }, props.onFail)}>
+                <Hash size={14} aria-hidden="true" />
+                Open a channel for this
+              </button>
+            )
+          )}
+        </div>
       </header>
+
+      {incident.linked_alerts.length > 0 && (
+        <section className="mb-8">
+          <h2 className="text-lg font-medium tracking-tight">Alerts</h2>
+          <ul className="mt-3 space-y-2">
+            {incident.linked_alerts.map((alert) => (
+              <li key={alert.id}>
+                <button type="button" onClick={() => props.onOpenAlert(alert.id)} className="flex w-full flex-wrap items-center gap-2 rounded-2xl border border-line px-4 py-3 text-left hover:border-line-strong">
+                  <StatusTag alert={{ status: alert.status, suppressed: false }} />
+                  <SeverityTag severity={alert.severity} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{alert.title}</span>
+                  <span className="text-xs text-muted">{alert.app}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!writing && (
         <button onClick={() => setWriting(true)} disabled={!props.canManage} title={props.canManage ? undefined : "Your role does not allow this"} className={primaryPill}>
@@ -281,16 +360,18 @@ function IncidentPage(props: {
         <h2 className="text-lg font-medium tracking-tight">Post an update</h2>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <div role="radiogroup" aria-label="Who the update is for" className="inline-flex rounded-xl bg-sunken p-1">
-            {(["customers", "team"] as const).map((option) => (
+            {(["customers", "team", "decision"] as const).map((option) => (
               <button
                 key={option}
                 type="button"
                 role="radio"
                 aria-checked={audience === option}
+                disabled={option === "customers" && !mayPublish}
+                title={option === "customers" && !mayPublish ? `Only the lead, ${incident.lead_name ?? "the lead"}, publishes to ${people}` : undefined}
                 onClick={() => setAudience(option)}
-                className={`rounded-lg px-3.5 py-1.5 font-medium transition-colors ${audience === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
+                className={`rounded-lg px-3.5 py-1.5 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${audience === option ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"}`}
               >
-                {option === "customers" ? `To ${people}` : "Team only"}
+                {option === "customers" ? `To ${people}` : option === "team" ? "Team only" : "A decision"}
               </button>
             ))}
           </div>
@@ -311,7 +392,7 @@ function IncidentPage(props: {
         </div>
         <textarea
           className={`mt-4 w-full resize-y rounded-2xl border px-4 py-3 text-[15px] leading-relaxed placeholder:text-muted ${
-            audience === "team" ? "border-note-line bg-note" : "border-line bg-surface"
+            audience !== "customers" ? "border-note-line bg-note" : "border-line bg-surface"
           }`}
           rows={4}
           value={body}
@@ -321,7 +402,9 @@ function IncidentPage(props: {
           placeholder={
             audience === "customers"
               ? "What is happening, what they should do (often nothing), and when you will write again."
-              : "A note for the team. Nobody outside the team sees it."
+              : audience === "decision"
+                ? "What was decided, and why. Kept in the timeline for whoever picks this up later."
+                : "A note for the team. Nobody outside the team sees it."
           }
           required
         />
@@ -333,7 +416,7 @@ function IncidentPage(props: {
         )}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="submit" disabled={busy || !body.trim()} className={primaryPill}>
-            {audience === "customers" ? `Send to ${reaches} open ${reaches === 1 ? "request" : "requests"}` : "Save note"}
+            {audience === "customers" ? `Publish to ${reaches} open ${reaches === 1 ? "request" : "requests"}` : audience === "decision" ? "Record decision" : "Save note"}
           </button>
           <button type="button" onClick={() => setWriting(false)} className={pillButton}>
             Cancel
@@ -350,26 +433,38 @@ function IncidentPage(props: {
       )}
 
       <section className="mt-8">
-        <h2 className="text-lg font-medium tracking-tight">Updates</h2>
+        <h2 className="text-lg font-medium tracking-tight">Timeline</h2>
         {incident.updates.length === 0 ? (
           <p className="mt-3 text-muted">Nothing posted yet.</p>
         ) : (
           <ol className="mt-4 space-y-3">
-            {incident.updates.map((update) => (
+            {incident.updates.map((update) =>
+              update.kind === "system" ? (
+                <li key={update.id} className="flex flex-wrap items-baseline gap-x-2 px-5 text-muted">
+                  <span>{update.body}</span>
+                  <span className="text-xs">
+                    {update.author ? `${update.author} · ` : ""}
+                    {clockTime(update.created_at)}
+                  </span>
+                </li>
+              ) : (
               <li key={update.id} className={`rounded-2xl border px-5 py-4 ${update.audience === "team" ? "border-note-line bg-note" : "border-line bg-surface"}`}>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                   <span className="font-semibold text-ink">{update.author ?? "Someone"}</span>
                   <span>{clockTime(update.created_at)}</span>
                   <IncidentTag status={update.status} />
                   <span>
-                    {update.audience === "team"
+                    {update.kind === "decision"
+                      ? "Decision · team only"
+                      : update.audience === "team"
                       ? "Team only"
                       : `Posted to ${update.sent_to} ${update.sent_to === 1 ? "request" : "requests"}${update.resolved > 0 ? `, ${update.resolved} resolved` : ""}`}
                   </span>
                 </p>
                 <p className="mt-2 whitespace-pre-line leading-relaxed">{update.body}</p>
               </li>
-            ))}
+              ),
+            )}
           </ol>
         )}
       </section>

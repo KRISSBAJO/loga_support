@@ -1,4 +1,4 @@
-import { applyRetention, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
+import { applyRetention, deliverSlackMessage, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -97,7 +97,7 @@ const runner = await run({
   concurrency: 5,
   pollInterval: 1000,
   // Every ten minutes, close resolved requests whose reopen window has passed.
-  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`, `7 * * * * ${JOBS.refreshDemo}`, `23 * * * * ${JOBS.remindApprovers}`].join("\n"),
+  crontab: [`*/10 * * * * ${JOBS.closeResolvedTickets}`, `* * * * * ${JOBS.recordSlaBreaches}`, `*/5 * * * * ${JOBS.runTimedAutomations}`, `17 * * * * ${JOBS.applyRetention}`, `43 4 * * * ${JOBS.recheckSendingDomains}`, `13 5 * * * ${JOBS.recheckCustomDomains}`, `37 * * * * ${JOBS.sweepAbandonedUploads}`, `7 * * * * ${JOBS.refreshDemo}`, `23 * * * * ${JOBS.remindApprovers}`, `* * * * * ${JOBS.tendAlerts}`].join("\n"),
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
@@ -143,6 +143,16 @@ const runner = await run({
     [JOBS.recheckSendingDomains]: async (_payload, helpers) => {
       const lapsed = await recheckSendingDomains(appPool);
       if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
+    },
+    [JOBS.tendAlerts]: async (_payload, helpers) => {
+      const changed = await tendAlerts(appPool);
+      if (changed > 0) helpers.logger.info(`alerts: ${changed} escalated, resolved after going quiet, or announced after planned work`);
+    },
+    [JOBS.deliverSlack]: async (payload, helpers) => {
+      const job = payload as Partial<DeliverSlackPayload> | null;
+      if (typeof job?.workspaceId !== "string" || typeof job.messageId !== "string") throw new Error("Malformed deliver_slack payload");
+      const outcome = await deliverSlackMessage(appPool, { secretsKey: requireEnv("SECRETS_KEY"), webOrigin, ...(process.env.SLACK_API_URL ? { apiBase: process.env.SLACK_API_URL } : {}) }, { workspaceId: job.workspaceId, messageId: job.messageId });
+      if (outcome === "failed") helpers.logger.warn(`slack message ${job.messageId} was refused and will not be tried again`);
     },
     [JOBS.remindApprovers]: async (_payload, helpers) => {
       const reminded = await remindApprovers(appPool);

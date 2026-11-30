@@ -13,12 +13,12 @@ export const PERMISSIONS = [
   // Everyday work. An agent has these unless a custom role says otherwise.
   { id: "requests.work", group: "Everyday work", label: "Work on requests", detail: "Reply, add notes, assign, resolve, redact a message and use AI. Without it a person can read requests and nothing more." },
   { id: "knowledge.write", group: "Everyday work", label: "Write articles", detail: "Write, publish and unpublish knowledge base articles." },
-  { id: "incidents.manage", group: "Everyday work", label: "Manage incidents", detail: "Open incidents, link requests to them and post updates." },
+  { id: "incidents.manage", group: "Everyday work", label: "Manage incidents and alerts", detail: "Open incidents, link requests to them and post updates. Acknowledge, take and close alerts." },
   { id: "customers.manage", group: "Everyday work", label: "Manage organizations", detail: "Add and edit customer organizations and say who belongs to them." },
   { id: "reports.view", group: "Everyday work", label: "See reports", detail: "Open the Reports page for the desks they work." },
   // The workspace. Only administrators have these unless a custom role grants them.
   { id: "settings.manage", group: "The workspace", label: "Manage desk settings", detail: "Queues, services and employees, service targets, automation, fields, branding and AI." },
-  { id: "developer.manage", group: "The workspace", label: "Manage integrations", detail: "Applications, API keys and signing secrets, verified context and webhooks." },
+  { id: "developer.manage", group: "The workspace", label: "Manage integrations", detail: "Applications, API keys and signing secrets, verified context and webhooks. Connected apps, their alert rules, and Slack." },
   { id: "billing.manage", group: "The workspace", label: "Manage billing", detail: "See usage, choose and change the plan." },
   { id: "data.manage", group: "The workspace", label: "Erase and export data", detail: "Erase a customer, delete articles and organizations, export the workspace's data and set retention." },
   { id: "audit.view", group: "The workspace", label: "Read the audit log", detail: "Read and download the record of who changed what." },

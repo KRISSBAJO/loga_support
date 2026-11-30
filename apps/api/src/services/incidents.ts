@@ -1,5 +1,7 @@
-import type { Tx } from "@logaxp/db";
+import { queueSlackForIncident, type Tx } from "@logaxp/db";
 import { DomainError } from "../lib/errors.ts";
+import { linkAlertToIncident } from "./alerts.ts";
+import { createChannel } from "./channels.ts";
 import { postStaffMessage, recordEvent, resolveTicket } from "./tickets.ts";
 
 // Incidents: one fault, many requests. The team links each request about it
@@ -14,6 +16,7 @@ import { postStaffMessage, recordEvent, resolveTicket } from "./tickets.ts";
 interface Actor {
   workspaceId: string;
   membershipId: string;
+  role?: "admin" | "agent";
 }
 
 export const INCIDENT_STATUSES = ["investigating", "identified", "monitoring", "resolved"] as const;
@@ -26,6 +29,9 @@ const notFound = () => new DomainError(404, "incident_not_found", "That incident
 
 const SUMMARY = `i.id, i.title, i.summary, i.status, i.created_at, i.updated_at, i.resolved_at,
   (SELECT m.display_name FROM staff_memberships m WHERE m.id = i.created_by) AS created_by,
+  i.lead_id, (SELECT m.display_name FROM staff_memberships m WHERE m.id = i.lead_id) AS lead_name,
+  (SELECT json_build_object('id', c.id, 'name', c.name) FROM channels c WHERE c.incident_id = i.id AND c.archived_at IS NULL ORDER BY c.created_at LIMIT 1) AS channel,
+  (SELECT count(*)::int FROM alerts a WHERE a.incident_id = i.id) AS alerts,
   (SELECT count(*)::int FROM incident_tickets l WHERE l.incident_id = i.id) AS requests,
   (SELECT count(*)::int FROM incident_tickets l JOIN tickets t ON t.id = l.ticket_id
     WHERE l.incident_id = i.id AND t.status = 'open') AS open_requests`;
@@ -42,7 +48,7 @@ export async function getIncident(tx: Tx, id: string) {
   const found = await tx.query(`SELECT ${SUMMARY} FROM incidents i WHERE i.id = $1`, [id]);
   if (!found.rows[0]) throw notFound();
   const updates = await tx.query(
-    `SELECT u.id, u.audience, u.body, u.status, u.sent_to, u.resolved, u.created_at, m.display_name AS author
+    `SELECT u.id, u.audience, u.kind, u.body, u.status, u.sent_to, u.resolved, u.created_at, m.display_name AS author
        FROM incident_updates u LEFT JOIN staff_memberships m ON m.id = u.author_id
       WHERE u.incident_id = $1 ORDER BY u.created_at DESC, u.id`,
     [id],
@@ -55,7 +61,84 @@ export async function getIncident(tx: Tx, id: string) {
       WHERE l.incident_id = $1 ORDER BY l.created_at DESC`,
     [id],
   );
-  return { ...found.rows[0], updates: updates.rows, linked: requests.rows };
+  const alerts = await tx.query(
+    `SELECT a.id, a.title, a.status, a.severity, a.fired_at, a.resolved_at, i.name AS app
+       FROM alerts a JOIN integrations i ON i.id = a.integration_id WHERE a.incident_id = $1 ORDER BY a.fired_at DESC`,
+    [id],
+  );
+  return { ...found.rows[0], updates: updates.rows, linked: requests.rows, linked_alerts: alerts.rows };
+}
+
+/** Writes something that happened into the incident's timeline, for the team. */
+async function timeline(tx: Tx, actor: Actor, incidentId: string, kind: "system" | "decision", body: string): Promise<void> {
+  await tx.query(
+    `INSERT INTO incident_updates (workspace_id, incident_id, audience, kind, body, status, author_id)
+     SELECT $1, i.id, 'team', $3, $4, i.status, $5 FROM incidents i WHERE i.id = $2`,
+    [actor.workspaceId, incidentId, kind, body, actor.membershipId],
+  );
+  await tx.query("UPDATE incidents SET updated_at = now() WHERE id = $1", [incidentId]);
+}
+
+/** Names who is leading. From then on the lead is the one who publishes what customers are told. */
+export async function setIncidentLead(tx: Tx, actor: Actor, incidentId: string, leadId: string | null): Promise<void> {
+  const found = await tx.query<{ lead_id: string | null; desk: string }>("SELECT lead_id, desk FROM incidents WHERE id = $1 FOR UPDATE", [incidentId]);
+  if (!found.rows[0]) throw notFound();
+  if (found.rows[0].lead_id === leadId) return;
+  let name = "Nobody";
+  if (leadId) {
+    const person = await tx.query<{ display_name: string }>(
+      "SELECT display_name FROM staff_memberships WHERE id = $1 AND deactivated_at IS NULL AND NOT demo_visitor AND $2 = ANY (desks)",
+      [leadId, found.rows[0].desk],
+    );
+    if (!person.rows[0]) throw new DomainError(422, "unknown_member", "That person does not work this desk.");
+    name = person.rows[0].display_name;
+  }
+  await tx.query("UPDATE incidents SET lead_id = $2 WHERE id = $1", [incidentId, leadId]);
+  await timeline(tx, actor, incidentId, "system", leadId ? `${name} is leading this incident.` : "This incident has no lead.");
+  if (leadId) await tx.query("SELECT add_activity($1, 'assigned', $2, $3, NULL, NULL, NULL, NULL, $4)", [leadId, actor.membershipId, `incident:${incidentId}`, incidentId]);
+}
+
+const channelWord = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 28)
+    .replace(/-+$/, "");
+
+/** Opens a channel for this incident: one place for the people working it. Asked twice, it is opened once. */
+export async function openIncidentChannel(tx: Tx, actor: Actor & { role: "admin" | "agent" }, incidentId: string): Promise<{ id: string; name: string }> {
+  const found = await tx.query<{ title: string; lead_id: string | null }>("SELECT title, lead_id FROM incidents WHERE id = $1 FOR UPDATE", [incidentId]);
+  if (!found.rows[0]) throw notFound();
+  const existing = await tx.query<{ id: string; name: string }>("SELECT id, name FROM channels WHERE incident_id = $1 AND archived_at IS NULL ORDER BY created_at LIMIT 1", [incidentId]);
+  if (existing.rows[0]) return existing.rows[0];
+  const name = `inc-${channelWord(found.rows[0].title) || "incident"}-${incidentId.slice(0, 4)}`;
+  const channel = await createChannel(tx, actor, { name, kind: "incident", topic: found.rows[0].title.slice(0, 250), member_ids: found.rows[0].lead_id ? [found.rows[0].lead_id] : [] });
+  await tx.query("UPDATE channels SET incident_id = $2 WHERE id = $1", [channel.id, incidentId]);
+  // The channel's first post points at the incident, so it is found from there and from here.
+  await tx.query("INSERT INTO channel_posts (workspace_id, channel_id, author_membership_id, body, incident_id) VALUES ($1, $2, $3, $4, $5)", [
+    actor.workspaceId, channel.id, actor.membershipId, "This channel is for working this incident.", incidentId,
+  ]);
+  await timeline(tx, actor, incidentId, "system", `Channel #${channel.name} opened.`);
+  return { id: channel.id, name: channel.name };
+}
+
+/** Makes an incident of an alert: a named lead, a channel for it, and the alert tied to it. */
+export async function incidentFromAlert(tx: Tx, actor: Actor & { role: "admin" | "agent" }, alertId: string, input: { title?: string | undefined; leadId?: string | undefined }) {
+  const alert = await tx.query<{ title: string; incident_id: string | null; app: string }>(
+    "SELECT a.title, a.incident_id, i.name AS app FROM alerts a JOIN integrations i ON i.id = a.integration_id WHERE a.id = $1",
+    [alertId],
+  );
+  if (!alert.rows[0]) throw new DomainError(404, "alert_not_found", "That alert does not exist.");
+  if (alert.rows[0].incident_id) throw new DomainError(409, "already_linked", "This alert is already part of an incident.");
+  const title = (input.title?.trim() || alert.rows[0].title).slice(0, 200);
+  const created = await createIncident(tx, actor, { title, summary: `Opened from an alert sent by ${alert.rows[0].app}: ${alert.rows[0].title}`.slice(0, 5000) });
+  const id = (created as unknown as { id: string }).id;
+  await setIncidentLead(tx, actor, id, input.leadId ?? actor.membershipId);
+  await openIncidentChannel(tx, actor, id);
+  await linkAlertToIncident(tx, { ...actor, role: actor.role }, alertId, id);
+  await queueSlackForIncident(tx, actor.workspaceId, id, "opened", `:rotating_light: *Incident opened:* ${title}`);
+  return getIncident(tx, id);
 }
 
 export async function createIncident(tx: Tx, actor: Actor, input: { title: string; summary?: string | null | undefined; ticketIds?: string[] | undefined }) {
@@ -117,6 +200,8 @@ export interface UpdateInput {
   status?: IncidentStatus | undefined;
   /** With status "resolved": also resolve the linked requests that are still open. */
   resolveRequests?: boolean | undefined;
+  /** For the team: something said, or something decided. */
+  kind?: "update" | "decision" | undefined;
 }
 
 /**
@@ -125,9 +210,14 @@ export interface UpdateInput {
  * of them are told, or none are.
  */
 export async function postUpdate(tx: Tx, actor: Actor, incidentId: string, input: UpdateInput) {
-  const found = await tx.query<{ status: IncidentStatus; title: string }>("SELECT status, title FROM incidents WHERE id = $1 FOR UPDATE", [incidentId]);
+  const found = await tx.query<{ status: IncidentStatus; title: string; lead_id: string | null }>("SELECT status, title, lead_id FROM incidents WHERE id = $1 FOR UPDATE", [incidentId]);
   const incident = found.rows[0];
   if (!incident) throw notFound();
+  // What customers are told goes out under one hand: the lead's, where there is one.
+  if (input.audience === "customers" && incident.lead_id && incident.lead_id !== actor.membershipId && actor.role !== "admin") {
+    throw new DomainError(403, "lead_only", "Only the incident's lead publishes updates to customers. Write a team update, or ask the lead.");
+  }
+  if (input.kind === "decision" && input.audience !== "team") throw new DomainError(422, "decision_is_internal", "A decision is recorded for the team. Publish a customer update separately.");
   const status = input.status ?? incident.status;
   if (input.resolveRequests && status !== "resolved") {
     throw new DomainError(422, "not_resolving", "Requests are resolved only when the incident is.");
@@ -156,10 +246,15 @@ export async function postUpdate(tx: Tx, actor: Actor, incidentId: string, input
   }
 
   await tx.query(
-    `INSERT INTO incident_updates (workspace_id, incident_id, audience, body, status, sent_to, resolved, author_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [actor.workspaceId, incidentId, input.audience, input.body, status, sentTo, resolved, actor.membershipId],
+    `INSERT INTO incident_updates (workspace_id, incident_id, audience, body, status, sent_to, resolved, author_id, kind)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [actor.workspaceId, incidentId, input.audience, input.body, status, sentTo, resolved, actor.membershipId, input.kind ?? "update"],
   );
+  // Slack is told that customers were told, and how the incident stands. Not what the team said among themselves.
+  if (input.audience === "customers" || status !== incident.status) {
+    const words = input.audience === "customers" ? `*Update published to ${sentTo} customer${sentTo === 1 ? "" : "s"}* (${status}): ${input.body}` : `Status is now *${status}*.`;
+    await queueSlackForIncident(tx, actor.workspaceId, incidentId, `update:${Date.now()}`, `*${incident.title}*\n${words}`);
+  }
   await tx.query(
     `UPDATE incidents SET status = $2, updated_at = now(),
             resolved_at = CASE WHEN $2 = 'resolved' THEN COALESCE(resolved_at, now()) ELSE NULL END

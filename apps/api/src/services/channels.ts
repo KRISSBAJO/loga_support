@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { withWorkspace, type Pool, type Tx } from "@logaxp/db";
 import { DomainError } from "../lib/errors.ts";
+import { alertCards } from "./alerts.ts";
 
 // Channels: where a team talks. Posts, threads one level deep, pins, and
 // pointers to the requests and incidents being talked about.
@@ -312,6 +313,14 @@ interface PostRow {
   reply_count: number;
   last_reply_at: Date | null;
   following: boolean;
+  /** The connected app that sent it, when no person did. */
+  app: { id: string; name: string; icon: string } | null;
+  /** What a line written by the system is about: "resolved", "acknowledged". */
+  app_event: string | null;
+  via_slack: boolean;
+  alert_id: string | null;
+  /** The alert this post is the conversation about, as it stands now. */
+  alert?: Record<string, unknown> | null;
 }
 
 const POST = `p.id::text AS id, p.channel_id, p.parent_id::text AS parent_id, p.author_membership_id AS author_id, a.display_name AS author_name,
@@ -320,8 +329,16 @@ const POST = `p.id::text AS id, p.channel_id, p.parent_id::text AS parent_id, p.
   p.created_at, p.edited_at, p.deleted_at IS NOT NULL AS deleted, p.pinned_at,
   (SELECT count(*)::int FROM channel_posts r WHERE r.parent_id = p.id AND r.deleted_at IS NULL) AS reply_count,
   (SELECT max(r.created_at) FROM channel_posts r WHERE r.parent_id = p.id AND r.deleted_at IS NULL) AS last_reply_at,
-  follows_thread($1, COALESCE(p.parent_id, p.id)) AS following`;
-const FROM_POSTS = `FROM channel_posts p LEFT JOIN staff_memberships a ON a.id = p.author_membership_id`;
+  follows_thread($1, COALESCE(p.parent_id, p.id)) AS following,
+  CASE WHEN g.id IS NOT NULL THEN json_build_object('id', g.id, 'name', g.name, 'icon', g.icon) END AS app,
+  p.app_event, p.via_slack, CASE WHEN p.deleted_at IS NULL THEN p.alert_id END AS alert_id`;
+const FROM_POSTS = `FROM channel_posts p LEFT JOIN staff_memberships a ON a.id = p.author_membership_id LEFT JOIN integrations g ON g.id = p.integration_id`;
+
+/** Puts each alert's card on the post that is its conversation. Read as this person, in their transaction. */
+async function withAlerts(tx: Tx, posts: PostRow[]): Promise<PostRow[]> {
+  const cards = await alertCards(tx, [...new Set(posts.filter((post) => post.alert_id && !post.parent_id).map((post) => post.alert_id!))]);
+  return posts.map((post) => ({ ...post, alert: post.alert_id && !post.parent_id ? (cards.get(post.alert_id) ?? null) : null }));
+}
 
 async function withRecords(pool: Pool, viewer: Viewer, posts: PostRow[]) {
   const seen = await records(
@@ -350,7 +367,7 @@ export async function listPosts(pool: Pool, viewer: Viewer, channelId: string, o
       `SELECT ${POST} ${FROM_POSTS} WHERE p.channel_id = $2 AND p.pinned_at IS NOT NULL AND p.deleted_at IS NULL ORDER BY p.pinned_at DESC LIMIT 20`,
       [viewer.membershipId, channelId],
     );
-    return { posts: page.rows, pinned: pins.rows };
+    return { posts: await withAlerts(tx, page.rows), pinned: await withAlerts(tx, pins.rows) };
   });
   const more = posts.length > limit;
   const shown = await withRecords(pool, viewer, [...posts.slice(0, limit), ...pinned]);
@@ -367,7 +384,7 @@ export async function getThread(pool: Pool, viewer: Viewer, postId: string) {
         ORDER BY p.id`,
       [viewer.membershipId, postId],
     );
-    return found.rows;
+    return withAlerts(tx, found.rows);
   });
   if (rows.length === 0) throw notFound("Post");
   const [root, ...replies] = await withRecords(pool, viewer, rows);

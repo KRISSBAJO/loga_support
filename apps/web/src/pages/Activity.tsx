@@ -29,6 +29,10 @@ function who(actors: string[]): string {
 function headline(item: ActivityItem): string {
   const place = item.where?.type === "channel" ? `in #${item.where.channel_name}` : item.where?.type === "ticket" ? `on ${item.where.reference}` : "";
   const many = item.events > 1;
+  if (item.where?.type === "alert") {
+    return item.kind === "escalation" ? `Nobody has acknowledged an alert: ${item.where.title}` : `${who(item.actors) || "Someone"} gave you an alert: ${item.where.title}`;
+  }
+  if (item.where?.type === "incident") return `${who(item.actors) || "Someone"} made you the lead of an incident: ${item.where.title}`;
   switch (item.kind) {
     case "mention":
       return `${who(item.actors)} mentioned you ${place}${many ? `, with ${item.events - 1} more ${item.events === 2 ? "update" : "updates"}` : ""}`;
@@ -46,11 +50,13 @@ interface Props {
   onBack: () => void;
   onOpenTicket: (ticketId: string, desk: string, messageId?: string | null) => void;
   onOpenThread: (channelId: string, threadId: string | null) => void;
+  onOpenAlert: (alertId: string) => void;
+  onOpenIncident: (incidentId: string) => void;
   onSessionExpired: () => void;
   onChanged: () => void;
 }
 
-export function Activity({ me, onBack, onOpenTicket, onOpenThread, onSessionExpired, onChanged }: Props) {
+export function Activity({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onOpenIncident, onSessionExpired, onChanged }: Props) {
   const [filter, setFilter] = useState<ActivityFilter>("unread");
   const [items, setItems] = useState<ActivityItem[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -87,6 +93,8 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onSessionExpi
     if (!item.where) return;
     if (!item.read) void api.readActivity({ ids: [item.id] }).then(onChanged, () => undefined);
     if (item.where.type === "ticket") onOpenTicket(item.where.ticket_id, item.where.desk, item.where.message_id);
+    else if (item.where.type === "alert") onOpenAlert(item.where.alert_id);
+    else if (item.where.type === "incident") onOpenIncident(item.where.incident_id);
     else onOpenThread(item.where.channel_id, item.where.thread_id);
   }
 
@@ -111,8 +119,8 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onSessionExpi
             Inbox
           </button>
           <PageHeading trail="Activity" title="What needs you">
-            Mentions, answers in conversations you are part of, requests handed to you, and replies about to be late. Alerts from your systems
-            are kept elsewhere.
+            Mentions, answers in conversations you are part of, requests and alerts handed to you, and replies about to be late. What your
+            systems are reporting is under Alerts.
           </PageHeading>
 
           {/* On a small screen the filters are here, since the side panel is not. */}
