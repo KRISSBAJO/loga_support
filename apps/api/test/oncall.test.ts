@@ -312,6 +312,80 @@ describe("a chain", () => {
   });
 });
 
+describe("follow the sun", () => {
+  // Lagos keeps one clock all year, so hours there are simple to place around now.
+  const lagosHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  const at = (shift: number) => `${String((((lagosHour + shift) % 24) + 24) % 24).padStart(2, "0")}:00`;
+  let lagos: string;
+  let us: string;
+
+  test("a rota covers only its hours, on its own clock, and cover counts whenever it is", async () => {
+    const bad = (hours: object) => as("admin").post("/v1/admin/oncall/schedules", { name: "Bad hours", shift_days: 7, member_ids: [a.id.tunde], hours });
+    assert.equal((await bad({ from: "08:00", to: "08:00", timezone: "Africa/Lagos" })).statusCode, 400);
+    assert.equal((await bad({ from: "08:00", to: "20:00", timezone: "Mars/Olympus" })).statusCode, 400);
+    assert.equal((await bad({ from: "8am", to: "20:00", timezone: "Africa/Lagos" })).statusCode, 400);
+
+    // In its hours now: from an hour ago to an hour from now, Lagos time.
+    const day = await as("admin").post("/v1/admin/oncall/schedules", { name: "Lagos days", shift_days: 7, member_ids: [a.id.tunde], hours: { from: at(-1), to: at(1), timezone: "Africa/Lagos" } });
+    assert.equal(day.statusCode, 201, day.body);
+    lagos = day.json().id;
+    assert.deepEqual([day.json().on_call?.name, day.json().in_hours, day.json().hours], ["tunde", true, { from: at(-1), to: at(1), timezone: "Africa/Lagos" }]);
+    const hourEnds = new Date(day.json().until).getTime();
+    assert.ok(hourEnds > Date.now() && hourEnds <= Date.now() + 3_600_000, "hands over when today's hours end, not at the end of the week");
+
+    // Out of its hours now: they begin in two hours.
+    const night = await as("admin").post("/v1/admin/oncall/schedules", { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: { from: at(2), to: at(4), timezone: "Africa/Lagos" } });
+    us = night.json().id;
+    assert.deepEqual([night.json().on_call, night.json().in_hours, night.json().back_on.name], [null, false, "eng"]);
+    const opens = new Date(night.json().opens_at).getTime() - Date.now();
+    assert.ok(opens > 3_600_000 && opens <= 2 * 3_600_000, "opens in a little under two hours");
+
+    const cover = await as("admin").post(`/v1/admin/oncall/schedules/${us}/overrides`, { membership_id: a.id.kemi, starts_at: minutesAgo(1), ends_at: hoursFromNow(1) });
+    assert.equal((await as("eng").get("/v1/agent/oncall")).json().schedules.find((s: { id: string }) => s.id === us).on_call.name, "kemi", "cover outside the hours still counts");
+    await as("admin").delete(`/v1/admin/oncall/schedules/${us}/overrides/${cover.json().id}`);
+
+    // Left out, the hours stay. null makes it the whole day again.
+    const kept = await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng] });
+    assert.equal(kept.json().hours.from, at(2));
+    const whole = await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: null });
+    assert.deepEqual([whole.json().hours, whole.json().on_call.name], [null, "eng"]);
+    await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: { from: at(2), to: at(4), timezone: "Africa/Lagos" } });
+  });
+
+  test("the calendar shows only each day's hours", async () => {
+    const from = new Date();
+    const to = new Date(from.getTime() + 3 * 86_400_000);
+    const seen = await as("eng").get(`/v1/agent/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
+    assert.equal(seen.statusCode, 200, seen.body);
+    const turns = (seen.json().on_call as { schedule_id: string; from: string; to: string }[]).filter((turn) => turn.schedule_id === us);
+    assert.ok(turns.length >= 3, "one stretch a day");
+    for (const turn of turns) assert.ok(new Date(turn.to).getTime() - new Date(turn.from).getTime() <= 2 * 3_600_000, "two hours at most");
+  });
+
+  test("a chain step over several rotas pages whoever is on in the first that has someone", async () => {
+    const bad = (steps: object[]) => as("admin").post("/v1/admin/escalation-policies", { name: "Bad", steps });
+    assert.equal((await bad([{ after_minutes: 0, schedule_ids: [us] }])).statusCode, 400, "at least two");
+    assert.equal((await bad([{ after_minutes: 0, schedule_ids: [us, us] }])).statusCode, 422);
+    assert.equal((await bad([{ after_minutes: 0, schedule_ids: [us, lagos], schedule_id: us }])).statusCode, 422);
+    assert.equal((await bad([{ after_minutes: 0, schedule_ids: [us, b.id.admin] }])).statusCode, 422);
+
+    const made = await as("admin").post("/v1/admin/escalation-policies", { name: "Around the world", steps: [{ after_minutes: 0, schedule_ids: [us, lagos] }] });
+    assert.equal(made.statusCode, 201, made.body);
+    assert.deepEqual([made.json().steps[0].schedule_ids, made.json().steps[0].schedule_names], [[us, lagos], ["US days", "Lagos days"]]);
+    assert.equal((await as("admin").delete(`/v1/admin/oncall/schedules/${lagos}`)).statusCode, 409, "a rota in a step is in use");
+
+    const room = await as("admin").post("/v1/agent/channels", { name: `sun-${unique()}` });
+    const source = await as("admin").post("/v1/admin/integrations", { kind: "monitoring", name: `Sun ${unique()}`, channel_ids: [room.json().id] });
+    await as("admin").patch(`/v1/admin/integrations/${source.json().id}`, { escalation_policy_id: made.json().id });
+    const alert = await fire(source.json().secret, "Payments are slow");
+    await paged(alert, 1);
+    // The US rota is out of its hours, so Lagos answers.
+    assert.deepEqual(await pages(alert), [[1, a.id.tunde]]);
+    assert.deepEqual(await said(alert), ["Paged tunde, on call for Lagos days."]);
+    await as("tunde").post(`/v1/agent/alerts/${alert}/acknowledge`);
+  });
+});
+
 describe("a text message", () => {
   test("goes only to a number its owner has proved is theirs", async () => {
     assert.equal((await as("kemi").post("/v1/staff/notifications/phone", { phone: "0801 234 5678" })).statusCode, 422);

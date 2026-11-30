@@ -84,7 +84,9 @@ export function TimeGrid(props: GridProps) {
         const bands = spans.filter((item) => !long(item));
         const touching = props.turns ? turnsOn(props.turns, start, end) : [];
         const overlap = (turn: (typeof touching)[number]) => Math.min(Date.parse(turn.to), end) - Math.max(Date.parse(turn.from), start);
-        const main = touching.filter((turn) => turn.cover || overlap(turn) >= 4 * 3_600_000);
+        // A turn that only spills into the day by an hour or two is left out; a rota's hours that fall wholly inside the day are kept, however short.
+        const within = (turn: (typeof touching)[number]) => Date.parse(turn.from) >= start && Date.parse(turn.to) <= end;
+        const main = touching.filter((turn) => turn.cover || within(turn) || overlap(turn) >= 4 * 3_600_000);
         const turns = main.length > 0 ? main : touching;
         return { day, start, end, open, slots, allDay, bands, turns, holiday: range?.holidays.find((holiday) => holiday.day === day)?.name ?? null };
       }),

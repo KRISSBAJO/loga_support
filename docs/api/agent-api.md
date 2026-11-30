@@ -912,6 +912,8 @@ The settings in `GET /v1/staff/notifications/settings` now also carry:
 ```json
 { "schedules": [{
   "id": "...", "name": "Production", "shift_days": 7, "starts_at": "...",
+  "hours": { "from": "08:00", "to": "20:00", "timezone": "Africa/Lagos" } | null,
+  "in_hours": true, "opens_at": "..." | null, "back_on": { "id": "...", "name": "Kemi" } | null,
   "on_call": { "id": "...", "name": "Kemi" } | null,
   "until": "2026-12-07T00:00:00.000Z",
   "next": { "id": "...", "name": "Tunde" } | null,
@@ -920,7 +922,7 @@ The settings in `GET /v1/staff/notifications/settings` now also carry:
 }] }
 ```
 
-Good for a "you are on call until Monday" line. Keeping rotas and chains is administration, done in the web desk.
+Good for a "you are on call until Monday" line. Keeping rotas and chains is administration, done in the web desk. A rota with `hours` covers only those hours of each day (section 20): outside them `on_call` is `null`, `in_hours` is `false`, and `opens_at` and `back_on` say when they begin again and who will be on. `next` is whose turn comes after this one in the rotation.
 
 A page is an ordinary notification of kind `escalation` (section above: `priority: high`, `channelId: urgent`) that opens an alert. Acknowledging the alert (section 10) stops the chain, so make that one tap from the alert.
 
@@ -1040,7 +1042,17 @@ A team spread across countries keeps one clock for its work, the workspace's (`t
 - Quiet hours and the morning summary follow `clock`.
 - The calendar (section 18) returns it as `me.timezone`: show times on it, and the desk's alongside where they differ. On a phone, offer to use the device's own zone.
 
-## 20. Not available yet
+## 20. Follow the sun
+
+For a team spread across continents, so nobody is woken at 3 a.m. while a colleague on the other side of the world is at their desk.
+
+- **A rota may cover only certain hours of each day**, on a clock of its own: `"hours": { "from": "08:00", "to": "20:00", "timezone": "Africa/Lagos" }`, or `null` for the whole day. Hours may run past midnight (`"from": "20:00", "to": "08:00"`). Outside them nobody on the rota is on call; cover counts whenever it is set.
+- **A chain step may name several rotas** (`schedule_ids`, two to six, in order). It pages whoever is on call now in the first of them that has someone. So one chain reaches Lagos in Lagos's day and the US in the US's. The alert says which rota answered ("Paged Tunde, on call for Lagos").
+- The calendar (section 18) returns one on-call stretch per day for such a rota, inside its hours, and the feed for calendar apps does the same. The home summary (section 15) gives `until` as the end of today's hours where that comes first.
+
+Rotas and chains are kept in the web desk (Settings, **On call**). Migration `0053_follow_the_sun.sql`.
+
+## 21. Not available yet
 
 So nobody builds against something that is not there:
 
