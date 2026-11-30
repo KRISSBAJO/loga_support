@@ -372,6 +372,31 @@ describe("a mention in a channel", () => {
     assert.deepEqual([cleared.json().quiet_from, cleared.json().quiet_now], [null, false]);
   });
 
+  test("someone on another continent keeps their own clock: quiet hours follow it, not the workspace's", async () => {
+    await fresh("kemi");
+    assert.equal((await as("kemi").put("/v1/staff/notifications/settings", { my_timezone: "Mars/Olympus" })).statusCode, 400);
+    // Pick a zone eight hours from the workspace's, so the workspace's "now" is nowhere near hers.
+    const desk = (await ownerPool.query<{ timezone: string }>("SELECT timezone FROM workspaces WHERE id = $1", [a.workspaceId])).rows[0]!.timezone;
+    const far = desk === "Asia/Tokyo" ? "America/Chicago" : "Asia/Tokyo";
+    const chose = await as("kemi").put("/v1/staff/notifications/settings", { my_timezone: far });
+    assert.deepEqual([chose.statusCode, chose.json().my_timezone, chose.json().clock, chose.json().timezone], [200, far, far, desk]);
+    // Quiet for an hour either side of now on HER clock.
+    const mine = (await ownerPool.query<{ from: string; to: string }>(
+      "SELECT to_char((now() AT TIME ZONE $1) - interval '1 hour', 'HH24:MI') AS from, to_char((now() AT TIME ZONE $1) + interval '1 hour', 'HH24:MI') AS to",
+      [far],
+    )).rows[0]!;
+    assert.equal((await as("kemi").put("/v1/staff/notifications/settings", { quiet_from: mine.from, quiet_to: mine.to })).json().quiet_now, true);
+    await say("tunde", general, `${at("kemi")} it is the middle of your night.`);
+    assert.equal(await tell((await newest("kemi")).id), "held");
+    // The calendar is shown on her clock too.
+    const from = new Date().toISOString();
+    const to = new Date(Date.now() + 86_400_000).toISOString();
+    assert.equal((await as("kemi").get(`/v1/agent/calendar?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)).json().me.timezone, far);
+    // Back to the workspace's clock.
+    const back = await as("kemi").put("/v1/staff/notifications/settings", { my_timezone: null, quiet_from: null, quiet_to: null });
+    assert.deepEqual([back.json().my_timezone, back.json().clock], [null, desk]);
+  });
+
   test("a kind that is turned off is not pushed", async () => {
     await fresh("kemi");
     assert.deepEqual((await as("kemi").put("/v1/staff/notifications/settings", { push_kinds: ["assigned", "escalation"] })).json().push_kinds, ["assigned", "escalation"]);
