@@ -970,6 +970,8 @@ export interface DirectoryPerson {
   /** Their last day away, while they are. */
   away_until: string | null;
   queues: string[];
+  /** The same queues with their colours. */
+  queue_tags?: { name: string; color: string }[];
   services: string[];
   /** What they can be asked about beyond everyday work: "Integrations", "Desk settings", "Billing". */
   administers: string[];
@@ -977,6 +979,8 @@ export interface DirectoryPerson {
 export interface DirectoryTeam {
   id: string;
   name: string;
+  /** The queue's colour. */
+  color?: string;
   desk: Desk;
   is_fallback: boolean;
   description: string | null;
