@@ -21,6 +21,11 @@ export interface Viewer {
 
 export type StreamEvent =
   | { type: "changed" }
+  // Something new is in this person's Activity. Sent to them alone.
+  | { type: "activity" }
+  // Something was posted in a channel, or an alert changed. No ids: each desk then reads what it may see.
+  | { type: "channels" }
+  | { type: "alerts" }
   | { type: "presence"; ticket_id: string; viewers: Viewer[] };
 
 type Subscriber = (event: StreamEvent) => void;
@@ -41,12 +46,23 @@ export class StreamHub {
   /** The desk of each request someone has been present on. */
   private readonly desks = new Map<string, string>();
   private listener: Listener | null = null;
+  private signals: Listener | null = null;
   private sweeper: NodeJS.Timeout | null = null;
 
   /** Starts listening for database notifications. Without this, only presence is pushed. */
   async start(connectionString: string): Promise<void> {
     this.listener = await listen(connectionString, "ticket_events", (workspaceId) => {
       if (isUuid(workspaceId)) this.publish(workspaceId, { type: "changed" });
+    });
+    // "<workspace>:activity:<member>", "<workspace>:channels", "<workspace>:alerts". See migration 0047.
+    this.signals = await listen(connectionString, "desk_signals", (payload) => {
+      const [workspaceId, kind, memberId] = payload.split(":");
+      if (!workspaceId || !isUuid(workspaceId)) return;
+      if (kind === "activity" && memberId) {
+        for (const subscriber of this.subscribers.get(workspaceId) ?? []) if (subscriber.membershipId === memberId) subscriber.send({ type: "activity" });
+      } else if (kind === "channels" || kind === "alerts") {
+        this.publish(workspaceId, { type: kind });
+      }
     });
     this.sweeper = setInterval(() => this.sweep(), 10_000);
     this.sweeper.unref();
@@ -55,6 +71,7 @@ export class StreamHub {
   async stop(): Promise<void> {
     if (this.sweeper) clearInterval(this.sweeper);
     await this.listener?.stop();
+    await this.signals?.stop();
     this.subscribers.clear();
   }
 

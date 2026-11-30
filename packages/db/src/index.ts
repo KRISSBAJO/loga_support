@@ -112,6 +112,8 @@ export const JOBS = {
   remindApprovers: "remind_approvers",
   deliverSlack: "deliver_slack",
   tendAlerts: "tend_alerts",
+  notifyPerson: "notify_person",
+  sendDigests: "send_digests",
 } as const;
 
 /**
@@ -404,6 +406,8 @@ export * from "./billing.ts";
 export * from "./alerts.ts";
 export * from "./slack.ts";
 export * from "./reminders.ts";
+export * from "./push.ts";
+export * from "./notify.ts";
 
 /** Runs `fn` in a plain transaction, for the few operations that happen before a workspace exists. */
 export async function withTransaction<T>(pool: Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {

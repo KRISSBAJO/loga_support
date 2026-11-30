@@ -1,3 +1,4 @@
+import { useLive } from "../lib/live.ts";
 import { AlarmClock, ArrowLeft, AtSign, Bell, Check, Clock, Lock, MessageSquare, UserRoundCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -86,9 +87,10 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
   useEffect(() => {
     setItems(null);
     void load();
-    const timer = window.setInterval(() => !document.hidden && void load(), 20_000);
+    const timer = window.setInterval(() => !document.hidden && void load(), 60_000);
     return () => window.clearInterval(timer);
   }, [load]);
+  useLive(["activity"], () => !document.hidden && void load());
 
   const changed = () => {
     void load();
