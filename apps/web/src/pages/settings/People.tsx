@@ -1,7 +1,7 @@
 import { DESK_LABEL, type Desk } from "../../lib/desk.ts";
 import { Loading } from "../../components/Loading.tsx";
 import { toast } from "../../lib/toast.tsx";
-import { Mail, UserPlus, UserX, UsersRound } from "lucide-react";
+import { Mail, MailPlus, Search, UserPlus, UserX, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { CardHeader, CardSection, Field, FIELD_LABEL, FormPage, IconTile, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
@@ -9,6 +9,7 @@ import { api, ApiError, type Me, type PendingInvitation, type PeopleOverview, ty
 import { timeAgo } from "../../lib/time.ts";
 import { Avatar, fieldClass, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
 import { ConfirmButton } from "../Settings.tsx";
+import { BulkInvite } from "./BulkInvite.tsx";
 
 const ROLES: { role: StaffRole; label: string; detail: string }[] = [
   { role: "agent", label: "Agent", detail: "Answers requests, writes notes and works the queues." },
@@ -23,7 +24,9 @@ const ROW = "flex flex-wrap items-center gap-x-4 gap-y-2 bg-surface px-4 py-4 sm
 /** Who works in this workspace, and who has been invited to. */
 export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unknown) => void }) {
   const [people, setPeople] = useState<PeopleOverview | null>(null);
-  const [inviting, setInviting] = useState(false);
+  const [inviting, setInviting] = useState<false | "one" | "list">(false);
+  const [find, setFind] = useState("");
+  const [showAll, setShowAll] = useState(false);
   const [roles, setRoles] = useState<RoleSummary[]>([]);
   useEffect(() => {
     api.roles().then((overview) => setRoles(overview.roles), () => setRoles([]));
@@ -45,8 +48,23 @@ export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unkn
 
   const active = people?.members.filter((member) => !member.deactivated_at) ?? [];
   const removed = people?.members.filter((member) => member.deactivated_at) ?? [];
+  const needle = find.trim().toLowerCase();
+  const waiting = (people?.invitations ?? []).filter((invitation) => !needle || invitation.email.includes(needle) || invitation.name?.toLowerCase().includes(needle));
 
-  // Inviting someone opens its own page, with a way back to the team.
+  // Inviting opens its own page, with a way back to the team.
+  if (inviting === "list") {
+    return (
+      <BulkInvite
+        onBack={() => setInviting(false)}
+        onError={onError}
+        onDone={(message) => {
+          setInviting(false);
+          setNotice(message);
+          void load();
+        }}
+      />
+    );
+  }
   if (inviting) {
     return (
       <InvitePage
@@ -77,10 +95,16 @@ export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unkn
               title="Team"
               description={`${active.length} ${active.length === 1 ? "person" : "people"} can sign in. Choose what each may do, and which desks they work.`}
               aside={
-                <button className={primaryPill} onClick={() => setInviting(true)}>
-                  <UserPlus size={15} aria-hidden="true" />
-                  Invite teammate
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button className={pillButton} onClick={() => setInviting("list")}>
+                    <MailPlus size={15} aria-hidden="true" />
+                    Invite a list
+                  </button>
+                  <button className={primaryPill} onClick={() => setInviting("one")}>
+                    <UserPlus size={15} aria-hidden="true" />
+                    Invite teammate
+                  </button>
+                </div>
               }
             />
             <CardSection>
@@ -110,11 +134,37 @@ export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unkn
                 icon={Mail}
                 tone="primary"
                 title="Waiting to join"
-                description="Invited, but not signed in yet. Send the link again if it was missed, or withdraw it."
+                description={`${people.invitations.length.toLocaleString()} invited, not signed in yet. Send the link again if it was missed, or withdraw it.`}
+                aside={
+                  people.invitations.length > 1 ? (
+                    <ConfirmButton
+                      label="Send again to everyone"
+                      question={`Send a fresh link to all ${people.invitations.length.toLocaleString()} people still waiting? Each link works for 7 more days.`}
+                      onConfirm={() =>
+                        act(
+                          () => api.resendWaitingInvitations(),
+                          `Fresh links are going out to ${people.invitations.length.toLocaleString()} people${people.invitations.length > 20 ? ", a couple a second" : ""}.`,
+                        )
+                      }
+                    />
+                  ) : undefined
+                }
               />
               <CardSection>
+                {people.invitations.length > 8 && (
+                  <label className="mb-3 flex items-center gap-2 rounded-xl border border-line bg-surface px-3">
+                    <Search size={14} className="text-muted" aria-hidden="true" />
+                    <input
+                      className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted"
+                      placeholder="Find someone waiting by name or email"
+                      value={find}
+                      onChange={(event) => setFind(event.target.value)}
+                      aria-label="Find an invitation"
+                    />
+                  </label>
+                )}
                 <ul className={DIVIDED_LIST}>
-                  {people.invitations.map((invitation) => (
+                  {waiting.slice(0, showAll ? waiting.length : 25).map((invitation) => (
                     <InvitationRow
                       key={invitation.id}
                       invitation={invitation}
@@ -122,7 +172,13 @@ export function PeopleSettings({ me, onError }: { me: Me; onError: (caught: unkn
                       onRevoke={() => act(() => api.revokeInvitation(invitation.id))}
                     />
                   ))}
+                  {waiting.length === 0 && <li className={`${ROW} text-[13px] text-muted`}>Nobody waiting matches "{find}".</li>}
                 </ul>
+                {!showAll && waiting.length > 25 && (
+                  <button type="button" className={`${quietButton} mt-3`} onClick={() => setShowAll(true)}>
+                    Show all {waiting.length.toLocaleString()}
+                  </button>
+                )}
               </CardSection>
             </section>
           )}
@@ -256,8 +312,14 @@ function InvitationRow(props: { invitation: PendingInvitation; onResend: () => P
       <IconTile icon={Mail} tone={invitation.expired ? "danger" : "muted"} size="sm" />
       <div className="min-w-0 flex-1 basis-48">
         <p className="flex flex-wrap items-center gap-2 font-semibold">
-          <span className="truncate">{invitation.email}</span>
+          <span className="truncate">{invitation.name ?? invitation.email}</span>
+          {invitation.name && <span className="truncate text-[13px] font-normal text-muted">{invitation.email}</span>}
           <StatusPill tone="muted">{ROLE_LABEL[invitation.role]}</StatusPill>
+          {invitation.queues.map((queue) => (
+            <StatusPill key={queue} tone="plain">
+              {queue}
+            </StatusPill>
+          ))}
           {invitation.expired && <StatusPill tone="danger">Expired</StatusPill>}
         </p>
         <p className={`mt-0.5 text-[13px] ${invitation.expired ? "font-medium text-danger" : "text-muted"}`}>

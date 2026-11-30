@@ -182,7 +182,7 @@ export function registerEmployeeDeskApi(app: FastifyInstance, pool: Pool, config
   });
 
   /** A file's worth of employees at once. All of it, or none of it with the reasons. */
-  app.post("/v1/admin/employees/import", adminOnly, async (request) => {
+  app.post("/v1/admin/employees/import", { ...adminOnly, bodyLimit: 8 * 1024 * 1024 }, async (request) => {
     const body = importBody.parse(request.body);
     return setup(request, (tx) =>
       importEmployees(

@@ -8,7 +8,9 @@ import { DomainError } from "../lib/errors.ts";
 import { syncSeats } from "../services/billing.ts";
 import {
   acceptInvitation,
+  bulkInvite,
   createQueue,
+  MAX_BULK_INVITES,
   QUEUE_COLORS,
   deleteQueue,
   inviteTeammate,
@@ -16,6 +18,7 @@ import {
   peopleOverview,
   queuesOverview,
   resendInvitation,
+  resendWaiting,
   revokeInvitation,
   updateMember,
   updateQueue,
@@ -27,6 +30,24 @@ import {
 const idParams = z.object({ id: z.uuid() });
 const role = z.enum(["admin", "agent"]);
 const inviteBody = z.object({ email: z.email().max(254), role });
+const bulkInviteBody = z.object({
+  // Checked line by line, so one bad address does not stop the rest.
+  rows: z
+    .array(
+      z.object({
+        email: z.string().max(400),
+        name: z.string().max(400).nullable().optional(),
+        role: z.string().max(40).nullable().optional(),
+        queues: z.array(z.string().max(200)).max(20).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(MAX_BULK_INVITES),
+  // For lines that do not say.
+  role: role.default("agent"),
+  team_ids: z.array(z.uuid()).max(20).default([]),
+  dry_run: z.boolean().default(false),
+});
 const memberBody = z
   .object({
     role: role.optional(),
@@ -75,6 +96,14 @@ export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config
     const created = await inWorkspace(request, (tx) => inviteTeammate(tx, actorOf(request), body));
     return reply.code(201).send(created);
   });
+
+  /** A list of people at once: what would happen with dry_run, then the invitations. */
+  app.post("/v1/admin/invitations/bulk", { ...adminOnly, bodyLimit: 4 * 1024 * 1024 }, async (request) => {
+    const body = bulkInviteBody.parse(request.body);
+    return inWorkspace(request, (tx) => bulkInvite(tx, actorOf(request), { rows: body.rows, role: body.role, teamIds: body.team_ids, dryRun: body.dry_run }));
+  });
+
+  app.post("/v1/admin/invitations/resend-waiting", adminOnly, (request) => inWorkspace(request, (tx) => resendWaiting(tx, actorOf(request))));
 
   app.post("/v1/admin/invitations/:id/resend", adminOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);

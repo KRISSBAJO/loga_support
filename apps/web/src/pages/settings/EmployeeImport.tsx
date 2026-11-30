@@ -9,10 +9,10 @@ import { pillButton, primaryPill } from "../../lib/ui.tsx";
 // pasted straight in. The page shows what it understood before anything is
 // sent, and the server takes the whole list or none of it.
 
-const MAX_ROWS = 500;
+const MAX_ROWS = 5000;
 
 /** Splits CSV, or cells pasted from a spreadsheet (tabs), into rows of cells. Quoted cells may hold commas and line breaks. */
-function cells(text: string): string[][] {
+export function cells(text: string): string[][] {
   const separator = text.includes("\t") ? "\t" : text.split("\n", 1)[0]!.includes(";") && !text.split("\n", 1)[0]!.includes(",") ? ";" : ",";
   const rows: string[][] = [];
   let row: string[] = [];
@@ -104,7 +104,7 @@ export function EmployeeImport(props: { onBack: () => void; onDone: (message: st
               Choose a CSV file
               <input
                 type="file"
-                accept=".csv,text/csv,text/plain"
+                accept=".csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values"
                 className="sr-only"
                 onChange={(event) => {
                   const file = event.target.files?.[0];

@@ -35,7 +35,11 @@ export interface TeamMember {
 export interface PendingInvitation {
   id: string;
   email: string;
+  /** The name they were invited by, when one was given. */
+  name: string | null;
   role: StaffRole;
+  /** The queues they join on accepting. */
+  queues: string[];
   created_at: string;
   expires_at: string;
   expired: boolean;
@@ -53,6 +57,23 @@ export interface InvitationInfo {
   email: string;
   role: StaffRole;
   needs_password: boolean;
+  /** The name they were invited by, to start the form with. */
+  name: string | null;
+}
+
+export interface BulkInviteRow {
+  email: string;
+  name?: string | null;
+  role?: string | null;
+  queues?: string[] | null;
+}
+export interface BulkInviteResult {
+  dry_run: boolean;
+  invited: number;
+  left_out: number;
+  counts: Partial<Record<string, number>>;
+  sending_seconds: number;
+  rows: { line: number; email: string; name: string | null; role: StaffRole; queues: string[]; outcome: string; message: string | null }[];
 }
 
 export interface AdminQueue {
@@ -1513,6 +1534,9 @@ export const api = {
   inviteTeammate: (email: string, role: StaffRole) =>
     request<{ id: string }>("/v1/admin/invitations", { method: "POST", body: { email, role } }),
   resendInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}/resend`, { method: "POST", body: {} }),
+  bulkInvite: (body: { rows: BulkInviteRow[]; role: StaffRole; team_ids: string[]; dry_run: boolean }) =>
+    request<BulkInviteResult>("/v1/admin/invitations/bulk", { method: "POST", body }),
+  resendWaitingInvitations: () => request<{ sent: number }>("/v1/admin/invitations/resend-waiting", { method: "POST", body: {} }),
   revokeInvitation: (id: string) => request<void>(`/v1/admin/invitations/${id}`, { method: "DELETE" }),
   sso: () => request<SsoOverview>("/v1/admin/sso"),
   saveSso: (connection: SsoInput) => request<SsoOverview>("/v1/admin/sso", { method: "PUT", body: connection }),
