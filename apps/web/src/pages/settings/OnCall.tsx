@@ -1,9 +1,10 @@
-import { ArrowDown, ArrowUp, CalendarClock, PhoneCall, Plus, Trash2, UserPlus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarClock, Moon, PhoneCall, Plus, Sun, Trash2, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Loading } from "../../components/Loading.tsx";
 import { PageHeading } from "../../components/Rail.tsx";
 import { BackLink, CardHeader, CardSection, EmptyState, FIELD_LABEL, Field, FormPage, IconTile, SETTINGS_CARD, StatusPill } from "../../components/SettingsKit.tsx";
-import { api, type DirectoryPerson, type EscalationPolicy, type Me, type OncallSchedule } from "../../lib/api.ts";
+import { atMinute, browserZone, dayOf } from "../../components/calendar/zone.tsx";
+import { api, type DirectoryPerson, type EscalationPolicy, type Me, type OncallSchedule, type RotaHours } from "../../lib/api.ts";
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
 import { Avatar, fieldClass, pillButton, primaryPill, quietButton } from "../../lib/ui.tsx";
@@ -17,6 +18,24 @@ const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 type Page = "main" | { rota: OncallSchedule | null } | { cover: OncallSchedule } | { chain: EscalationPolicy | null };
 
 const wait = (minutes: number) => (minutes === 0 ? "At once" : minutes < 60 ? `After ${minutes} min` : `After ${minutes / 60 === Math.floor(minutes / 60) ? `${minutes / 60} h` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}`);
+/** Africa/Lagos as "Lagos". */
+const place = (zone: string) => (zone.split("/").at(-1) ?? zone).replace(/_/g, " ");
+/** A rota's hours as people say them: "08:00–20:00 Lagos". */
+const hoursLabel = (hours: RotaHours) => `${hours.from}–${hours.to} ${place(hours.timezone)}`;
+const minutesOf = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+/** A rota's hours today on this browser's clock, when that is a different clock. */
+function hoursHere(hours: RotaHours): string | null {
+  const here = browserZone();
+  if (here === hours.timezone) return null;
+  const today = dayOf(Date.now(), hours.timezone);
+  const show = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `${show(atMinute(today, minutesOf(hours.from), hours.timezone))}–${show(atMinute(today, minutesOf(hours.to), hours.timezone))} your time`;
+}
+/** Every time zone this browser knows, with the ones in use first in the list's order. */
+function zoneList(...keep: (string | null | undefined)[]): string[] {
+  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  return [...new Set([...keep.filter((zone): zone is string => Boolean(zone)), "UTC", ...all])].sort();
+}
 /** A moment as a datetime-local field wants it, in this browser's own time. */
 const localField = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
@@ -83,7 +102,7 @@ export function OnCallSettings({ me, onError }: { me: Me; onError: (caught: unkn
                   {rotas.map((rota) => (
                     <li key={rota.id} className="rounded-2xl border border-line bg-surface px-4 py-4">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                        <IconTile icon={CalendarClock} tone={rota.on_call ? "primary" : "danger"} size="sm" />
+                        <IconTile icon={rota.hours ? (rota.in_hours ? Sun : Moon) : CalendarClock} tone={rota.on_call ? "primary" : rota.in_hours ? "danger" : "muted"} size="sm" />
                         <div className="min-w-0 flex-1 basis-56">
                           <p className="flex flex-wrap items-center gap-2 font-semibold">
                             {rota.name}
@@ -91,14 +110,25 @@ export function OnCallSettings({ me, onError }: { me: Me; onError: (caught: unkn
                               <StatusPill tone="good" dot>
                                 Covered
                               </StatusPill>
+                            ) : !rota.in_hours ? (
+                              <StatusPill tone="muted" dot>
+                                Off hours
+                              </StatusPill>
                             ) : (
                               <StatusPill tone="danger" dot>
                                 Nobody on call
                               </StatusPill>
                             )}
+                            {rota.hours && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-muted" title={hoursHere(rota.hours) ?? undefined}>
+                                <Sun size={11} aria-hidden="true" />
+                                {hoursLabel(rota.hours)}
+                              </span>
+                            )}
                           </p>
                           <p className="mt-0.5 text-[13px] text-muted">
                             {rota.members.length === 0 ? "Nobody in it yet." : `${rota.members.map((member) => member.name).join(" → ")}, ${rota.shift_days === 1 ? "a day" : rota.shift_days === 7 ? "a week" : `${rota.shift_days} days`} each.`}
+                            {rota.hours && hoursHere(rota.hours) ? ` Covers ${hoursHere(rota.hours)}.` : ""}
                           </p>
                         </div>
                         <button type="button" className={pillButton} onClick={() => setPage({ cover: rota })} disabled={rota.members.length === 0 && people.length === 0}>
@@ -115,10 +145,17 @@ export function OnCallSettings({ me, onError }: { me: Me; onError: (caught: unkn
                             <Avatar name={rota.on_call.name} size="sm" tone="ink" />
                             <span className="min-w-0">
                               <span className="font-semibold">{rota.on_call.name}</span> <span className="text-muted">is on call until {clockTime(rota.until)}</span>
-                              {rota.next && rota.next.id !== rota.on_call.id && <span className="text-muted">, then {rota.next.name}</span>}
+                              {/* With hours, the next person may not be who comes after: the rota may just be going off for the night. */}
+                              {!rota.hours && rota.next && rota.next.id !== rota.on_call.id && <span className="text-muted">, then {rota.next.name}</span>}
                               <span className="text-muted">.</span>
                             </span>
                           </>
+                        ) : !rota.in_hours ? (
+                          <span className="text-muted">
+                            Outside its hours, so nobody here is paged.{rota.opens_at ? ` Back on at ${clockTime(rota.opens_at)}` : ""}
+                            {rota.opens_at && rota.back_on ? `, with ${rota.back_on.name}` : ""}
+                            {rota.opens_at ? "." : ""}
+                          </span>
                         ) : (
                           <span className="font-medium text-danger">Nobody is on call. Add people to this rota.</span>
                         )}
@@ -194,7 +231,18 @@ export function OnCallSettings({ me, onError }: { me: Me; onError: (caught: unkn
                               {index + 1}
                             </span>
                             <span className="w-28 shrink-0 text-muted">{wait(step.after_minutes)}</span>
-                            <span className="min-w-0 font-medium">{step.schedule_name ? `whoever is on call for ${step.schedule_name}` : step.member_name}</span>
+                            <span className="min-w-0 font-medium">
+                              {step.schedule_names ? (
+                                <>
+                                  <Sun size={12} className="mr-1 inline align-[-1px] text-muted" aria-hidden="true" />
+                                  whoever is on call now in {step.schedule_names.join(" or ")}
+                                </>
+                              ) : step.schedule_name ? (
+                                `whoever is on call for ${step.schedule_name}`
+                              ) : (
+                                step.member_name
+                              )}
+                            </span>
                           </li>
                         ))}
                       </ol>
@@ -228,7 +276,10 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
   const [name, setName] = useState(props.rota?.name ?? "");
   const [days, setDays] = useState(props.rota?.shift_days ?? 7);
   const [order, setOrder] = useState<string[]>(props.rota?.members.filter((member) => member.active).map((member) => member.id) ?? []);
+  // Follow the sun: the hours of each day it covers, on a clock of its own.
+  const [hours, setHours] = useState<RotaHours | null>(props.rota?.hours ?? null);
   const [busy, setBusy] = useState(false);
+  const zones = zoneList(browserZone(), props.rota?.hours?.timezone);
   const nameOf = (id: string) => props.people.find((person) => person.id === id)?.display_name ?? props.rota?.members.find((member) => member.id === id)?.name ?? "Someone";
   const move = (index: number, by: number) => {
     const next = [...order];
@@ -240,7 +291,7 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
     event.preventDefault();
     setBusy(true);
     try {
-      const body = { name: name.trim(), shift_days: days, member_ids: order };
+      const body = { name: name.trim(), shift_days: days, member_ids: order, hours };
       await (props.rota ? api.saveOncallSchedule(props.rota.id, body) : api.createOncallSchedule(body));
       toast.success(props.rota ? "Rota saved" : "Rota made");
       props.onBack();
@@ -301,6 +352,57 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
                   </button>
                 ))}
               </div>
+            </fieldset>
+
+            <fieldset>
+              <legend className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Covers</legend>
+              <div className="mt-2 grid max-w-sm grid-cols-2 gap-1 rounded-full bg-stage p-1">
+                {[
+                  { on: false, label: "All day" },
+                  { on: true, label: "Set hours" },
+                ].map((choice) => (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    aria-pressed={Boolean(hours) === choice.on}
+                    onClick={() => setHours(choice.on ? (hours ?? { from: "08:00", to: "20:00", timezone: browserZone() }) : null)}
+                    className={`h-8 rounded-full px-2 text-xs font-semibold transition-colors ${Boolean(hours) === choice.on ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink"}`}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+              {hours ? (
+                <div className="mt-3 rounded-2xl border border-line bg-surface p-4">
+                  <div className="grid gap-3 sm:grid-cols-[9rem_9rem_minmax(0,1fr)]">
+                    <label className="block">
+                      <span className="text-xs text-muted">From</span>
+                      <input type="time" className={`${fieldClass} mt-1 h-10`} value={hours.from} onChange={(event) => event.target.value && setHours({ ...hours, from: event.target.value })} required />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs text-muted">To</span>
+                      <input type="time" className={`${fieldClass} mt-1 h-10`} value={hours.to} onChange={(event) => event.target.value && setHours({ ...hours, to: event.target.value })} required />
+                    </label>
+                    <label className="block min-w-0">
+                      <span className="text-xs text-muted">On the clock of</span>
+                      <select className={`${fieldClass} mt-1 h-10 w-full`} value={hours.timezone} onChange={(event) => setHours({ ...hours, timezone: event.target.value })}>
+                        {zones.map((zone) => (
+                          <option key={zone} value={zone}>
+                            {zone.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <p className={`mt-3 text-xs leading-relaxed ${hours.from === hours.to ? "font-medium text-danger" : "text-muted"}`}>
+                    {hours.from === hours.to
+                      ? "The hours have to start and end at different times."
+                      : `Each day ${hoursLabel(hours)}${minutesOf(hours.to) < minutesOf(hours.from) ? ", through midnight" : ""}${hoursHere(hours) ? ` (${hoursHere(hours)})` : ""}. Outside them nobody here is paged, so a chain can page another rota instead. Cover counts whenever it is.`}
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-2 text-xs leading-relaxed text-muted">Someone is on call around the clock. For a team across time zones, set hours here and on a rota for each place, then page them in one chain step.</p>
+              )}
             </fieldset>
 
             <div>
@@ -368,6 +470,12 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
                 ))}
               </ol>
             )}
+            {hours && coming.length > 0 && (
+              <p className="mt-4 flex items-start gap-2 border-t border-line pt-3 text-xs leading-relaxed text-muted">
+                <Sun size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                On call {hoursLabel(hours)} each day of their turn.
+              </p>
+            )}
           </aside>
         </div>
 
@@ -377,7 +485,7 @@ function RotaForm(props: { rota: OncallSchedule | null; people: DirectoryPerson[
             <button type="button" className={pillButton} onClick={props.onBack}>
               Cancel
             </button>
-            <button type="submit" className={primaryPill} disabled={busy || !name.trim()}>
+            <button type="submit" className={primaryPill} disabled={busy || !name.trim() || (hours !== null && hours.from === hours.to)}>
               {props.rota ? "Save rota" : "Make the rota"}
             </button>
           </div>
@@ -453,14 +561,18 @@ function CoverForm(props: { rota: OncallSchedule; people: DirectoryPerson[]; onB
 
 interface StepDraft {
   after_minutes: number;
-  /** "rota:<id>" or "person:<id>". */
+  /** "rota:<id>", "person:<id>", or "sun:" for several rotas. */
   target: string;
+  /** For "sun:": the rotas, in the order they are tried. */
+  rotas?: string[];
 }
+const draftOf = (step: EscalationPolicy["steps"][number]): StepDraft =>
+  step.schedule_ids ? { after_minutes: step.after_minutes, target: "sun:", rotas: step.schedule_ids } : { after_minutes: step.after_minutes, target: step.schedule_id ? `rota:${step.schedule_id}` : `person:${step.membership_id}` };
 
 function ChainForm(props: { chain: EscalationPolicy | null; rotas: OncallSchedule[]; people: DirectoryPerson[]; onBack: () => void; onError: (caught: unknown) => void }) {
   const [name, setName] = useState(props.chain?.name ?? "");
   const [steps, setSteps] = useState<StepDraft[]>(
-    props.chain?.steps.map((step) => ({ after_minutes: step.after_minutes, target: step.schedule_id ? `rota:${step.schedule_id}` : `person:${step.membership_id}` })) ?? [{ after_minutes: 0, target: "" }],
+    props.chain?.steps.map(draftOf) ?? [{ after_minutes: 0, target: "" }],
   );
   const [busy, setBusy] = useState(false);
   const change = (index: number, next: Partial<StepDraft>) => setSteps(steps.map((step, at) => (at === index ? { ...step, ...next } : step)));
@@ -470,7 +582,10 @@ function ChainForm(props: { chain: EscalationPolicy | null; rotas: OncallSchedul
     try {
       const body = {
         name: name.trim(),
-        steps: steps.map((step) => ({ after_minutes: step.after_minutes, ...(step.target.startsWith("rota:") ? { schedule_id: step.target.slice(5) } : { membership_id: step.target.slice(7) }) })),
+        steps: steps.map((step) => ({
+          after_minutes: step.after_minutes,
+          ...(step.target === "sun:" ? { schedule_ids: step.rotas ?? [] } : step.target.startsWith("rota:") ? { schedule_id: step.target.slice(5) } : { membership_id: step.target.slice(7) }),
+        })),
       };
       await (props.chain ? api.saveEscalationPolicy(props.chain.id, body) : api.createEscalationPolicy(body));
       toast.success(props.chain ? "Chain saved" : "Chain made");
@@ -480,7 +595,9 @@ function ChainForm(props: { chain: EscalationPolicy | null; rotas: OncallSchedul
       setBusy(false);
     }
   }
-  const ready = name.trim() && steps.every((step) => step.target);
+  const ready = name.trim() && steps.every((step) => step.target && (step.target !== "sun:" || (step.rotas?.length ?? 0) >= 2));
+  const rotaName = (id: string) => props.rotas.find((rota) => rota.id === id)?.name ?? "A rota";
+  const rotaOf = (id: string) => props.rotas.find((rota) => rota.id === id);
   return (
     <FormPage
       back={{ label: "On call", onClick: props.onBack }}
@@ -510,7 +627,7 @@ function ChainForm(props: { chain: EscalationPolicy | null; rotas: OncallSchedul
           {steps.map((step, index) => (
             <li key={index} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5">
               <span className="w-5 text-center text-xs font-semibold text-muted">{index + 1}</span>
-              <select className={`${fieldClass} w-40`} value={step.after_minutes} aria-label={`Step ${index + 1}: when`} onChange={(event) => change(index, { after_minutes: Number(event.target.value) })}>
+              <select className={`${fieldClass} w-40!`} value={step.after_minutes} aria-label={`Step ${index + 1}: when`} onChange={(event) => change(index, { after_minutes: Number(event.target.value) })}>
                 {[0, 5, 10, 15, 20, 30, 45, 60, 120, 240].map((minutes) => (
                   <option key={minutes} value={minutes}>
                     {wait(minutes)}
@@ -518,8 +635,15 @@ function ChainForm(props: { chain: EscalationPolicy | null; rotas: OncallSchedul
                 ))}
               </select>
               <span className="text-[13px] text-muted">page</span>
-              <select className={`${fieldClass} min-w-0 flex-1 basis-52`} value={step.target} aria-label={`Step ${index + 1}: who`} onChange={(event) => change(index, { target: event.target.value })} required>
+              <select
+                className={`${fieldClass} min-w-0 flex-1 basis-52`}
+                value={step.target}
+                aria-label={`Step ${index + 1}: who`}
+                onChange={(event) => change(index, { target: event.target.value, rotas: event.target.value === "sun:" ? (step.rotas ?? []) : undefined })}
+                required
+              >
                 <option value="">Choose…</option>
+                {props.rotas.length > 1 && <option value="sun:">Whoever is on call now, across several rotas…</option>}
                 {props.rotas.length > 0 && (
                   <optgroup label="Whoever is on call for">
                     {props.rotas.map((rota) => (
@@ -540,6 +664,60 @@ function ChainForm(props: { chain: EscalationPolicy | null; rotas: OncallSchedul
               <button type="button" className={quietButton} disabled={steps.length === 1} aria-label={`Remove step ${index + 1}`} onClick={() => setSteps(steps.filter((_, at) => at !== index))}>
                 <Trash2 size={14} aria-hidden="true" />
               </button>
+              {step.target === "sun:" && (
+                <div className="basis-full rounded-xl bg-stage px-3 py-3 sm:ml-8">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-muted">
+                    <Sun size={13} aria-hidden="true" />
+                    Tried in this order. The first with someone on call now is paged.
+                  </p>
+                  <ol className="mt-2 space-y-1.5">
+                    {(step.rotas ?? []).map((rotaId, place) => {
+                      const rota = rotaOf(rotaId);
+                      const list = step.rotas ?? [];
+                      const swap = (by: number) => {
+                        const next = [...list];
+                        const [taken] = next.splice(place, 1);
+                        next.splice(place + by, 0, taken!);
+                        change(index, { rotas: next });
+                      };
+                      return (
+                        <li key={rotaId} className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-[13px]">
+                          <span className="w-4 text-center text-[11px] font-semibold text-muted">{place + 1}</span>
+                          <span className="min-w-0 flex-1 truncate font-medium">{rotaName(rotaId)}</span>
+                          <span className="hidden text-xs text-muted sm:inline">{rota?.hours ? hoursLabel(rota.hours) : "All day"}</span>
+                          <button type="button" className={quietButton} disabled={place === 0} aria-label={`Try ${rotaName(rotaId)} earlier`} onClick={() => swap(-1)}>
+                            <ArrowUp size={13} aria-hidden="true" />
+                          </button>
+                          <button type="button" className={quietButton} disabled={place === list.length - 1} aria-label={`Try ${rotaName(rotaId)} later`} onClick={() => swap(1)}>
+                            <ArrowDown size={13} aria-hidden="true" />
+                          </button>
+                          <button type="button" className={quietButton} aria-label={`Take ${rotaName(rotaId)} out`} onClick={() => change(index, { rotas: list.filter((entry) => entry !== rotaId) })}>
+                            <X size={13} aria-hidden="true" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  {(step.rotas?.length ?? 0) < 6 && props.rotas.some((rota) => !(step.rotas ?? []).includes(rota.id)) && (
+                    <select
+                      className={`${fieldClass} mt-2 h-9 w-full text-[13px]`}
+                      value=""
+                      aria-label={`Step ${index + 1}: add a rota`}
+                      onChange={(event) => event.target.value && change(index, { rotas: [...(step.rotas ?? []), event.target.value] })}
+                    >
+                      <option value="">{(step.rotas?.length ?? 0) < 2 ? "Add a rota (at least two)…" : "Add another rota…"}</option>
+                      {props.rotas
+                        .filter((rota) => !(step.rotas ?? []).includes(rota.id))
+                        .map((rota) => (
+                          <option key={rota.id} value={rota.id}>
+                            {rota.name}
+                            {rota.hours ? ` · ${hoursLabel(rota.hours)}` : ""}
+                          </option>
+                        ))}
+                    </select>
+                  )}
+                </div>
+              )}
             </li>
           ))}
         </ol>

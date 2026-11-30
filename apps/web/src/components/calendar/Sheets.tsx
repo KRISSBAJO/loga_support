@@ -393,9 +393,10 @@ export function MyDay(props: { data: CalendarRange | null; timeZone: string; tod
     let handover: string | null = null;
     if (current) {
       const next = data.on_call
-        .filter((turn) => turn.schedule_id === current.schedule_id && turn.membership_id !== me && Date.parse(turn.from) >= Date.parse(current.to) - 60_000)
+        // Only someone who takes over at that moment: a rota with hours may simply go quiet for the night.
+        .filter((turn) => turn.schedule_id === current.schedule_id && turn.membership_id !== me && Math.abs(Date.parse(turn.from) - Date.parse(current.to)) < 60_000)
         .sort((a, b) => Date.parse(a.from) - Date.parse(b.from))[0];
-      handover = next ? `You hand ${current.schedule_name} to ${next.name} on ${sayMoment(current.to, timeZone)}.` : `Your turn on ${current.schedule_name} ends ${sayMoment(current.to, timeZone)}.`;
+      handover = next ? `You hand ${current.schedule_name} to ${next.name} on ${sayMoment(current.to, timeZone)}.` : `You are on call for ${current.schedule_name} until ${sayMoment(current.to, timeZone)}.`;
     } else {
       const upcoming = mine.find((turn) => Date.parse(turn.from) > now);
       if (upcoming) {

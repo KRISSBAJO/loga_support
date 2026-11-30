@@ -187,9 +187,11 @@ export const onActivate = (fn: () => void) => (event: KeyboardEvent) => {
 /** Turns on a day, one per rota and person, cover after the turn it covers. */
 export function turnsOn(turns: CalendarOnCall[], start: number, end: number): CalendarOnCall[] {
   const seen = new Set<string>();
+  // A rota with hours has a stretch a day, and last night's may spill into this one: keep each person's stretch that covers most of the day.
+  const within = (turn: CalendarOnCall) => Math.min(Date.parse(turn.to), end) - Math.max(Date.parse(turn.from), start);
   return turns
     .filter((turn) => Date.parse(turn.from) < end && Date.parse(turn.to) > start)
-    .sort((a, b) => Number(a.cover) - Number(b.cover) || a.schedule_name.localeCompare(b.schedule_name) || Date.parse(a.from) - Date.parse(b.from))
+    .sort((a, b) => Number(a.cover) - Number(b.cover) || a.schedule_name.localeCompare(b.schedule_name) || within(b) - within(a) || Date.parse(a.from) - Date.parse(b.from))
     .filter((turn) => {
       const key = `${turn.schedule_id}|${turn.membership_id}|${turn.cover}`;
       if (seen.has(key)) return false;

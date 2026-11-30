@@ -420,6 +420,8 @@ Team, **Calendar**: the desk's own time in one place, and a place to act on it.
 
 The workspace keeps one clock for its work (Settings, **Service targets**): it decides working hours and when replies are due. Each person can keep their own under **Notification preferences, Your time zone**, or with **Show my time instead** on the calendar. Set, it is the clock their calendar is shown on (with **Your time / Desk time** to switch, and the desk's time beside each item), and the one their quiet hours and morning summary follow. The desk's working hours are moved across correctly: a Lagos desk open 09:00–17:00 shows as open until 10:00 in the morning for someone in Chicago. Migration `0052_personal_time_zone.sql`.
 
+**Follow the sun** (Settings, **On call**). A rota can cover only certain hours of each day, on its own clock: a Lagos rota 08:00–20:00 Lagos time, a US rota 08:00–20:00 Chicago time. Outside those hours nobody on it is paged; cover still counts whenever it is set. A chain step can then page "whoever is on call now" across several rotas, trying them in order, so one chain reaches whichever team is awake. The rota list says when a rota is off hours and when it is back; the calendar shows each day's hours. Migration `0053_follow_the_sun.sql`.
+
 ## Site admin
 
 For the people who run the platform, at `/ops`. It is switched on by setting `OPERATOR_ACCESS_KEY` (32 characters or more).

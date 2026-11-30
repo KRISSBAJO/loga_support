@@ -451,12 +451,17 @@ export async function tendAlerts(pool: Pool): Promise<number> {
         position: number; after_minutes: number; schedule_id: string | null; schedule_name: string | null; target: string | null; target_name: string | null;
       }>(
         `SELECT a.id, a.integration_id, a.channel_id, a.post_id::text AS post_id,
-                s.position, s.after_minutes, s.schedule_id, sch.name AS schedule_name, who.id AS target, who.display_name AS target_name
+                s.position, s.after_minutes, COALESCE(s.schedule_id, sun.schedule_id) AS schedule_id,
+                -- A step over several rotas names the one that answered, or all of them when none had anyone on.
+                COALESCE(sch.name, (SELECT string_agg(o.name, ' or ' ORDER BY array_position(s.schedule_ids, o.id)) FROM oncall_schedules o WHERE o.id = ANY (s.schedule_ids))) AS schedule_name,
+                who.id AS target, who.display_name AS target_name
            FROM alerts a
            JOIN integrations i ON i.id = a.integration_id
            JOIN escalation_steps s ON s.policy_id = i.escalation_policy_id
-           LEFT JOIN oncall_schedules sch ON sch.id = s.schedule_id
-           LEFT JOIN staff_memberships who ON who.id = COALESCE(s.membership_id, oncall_at(s.schedule_id)) AND who.deactivated_at IS NULL
+           -- Follow the sun: of several rotas, whoever is on call now in the first that has someone.
+           LEFT JOIN LATERAL oncall_first(s.schedule_ids) sun ON s.schedule_ids IS NOT NULL
+           LEFT JOIN oncall_schedules sch ON sch.id = COALESCE(s.schedule_id, sun.schedule_id)
+           LEFT JOIN staff_memberships who ON who.id = COALESCE(s.membership_id, oncall_at(s.schedule_id), sun.membership_id) AND who.deactivated_at IS NULL
           WHERE a.status = 'firing' AND NOT a.suppressed AND a.acknowledged_at IS NULL
             AND a.fired_at <= now() - make_interval(mins => s.after_minutes)
             AND NOT EXISTS (SELECT 1 FROM alert_pages p WHERE p.alert_id = a.id AND p.fired_at = a.fired_at AND p.position = s.position)

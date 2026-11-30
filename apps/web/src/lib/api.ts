@@ -1045,21 +1045,50 @@ export interface OncallSchedule {
   shift_days: number;
   starts_at: string;
   members: { id: string; name: string; active: boolean }[];
+  /** Follow the sun: the hours of each day it covers, on its own clock. null covers the whole day. */
+  hours: RotaHours | null;
+  /** Inside its hours now (always, for a rota with none). */
+  in_hours: boolean;
+  /** When its hours next begin, while outside them. */
+  opens_at: string | null;
+  /** Who is on call when its hours begin again. */
+  back_on: { id: string; name: string } | null;
   on_call: { id: string; name: string } | null;
   /** When whoever is on call now hands over. */
   until: string;
   next: { id: string; name: string } | null;
   overrides: { id: string; membership_id: string; name: string; starts_at: string; ends_at: string; reason: string | null }[];
 }
+export interface RotaHours {
+  from: string;
+  to: string;
+  timezone: string;
+}
+export interface OncallScheduleInput {
+  name: string;
+  shift_days: number;
+  member_ids: string[];
+  hours?: RotaHours | null;
+}
 export interface EscalationPolicy {
   id: string;
   name: string;
-  steps: { position: number; after_minutes: number; schedule_id: string | null; schedule_name: string | null; membership_id: string | null; member_name: string | null }[];
+  steps: {
+    position: number;
+    after_minutes: number;
+    schedule_id: string | null;
+    schedule_name: string | null;
+    /** Follow the sun: whoever is on call now in the first of these that has someone. */
+    schedule_ids: string[] | null;
+    schedule_names: string[] | null;
+    membership_id: string | null;
+    member_name: string | null;
+  }[];
   used_by: { id: string; name: string }[];
 }
 export interface EscalationPolicyInput {
   name: string;
-  steps: { after_minutes: number; schedule_id?: string; membership_id?: string }[];
+  steps: { after_minutes: number; schedule_id?: string; schedule_ids?: string[]; membership_id?: string }[];
 }
 export interface NotificationPolicy {
   mandatory_kinds: PushKind[];
@@ -1434,8 +1463,8 @@ export const api = {
   confirmPhone: (code: string) => request<NotificationSettings>("/v1/staff/notifications/phone/verify", { method: "POST", body: { code } }),
   removePhone: () => request<NotificationSettings>("/v1/staff/notifications/phone", { method: "DELETE" }),
   oncall: () => request<{ schedules: OncallSchedule[] }>("/v1/agent/oncall"),
-  createOncallSchedule: (body: { name: string; shift_days: number; member_ids: string[] }) => request<OncallSchedule>("/v1/admin/oncall/schedules", { method: "POST", body }),
-  saveOncallSchedule: (id: string, body: { name: string; shift_days: number; member_ids: string[] }) => request<OncallSchedule>(`/v1/admin/oncall/schedules/${id}`, { method: "PUT", body }),
+  createOncallSchedule: (body: OncallScheduleInput) => request<OncallSchedule>("/v1/admin/oncall/schedules", { method: "POST", body }),
+  saveOncallSchedule: (id: string, body: OncallScheduleInput) => request<OncallSchedule>(`/v1/admin/oncall/schedules/${id}`, { method: "PUT", body }),
   removeOncallSchedule: (id: string) => request<void>(`/v1/admin/oncall/schedules/${id}`, { method: "DELETE" }),
   addOncallCover: (id: string, body: { membership_id: string; starts_at: string; ends_at: string; reason?: string }) => request<{ id: string }>(`/v1/admin/oncall/schedules/${id}/overrides`, { method: "POST", body }),
   removeOncallCover: (id: string, coverId: string) => request<void>(`/v1/admin/oncall/schedules/${id}/overrides/${coverId}`, { method: "DELETE" }),
