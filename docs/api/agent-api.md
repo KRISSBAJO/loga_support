@@ -958,7 +958,16 @@ Mentions, replies in a conversation the person is in, things handed to them, esc
 
 Refresh it on any stream event (section 13) and on pull to refresh.
 
-## 16. Not available yet
+## 16. Choosing a new password
+
+```
+GET /v1/staff/password   -> { "needs_current": true, "link_proof_minutes": 30 }
+PUT /v1/staff/password   { "new_password": "at least ten characters", "current_password": "..." }   -> 204
+```
+
+`current_password` is required unless `needs_current` is false, which it is for half an hour after signing in with an emailed link: that is how someone who forgot their password sets a new one. `422 current_password_needed`, `422 wrong_current_password`, `400` when the new one is shorter than ten characters. On success every other session of that person is ended (a phone signed in elsewhere gets `401` on its next call and should show sign-in); the session that made the change stays in.
+
+## 17. Not available yet
 
 So nobody builds against something that is not there:
 
