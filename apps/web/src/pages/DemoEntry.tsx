@@ -16,17 +16,18 @@ async function enter(): Promise<string> {
   // Already in the demo (another topic was opened a moment ago): no need to come in again.
   const here = await request<Me>("/v1/staff/me").catch(() => null);
   if (!here?.demo) await request("/v1/demo/session", { method: "POST" });
+  const home = window.location.pathname === "/desk/demo" ? "/desk/" : "/";
   const topic = new URLSearchParams(window.location.search).get("topic") ?? "inbox";
   // Each topic says which desk it is on, so one opened earlier does not decide it.
   chooseDesk(topic === "employee" ? "employee" : "customer");
-  if (SCREENS.has(topic)) return `/?screen=${topic}`;
+  if (SCREENS.has(topic)) return `${home}?screen=${topic}`;
   if (topic === "request") {
     // Open on a request that shows the most: one with an owner, a note and a reply.
     const { tickets } = await request<{ tickets: InboxTicket[] }>("/v1/agent/tickets?view=all");
     const pick = tickets.find((ticket) => ticket.assignee_id && ticket.latest_message) ?? tickets[0];
-    if (pick) return `/?ticket=${pick.id}`;
+    if (pick) return `${home}?ticket=${pick.id}`;
   }
-  return "/";
+  return home;
 }
 
 export function DemoEntry() {

@@ -25,7 +25,7 @@ const PortalApp = isPortal ? (await import("./portal/PortalApp.tsx")).PortalApp 
 // Registration lives on the app's own host, beside the agent desk.
 function screen() {
   if (PortalApp) return <PortalApp />;
-  if (window.location.pathname === "/demo") return <DemoEntry />;
+  if (["/demo", "/desk/demo"].includes(window.location.pathname)) return <DemoEntry />;
   if (window.location.pathname === "/signup") return <Signup />;
   if (window.location.pathname === "/signup/verify") return <Verify />;
   if (window.location.pathname === "/sign-in") return <SignInLink />;
