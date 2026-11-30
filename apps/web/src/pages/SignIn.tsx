@@ -1,3 +1,4 @@
+import { Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type WorkspaceChoices } from "../lib/api.ts";
 import { BRAND_NAME } from "../lib/brand.tsx";
@@ -42,6 +43,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [stage, setStage] = useState<Stage>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
   const [workspaces, setWorkspaces] = useState<WorkspaceChoices["workspaces"]>([]);
   const [error, setError] = useState<string | null>(ssoError);
   const [busy, setBusy] = useState(false);
@@ -103,6 +105,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   }
 
   const startOver = () => {
+    setVisible(false);
     setPassword("");
     setError(null);
     setStage("email");
@@ -175,15 +178,21 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             </p>
             <label className="block">
               <span className="mb-1.5 block text-sm font-medium">Password</span>
+              <span className="relative block">
               <input
                 ref={input}
-                type="password"
+                type={visible ? "text" : "password"}
                 name="password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"
-                className={fieldClass}
+                className={fieldClass + " pr-14"}
               />
+              <button type="button" aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}
+                onClick={() => setVisible(v => !v)} className="absolute inset-y-0 right-1 grid w-11 place-items-center rounded-lg text-muted hover:text-ink">
+                {visible ? <EyeOff size={20} aria-hidden="true"/> : <Eye size={20} aria-hidden="true"/>}
+              </button>
+              </span>
             </label>
           </Question>
           <p role="alert" className="mt-3 min-h-5 text-sm font-medium text-danger">
