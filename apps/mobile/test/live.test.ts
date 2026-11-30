@@ -1,0 +1,102 @@
+// Run with the API's tsx loader. Uses the same isolated test database as the API suite.
+import "../../api/test/env.ts";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { createPool, requireEnv } from "../../../packages/db/src/index.ts";
+import { loadConfig } from "../../api/src/config.ts";
+import { provisionWorkspace } from "../../api/src/provision.ts";
+import { buildApp } from "../../api/src/server.ts";
+import { agentClient, loadPage } from "../src/liveData.ts";
+import { composerFor, changeDraft, type Composer } from "../src/drafts.ts";
+import { request } from "../src/agentApi.ts";
+
+test("an agent signs in, opens a genuinely assigned ticket and follows a mentioned thread", async () => {
+  const owner = createPool(requireEnv("DATABASE_OWNER_URL"));
+  const pool = createPool(requireEnv("DATABASE_APP_URL"));
+  const config = loadConfig();
+  const app = await buildApp(pool,config);
+  const nativeFetch = globalThis.fetch;
+  const password = randomUUID();
+  const slug = "mobile-" + randomUUID().slice(0,8);
+  const agent = "agent@"+slug+".test", peer = "peer@"+slug+".test";
+  const apiKey = "lxp_sk_sandbox_" + randomUUID().replaceAll("-","");
+  const signal = new AbortController().signal;
+  try {
+    const fixture = await provisionWorkspace(owner,{
+      name:"Mobile test",slug,ticketPrefix:"MOB",
+      staff:[{email:agent,displayName:"Agent",role:"agent",password},{email:peer,displayName:"Peer",role:"admin",password}],
+      teams:[{name:"Support",isFallback:true,members:[agent,peer]}],
+      application:{name:"Mobile fixture",slug:"sample",contextFields:[]},
+      sandboxApiKey:apiKey,secretsKey:config.secretsKey,
+    });
+    const origin = await app.listen({port:0,host:"127.0.0.1"});
+    let cookie="";
+    // Node fetch has no cookie jar. This simulates only cookie transport, not OS persistence.
+    globalThis.fetch = async (url,options) => {
+      const headers=new Headers(options?.headers);
+      if(cookie && options?.credentials==="include")headers.set("cookie",cookie);
+      const res=await nativeFetch(url,{...options,headers});
+      const issued=res.headers.getSetCookie()[0];
+      if(issued)cookie=issued.split(";")[0];
+      return res;
+    };
+    const signIn = (email:string) => request(origin,"staff/sessions",signal,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password,workspace:slug})});
+    await signIn(peer);
+    const client=agentClient(origin,"customer",signal);
+    const made=await nativeFetch(origin+"/v1/tickets",{method:"POST",headers:{"Content-Type":"application/json",authorization:"Bearer "+apiKey,"idempotency-key":randomUUID()},body:JSON.stringify({customer:{name:"Customer",email:"test@example.invalid",external_user_id:"sample"},subject:"Mobile request",body:"Please help."})});
+    assert.equal(made.status,201);
+    const {id}=await made.json();
+    await client.post("tickets/"+id+"/assign",{assignee_id:fixture.memberships[agent]});
+    const ch=await client.post("channels",{name:"handoffs"}) as {id:string};
+    const post=await client.post("channels/"+ch.id+"/posts",{body:"@[Agent](member:"+fixture.memberships[agent]+") please review",ticket_id:id}) as {id:string};
+    await signIn(agent);
+    const queue=await loadPage(client,{screen:"Home"});
+    assert.ok(queue.kind==="queue" && queue.tickets.some(t=>t.id===id));
+    const store = new Map<string, Composer>();
+    const draft = composerFor(store, id);
+    changeDraft(draft, "internal", "Checking with team");
+    const recovered = composerFor(store, id);
+    const note = recovered.drafts.internal;
+    const path = "tickets/" + id + "/messages";
+    const payload = {body: note.text, visibility: recovered.audience};
+    const connected = globalThis.fetch;
+    globalThis.fetch = async () => { throw new TypeError("Wi-Fi disconnected"); };
+    await assert.rejects(client.post(path, payload, note.sendKey), /disconnected/);
+    globalThis.fetch = async (...args) => {
+      const accepted = await connected(...args);
+      assert.equal(accepted.status, 201);
+      throw new TypeError("Response lost after commit");
+    };
+    await assert.rejects(client.post(path, payload, note.sendKey), /after commit/);
+    globalThis.fetch = connected;
+    const [retry, duplicate] = await Promise.all([
+      client.post(path, payload, note.sendKey), client.post(path, payload, note.sendKey),
+    ]);
+    assert.deepEqual(retry, duplicate);
+    await assert.rejects(client.post(path, {...payload, visibility:"public"}, note.sendKey), {status:422});
+    const afterRetry = await loadPage(client, {screen:"Ticket",id,desk:"customer"});
+    assert.equal(afterRetry.kind, "ticket");
+    if (afterRetry.kind === "ticket") {
+      const notes = afterRetry.ticket.messages.filter(m => m.body === note.text);
+      assert.equal(notes.length, 1);
+      assert.equal(notes[0].visibility, "internal");
+    }
+    await client.post("tickets/"+id+"/messages",{body:"We have the details",visibility:"public"});
+    const detail=await loadPage(client,{screen:"Ticket",id,desk:"customer"});
+    assert.ok(detail.kind==="ticket" && detail.ticket.waiting_on==="customer" && detail.ticket.messages.some(m=>m.visibility==="internal"));
+    const activity=await loadPage(client,{screen:"Activity"});
+    assert.ok(activity.kind==="activity" && activity.items.some(a=>a.where?.type==="channel" && a.where.thread_id===post.id));
+    await client.post("channels/"+ch.id+"/posts",{body:"Received",parent_id:post.id});
+    const thread=await loadPage(client,{screen:"Thread",id:post.id,channel:"handoffs"});
+    assert.ok(thread.kind==="posts" && thread.posts.some(p=>p.body==="Received"));
+    await client.post("activity/read",{thread_id:post.id});
+    const directory=await client.read<{teams:{name:string}[]}>("directory");
+    assert.ok(directory.teams.some(t=>t.name==="Support"));
+    await request(origin,"staff/sessions",signal,{method:"DELETE"});
+    await assert.rejects(loadPage(client,{screen:"Inbox"}),{status:401});
+  } finally {
+    globalThis.fetch=nativeFetch;
+    await app.close();await pool.end();await owner.end();
+  }
+});
