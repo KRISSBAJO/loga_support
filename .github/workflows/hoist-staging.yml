@@ -2,8 +2,6 @@ name: Deploy WEB to Hoist staging
 on:
   push:
     branches: [release/logarelay-web-preview]
-    paths-ignore:
-      - '.github/workflows/hoist-staging.yml'
 permissions: {}
 concurrency:
   group: hoist-staging-WEB
@@ -15,5 +13,9 @@ jobs:
     steps:
       - name: Queue staging release
         env:
-          HOIST_DEPLOY_URL: ${{ secrets.HOIST_STAGING_WEB_DEPLOY_URL }}
-        run: curl --fail --silent --show-error --output /dev/null --max-time 45 --request POST "$HOIST_DEPLOY_URL"
+          HOIST_TOKEN: ${{ secrets.HOIST_STAGING_DEPLOY_TOKEN }}
+        run: |
+          curl --fail --silent --show-error --max-time 45 --request POST \
+            --header "Authorization: Bearer $HOIST_TOKEN" \
+            https://app.hoiststack.com/api/v1/services/a8edfdd5-fe34-407d-82b6-d0ee7c2119e4/deployments \
+            | jq -er '.data.id'
