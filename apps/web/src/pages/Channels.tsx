@@ -1,9 +1,10 @@
-import { ArrowLeft, ArrowUp, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Lock, MessageSquare, Pin, PinOff, Plus, Siren, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Archive, ArrowLeft, ArrowUp, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Inbox, Lock, MessageSquare, MessagesSquare, Pin, PinOff, Plus, Siren, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
 import { CatchUpPanel, DraftArticle, RemindMe } from "../components/Handoff.tsx";
-import { NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { NavHeading, NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { EmptyState, Field, FIELD_LABEL, FormPage, IconTile, SectionHeading, StatusPill } from "../components/SettingsKit.tsx";
 import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelNotify, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
 import { discovery } from "../lib/discovery.ts";
@@ -16,7 +17,8 @@ import { darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton 
 // is open, and a thread beside them. On a small screen these are one at a
 // time, each with a way back.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
+/** A quiet line where the composer would be, saying why it is not. */
+const NOTICE = "flex items-center gap-3 rounded-2xl bg-stage px-4 py-3.5 text-[13px] leading-relaxed text-muted";
 // The server says when a channel moves. This is only for a connection that has quietly gone.
 const REFRESH_MS = 30_000;
 
@@ -34,26 +36,35 @@ interface Props {
 function RecordCard({ record, onOpenTicket }: { record: RecordPreview; onOpenTicket: Props["onOpenTicket"] }) {
   if (!record.visible) {
     return (
-      <p className="mt-2 flex items-center gap-2 rounded-xl border border-dashed border-line-strong px-3 py-2 text-muted">
-        <Lock size={14} className="shrink-0" aria-hidden="true" />
+      <p className="mt-2 flex max-w-md items-center gap-3 rounded-2xl border border-dashed border-line-strong px-3.5 py-2.5 text-[13px] text-muted">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-stage" aria-hidden="true">
+          <Lock size={14} />
+        </span>
         A {record.type === "ticket" ? "request" : "incident"} you do not have access to.
       </p>
     );
   }
   if (record.type === "incident") {
     return (
-      <p className="mt-2 rounded-xl border border-line bg-canvas px-3 py-2">
-        <span className="text-xs text-muted">Incident · {record.status}</span>
-        <span className="block font-medium">{record.title}</span>
+      <p className="mt-2 flex max-w-md items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-2.5 shadow-card">
+        <IconTile icon={Siren} tone="danger" size="sm" />
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{record.title}</span>
+          <span className="block text-xs text-muted">Incident · {record.status}</span>
+        </span>
       </p>
     );
   }
   return (
-    <button type="button" onClick={() => onOpenTicket(record.id, record.desk)} className="mt-2 block w-full rounded-xl border border-line bg-canvas px-3 py-2 text-left transition-colors hover:border-line-strong">
-      <span className="font-mono text-xs text-muted">
-        {record.reference} · {record.status}
+    <button type="button" onClick={() => onOpenTicket(record.id, record.desk)} className="group/record mt-2 flex w-full max-w-md items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-2.5 text-left shadow-card transition-colors hover:border-line-strong">
+      <IconTile icon={Inbox} tone="primary" size="sm" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold">{record.subject}</span>
+        <span className="block text-xs text-muted">
+          <span className="font-mono">{record.reference}</span> · {record.status}
+        </span>
       </span>
-      <span className="block font-medium">{record.subject}</span>
+      <ChevronRight size={15} className="shrink-0 text-muted transition-transform group-hover/record:translate-x-0.5" aria-hidden="true" />
     </button>
   );
 }
@@ -160,9 +171,9 @@ function follows(post: ChannelPost, before: ChannelPost | undefined): boolean {
 
 function DayDivider({ iso }: { iso: string }) {
   return (
-    <div className="sticky top-0 z-10 my-2 flex items-center gap-3 px-2" role="separator" aria-label={dayLabel(iso)}>
+    <div className="sticky top-0 z-10 my-4 flex items-center gap-3 px-2" role="separator" aria-label={dayLabel(iso)}>
       <span className="h-px flex-1 bg-line" />
-      <span className="rounded-full border border-line bg-surface px-3 py-1 text-[11px] font-semibold text-ink shadow-sm">{dayLabel(iso)}</span>
+      <span className="rounded-full border border-line bg-surface px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted shadow-sm">{dayLabel(iso)}</span>
       <span className="h-px flex-1 bg-line" />
     </div>
   );
@@ -196,8 +207,8 @@ function Post(props: {
   const happened = !post.deleted && !post.alert && post.app_event ? HAPPENED[post.app_event] : undefined;
   if (happened) {
     return (
-      <div id={`post-${post.id}`} className="px-2 py-1.5">
-        <p className="flex items-center gap-3 text-[13px] text-muted">
+      <div id={`post-${post.id}`} className="px-3 py-1.5">
+        <p className="flex items-center gap-3.5 text-[13px] text-muted">
           <span className="grid w-9 shrink-0 place-items-center">
             <span className={`grid size-6 place-items-center rounded-full ${happened.tone}`}>
               <happened.icon size={12} aria-hidden="true" />
@@ -215,7 +226,7 @@ function Post(props: {
           </span>
         </p>
         {post.record && (
-          <div className="ml-12">
+          <div className="ml-[3.125rem]">
             <RecordCard record={post.record} onOpenTicket={props.onOpenTicket} />
           </div>
         )}
@@ -225,7 +236,7 @@ function Post(props: {
 
   const tool = "grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-canvas hover:text-ink";
   return (
-    <article id={`post-${post.id}`} className={`group relative flex items-start gap-3 rounded-xl px-2 transition-colors hover:bg-canvas ${grouped ? "py-0.5" : "pb-1 pt-2"}`}>
+    <article id={`post-${post.id}`} className={`group relative flex items-start gap-3.5 rounded-2xl px-3 transition-colors hover:bg-canvas ${grouped ? "py-1" : "mt-1.5 pb-1.5 pt-2.5"}`}>
       {grouped ? (
         <time dateTime={post.created_at} className="w-9 shrink-0 pt-1 text-right text-[10px] tabular-nums text-muted opacity-0 group-hover:opacity-100">
           {hourTime(post.created_at).replace(/\s?[AP]M$/i, "")}
@@ -237,9 +248,9 @@ function Post(props: {
       )}
       <div className="min-w-0 flex-1">
         {!grouped && (
-          <header className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-            <span className="text-[15px] font-semibold leading-tight text-ink">{who}</span>
-            {mine && <span className="text-[11px]">you</span>}
+          <header className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+            <span className="text-[15px] font-semibold leading-tight tracking-tight text-ink">{who}</span>
+            {mine && <StatusPill tone="muted">you</StatusPill>}
             {fromApp && <AppBadge />}
             {post.via_slack && <span className="rounded-[5px] border border-line-strong px-1 py-px text-[9.5px] font-bold uppercase tracking-[0.06em]">Slack</span>}
             <time dateTime={post.created_at} title={clockTime(post.created_at)}>
@@ -249,9 +260,11 @@ function Post(props: {
           </header>
         )}
         {post.pinned_at && (
-          <p className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-note px-1.5 py-0.5 text-[11px] font-medium text-note-ink">
-            <Pin size={11} aria-hidden="true" />
-            Pinned
+          <p className="mt-1">
+            <StatusPill tone="warn">
+              <Pin size={11} aria-hidden="true" />
+              Pinned
+            </StatusPill>
           </p>
         )}
         {post.deleted ? (
@@ -269,7 +282,7 @@ function Post(props: {
         )}
         {post.record && <RecordCard record={post.record} onOpenTicket={props.onOpenTicket} />}
         {!props.inThread && props.onOpenThread && post.reply_count > 0 && (
-          <button type="button" onClick={props.onOpenThread} className="group/thread -ml-1.5 mt-1.5 inline-flex max-w-full items-center gap-2 rounded-lg border border-transparent px-1.5 py-1 text-xs transition-colors hover:border-line hover:bg-surface">
+          <button type="button" onClick={props.onOpenThread} className="group/thread -ml-2 mt-1.5 inline-flex max-w-full items-center gap-2 rounded-xl border border-transparent px-2 py-1.5 text-xs transition-colors hover:border-line hover:bg-surface hover:shadow-card">
             <MessageSquare size={13} className="shrink-0 text-primary-ink" aria-hidden="true" />
             <span className="font-semibold text-primary-ink">
               {post.reply_count} {post.reply_count === 1 ? "reply" : "replies"}
@@ -420,7 +433,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
           <NavHeading action={canWrite ? { label: "New", onClick: () => setCreating(true) } : undefined}>Your channels</NavHeading>
           <div className="space-y-1">
             {channels === null && <Loading />}
-            {channels !== null && mine.length === 0 && <p className="px-3 leading-relaxed text-muted">You are not in a channel yet.</p>}
+            {channels !== null && mine.length === 0 && <p className="px-2.5 py-1 text-[13px] leading-relaxed text-muted">You are not in a channel yet.</p>}
             {mine.map((channel) => (
               <NavItem
                 key={channel.id}
@@ -465,7 +478,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
 
       {creating ? (
         <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
-          <div className="mx-auto max-w-2xl px-6 py-8 sm:px-10 sm:py-12">
+          <div className="mx-auto max-w-2xl px-5 py-8 sm:px-10 sm:py-10">
             <NewChannel
               people={people}
               onBack={() => setCreating(false)}
@@ -481,38 +494,55 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
         </div>
       ) : !openId ? (
         <div className={`${PANEL} hidden min-w-0 flex-1 place-items-center md:grid`}>
-          <div className="max-w-sm px-6 text-center">
-            <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-stage">
-              <Hash size={20} aria-hidden="true" />
-            </span>
-            <p className="mt-4 text-lg font-medium tracking-tight">Choose a channel</p>
-            <p className="mt-2 leading-relaxed text-muted">Channels are where your team talks: about a queue's work, something that crosses teams, or one incident.</p>
+          <div className="flex max-w-sm flex-col items-center px-6 text-center">
+            <IconTile icon={MessagesSquare} tone="ink" size="lg" />
+            <p className="mt-5 text-xl font-semibold tracking-tight">Choose a channel</p>
+            <p className="mt-2 text-[14px] leading-relaxed text-muted">Channels are where your team talks: about a queue's work, something that crosses teams, or one incident.</p>
+            {canWrite && (
+              <button type="button" className={`${pillButton} mt-6`} onClick={() => setCreating(true)}>
+                <Plus size={14} aria-hidden="true" />
+                New channel
+              </button>
+            )}
           </div>
         </div>
       ) : (
         <>
           <section aria-label={detail ? `#${detail.name}` : "Channel"} className={`${PANEL} min-w-0 flex-1 flex-col ${threadId ? "hidden lg:flex" : "flex"}`}>
-            <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-3.5">
+            <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-4 sm:px-6">
               <button type="button" onClick={() => setOpenId(null)} className={`${quietButton} -ml-2 md:hidden`} aria-label="Back to channels">
                 <ArrowLeft size={16} aria-hidden="true" />
               </button>
-              <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-ink sm:grid" aria-hidden="true">
-                {detail?.visibility === "private" ? <Lock size={17} /> : <Hash size={18} />}
+              <span className="hidden sm:block">
+                <IconTile icon={detail?.visibility === "private" ? Lock : Hash} tone="primary" />
               </span>
-              <div className="min-w-0 flex-1">
-                <h1 className="flex items-center gap-1.5 text-[17px] font-semibold tracking-tight">
+              <div className="min-w-0 flex-1 basis-48">
+                <h1 className="flex items-center gap-2 text-[17px] font-semibold leading-tight tracking-tight">
                   <span className="truncate">{detail?.name ?? "…"}</span>
-                  {detail?.visibility === "private" && <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-muted">Private</span>}
-                  {detail?.archived_at && <span className="rounded-full bg-sunken px-2 py-0.5 text-[11px] font-semibold text-muted">Archived</span>}
+                  {detail?.visibility === "private" && <StatusPill tone="muted">Private</StatusPill>}
+                  {detail?.archived_at && <StatusPill tone="muted">Archived</StatusPill>}
                 </h1>
-                <p className="truncate text-[13px] text-muted">{detail?.topic || (detail ? `${detail.member_count} ${detail.member_count === 1 ? "member" : "members"}` : "")}</p>
+                {detail && (
+                  <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
+                    {detail.topic && (
+                      <>
+                        <span className="truncate">{detail.topic}</span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
+                    <span className="shrink-0 whitespace-nowrap">
+                      {detail.member_count} {detail.member_count === 1 ? "member" : "members"}
+                    </span>
+                  </p>
+                )}
               </div>
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
               {detail?.my_role && !detail.archived_at && (
-                <label className={`${pillButton} cursor-pointer gap-1.5 pr-1.5`} title="How much of this channel you are notified about">
+                <label className={`${pillButton} cursor-pointer gap-1.5 pr-2 text-muted hover:text-ink`} title="How much of this channel you are notified about">
                   {detail.my_notify === "none" ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}
                   <span className="sr-only">Notify me about this channel</span>
                   <select
-                    className="cursor-pointer bg-transparent text-[13px] font-medium outline-none"
+                    className="cursor-pointer bg-transparent text-[13px] font-medium text-ink outline-none"
                     value={detail.my_notify ?? "all"}
                     onChange={(event) => {
                       const notify = event.target.value as ChannelNotify;
@@ -529,7 +559,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 </label>
               )}
               {detail && (
-                <button type="button" onClick={() => setShowMembers(!showMembers)} className={pillButton} aria-expanded={showMembers}>
+                <button type="button" onClick={() => setShowMembers(!showMembers)} className={`${pillButton} tabular-nums ${showMembers ? "border-ink/40 bg-canvas" : ""}`} aria-expanded={showMembers}>
                   <UsersRound size={14} aria-hidden="true" />
                   {detail.member_count}
                 </button>
@@ -548,6 +578,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                   Join
                 </button>
               )}
+              </div>
             </header>
 
             {showMembers && detail && (
@@ -566,21 +597,30 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
             )}
 
             {posts && posts.pinned.length > 0 && (
-              <div className="shrink-0 border-b border-line bg-note/50 px-5 py-2">
-                {posts.pinned.slice(0, 3).map((pin) => (
-                  <button key={pin.id} type="button" onClick={() => setThreadId(pin.parent_id ?? pin.id)} className="flex w-full items-center gap-2 py-0.5 text-left text-note-ink">
-                    <Pin size={12} className="shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      <span className="font-medium">{pin.author_name}:</span> {plainMentions(pin.body ?? "")}
-                    </span>
-                  </button>
-                ))}
+              <div className="flex shrink-0 items-start gap-3 border-b border-line bg-note/40 px-5 py-2.5 sm:px-6">
+                <span className="mt-0.5 shrink-0 text-[11px] font-semibold uppercase tracking-[0.09em] text-note-ink/80">Pinned</span>
+                <div className="min-w-0 flex-1">
+                  {posts.pinned.slice(0, 3).map((pin) => (
+                    <button key={pin.id} type="button" onClick={() => setThreadId(pin.parent_id ?? pin.id)} className="flex w-full items-center gap-2 rounded-lg py-0.5 text-left text-[13px] text-note-ink transition-opacity hover:opacity-80">
+                      <Pin size={12} className="shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        <span className="font-semibold">{pin.author_name}:</span> {plainMentions(pin.body ?? "")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
-            <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3">
+            <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4">
               {posts === null && <Loading />}
-              {posts !== null && ordered.length === 0 && <p className="px-2 py-8 text-center leading-relaxed text-muted">Nothing here yet. Say what this channel is for.</p>}
+              {posts !== null && ordered.length === 0 && (
+                <div className="mx-auto max-w-md px-2 py-10">
+                  <EmptyState icon={MessageSquare} title="Nothing here yet">
+                    Say what this channel is for.
+                  </EmptyState>
+                </div>
+              )}
               {ordered.map((post, index) => {
                 const before = ordered[index - 1];
                 const newDay = !before || !sameDay(before.created_at, post.created_at);
@@ -594,11 +634,17 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
               <div ref={end} />
             </div>
 
-            <div className="shrink-0 px-3 pb-3">
+            <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
               {detail?.archived_at ? (
-                <p className="rounded-2xl bg-canvas px-4 py-3 text-muted">This channel is archived. It can be read, and nothing more can be posted in it.</p>
+                <p className={NOTICE}>
+                  <Archive size={15} className="shrink-0" aria-hidden="true" />
+                  This channel is archived. It can be read, and nothing more can be posted in it.
+                </p>
               ) : !canWrite ? (
-                <p className="rounded-2xl bg-canvas px-4 py-3 text-muted">{me.demo ? "In the demo you can read every channel. Nothing is posted or saved." : "Your role can read channels and not post in them."}</p>
+                <p className={NOTICE}>
+                  <Eye size={15} className="shrink-0" aria-hidden="true" />
+                  {me.demo ? "In the demo you can read every channel. Nothing is posted or saved." : "Your role can read channels and not post in them."}
+                </p>
               ) : (
                 <Composer
                   label={`Message #${detail?.name ?? "channel"}`}
@@ -621,15 +667,19 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
 
           {threadId && (
             <aside aria-label="Thread" className={`${PANEL} flex min-w-0 flex-1 flex-col lg:max-w-md`}>
-              <header className="flex shrink-0 items-center gap-2 border-b border-line px-5 py-4">
+              <header className="flex shrink-0 items-center gap-3 border-b border-line px-5 py-4">
                 <button type="button" onClick={() => setThreadId(null)} className={`${quietButton} -ml-2 lg:hidden`} aria-label="Back to the channel">
                   <ArrowLeft size={16} aria-hidden="true" />
                 </button>
-                <h2 className="flex-1 text-lg font-medium tracking-tight">Thread</h2>
+                <IconTile icon={MessageSquare} tone="plain" size="sm" />
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[17px] font-semibold leading-tight tracking-tight">Thread</h2>
+                  {detail && <p className="mt-0.5 truncate text-[13px] text-muted">#{detail.name}</p>}
+                </div>
                 {thread && (
                   <button
                     type="button"
-                    className={quietButton}
+                    className={`${quietButton} ${thread.post.following ? "text-ink" : ""}`}
                     onClick={() =>
                       void api.followThread(threadId, !thread.post.following).then(() => {
                         toast.success(thread.post.following ? "You will not be told about new replies" : "You will be told about new replies");
@@ -646,7 +696,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 </button>
               </header>
               {thread && (
-                <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line px-3 py-1.5">
+                <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line bg-canvas/60 px-3.5 py-2">
                   {thread.replies.length > 0 && canWrite && (
                     <button type="button" className={quietButton} onClick={() => setCatchingUp(true)} disabled={catchingUp}>
                       <Sparkles size={14} className="text-primary-ink" aria-hidden="true" />
@@ -669,7 +719,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 {thread && (
                   <>
                     <Post post={thread.post} me={me} inThread canModerate={canModerate} onOpenTicket={onOpenTicket} onOpenAlert={onOpenAlert} onChanged={refresh} onFail={fail} />
-                    <p className="my-2 flex items-center gap-3 px-2 text-xs font-medium text-muted">
+                    <p className="my-3 flex items-center gap-3 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
                       {thread.replies.length} {thread.replies.length === 1 ? "reply" : "replies"}
                       <span className="h-px flex-1 bg-line" />
                     </p>
@@ -680,7 +730,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 )}
               </div>
               {canWrite && !detail?.archived_at && (
-                <div className="shrink-0 px-3 pb-3">
+                <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
                   <Composer
                     label="Reply in thread"
                     placeholder="Reply in this thread"
@@ -724,27 +774,36 @@ function NewChannel(props: { people: Mentionable[]; onBack: () => void; onCreate
     }
   }
   return (
-    <>
-      <button type="button" onClick={props.onBack} className={`${quietButton} -ml-2 mb-3`}>
-        <ArrowLeft size={14} aria-hidden="true" />
-        Back to channels
-      </button>
-      <PageHeading trail="Channels" title="New channel">
-        A place for a team, for work that crosses teams, or for one piece of work. Talking about a request in a channel never changes who owns it.
-      </PageHeading>
-      <form onSubmit={create} className={`${CARD} px-6 py-6`}>
-        <label className="block font-medium">
-          Name
-          <input className={`${fieldClass} mt-2`} value={name} onChange={(event) => setName(event.target.value)} placeholder="fulfilment" maxLength={60} required autoFocus />
-          <span className="mt-1.5 block text-xs font-normal text-muted">{shown ? `It will be called #${shown}.` : "Letters, numbers and dashes."}</span>
-        </label>
-        <label className="mt-5 block font-medium">
-          What it is for <span className="font-normal text-muted">(optional)</span>
-          <input className={`${fieldClass} mt-2`} value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="Orders that are stuck, and who is chasing them" maxLength={250} />
-        </label>
-        <fieldset className="mt-5">
-          <legend className="font-medium">Who can read it</legend>
-          <div role="radiogroup" className="mt-2 grid gap-2 sm:grid-cols-2">
+    <FormPage
+      back={{ label: "Back to channels", onClick: props.onBack }}
+      icon={Hash}
+      title="New channel"
+      description="A place for a team, for work that crosses teams, or for one piece of work. Talking about a request in a channel never changes who owns it."
+      onSubmit={create}
+      actions={
+        <>
+          <button type="button" onClick={props.onBack} className={pillButton}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || !shown} className={primaryPill}>
+            <Plus size={14} aria-hidden="true" />
+            Create channel
+          </button>
+        </>
+      }
+    >
+        <Field label="Name" hint={shown ? `It will be called #${shown}.` : "Letters, numbers and dashes."}>
+          <span className="relative block">
+            <Hash size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+            <input className={`${fieldClass} pl-8`} value={name} onChange={(event) => setName(event.target.value)} placeholder="fulfilment" maxLength={60} required autoFocus />
+          </span>
+        </Field>
+        <Field label="What it is for" optional>
+          <input className={fieldClass} value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="Orders that are stuck, and who is chasing them" maxLength={250} />
+        </Field>
+        <fieldset>
+          <legend className={FIELD_LABEL}>Who can read it</legend>
+          <div role="radiogroup" className="mt-2 grid gap-2.5 sm:grid-cols-2">
             {[
               { value: false, title: "Everyone on the team", detail: "Anyone in the workspace can read it and join." },
               { value: true, title: "Only its members", detail: "Nobody else can see that it exists." },
@@ -755,28 +814,18 @@ function NewChannel(props: { people: Mentionable[]; onBack: () => void; onCreate
                 role="radio"
                 aria-checked={isPrivate === choice.value}
                 onClick={() => setIsPrivate(choice.value)}
-                className={`rounded-2xl border px-4 py-3 text-left transition-colors ${isPrivate === choice.value ? "border-ink bg-canvas" : "border-line hover:border-line-strong"}`}
+                className={`flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors ${isPrivate === choice.value ? "border-ink bg-canvas ring-1 ring-ink" : "border-line hover:border-line-strong"}`}
               >
-                <span className="flex items-center gap-2 font-medium">
-                  {choice.value ? <Lock size={14} aria-hidden="true" /> : <Hash size={14} aria-hidden="true" />}
-                  {choice.title}
+                <IconTile icon={choice.value ? Lock : Hash} tone={isPrivate === choice.value ? "ink" : "plain"} size="sm" />
+                <span className="min-w-0">
+                  <span className="block font-semibold">{choice.title}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-muted">{choice.detail}</span>
                 </span>
-                <span className="mt-1 block text-xs leading-relaxed text-muted">{choice.detail}</span>
               </button>
             ))}
           </div>
         </fieldset>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="submit" disabled={busy || !shown} className={primaryPill}>
-            <Plus size={14} aria-hidden="true" />
-            Create channel
-          </button>
-          <button type="button" onClick={props.onBack} className={pillButton}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </>
+    </FormPage>
   );
 }
 
@@ -790,24 +839,26 @@ function Members(props: { detail: ChannelDetail; me: Me; people: Mentionable[]; 
   const mayAdd = props.canManage || (detail.visibility === "workspace" && detail.my_role !== null);
   const change = (work: Promise<ChannelDetail | void>) => work.then((next) => props.onChanged(next ?? detail), props.onFail);
   return (
-    <div className="shrink-0 border-b border-line bg-canvas px-5 py-4">
-      <ul className="flex flex-wrap gap-1.5">
+    <div className="quiet-scroll max-h-[45%] shrink-0 overflow-y-auto border-b border-line bg-canvas px-5 py-5 sm:px-6">
+      <SectionHeading icon={UsersRound} title={`Members · ${detail.members.length}`} />
+      <ul className="mt-3 flex flex-wrap gap-2">
         {detail.members.map((member) => (
-          <li key={member.id} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface py-1 pl-2.5 pr-1.5">
-            <span className="font-medium">{member.display_name}</span>
-            {member.role === "owner" && <span className="text-xs text-muted">owner</span>}
+          <li key={member.id} className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface py-1 pl-1 pr-2 shadow-card">
+            <PersonAvatar name={member.display_name} small />
+            <span className="text-[13px] font-medium">{member.display_name}</span>
+            {member.role === "owner" && <StatusPill tone="muted">owner</StatusPill>}
             {props.canManage && member.id !== me.membership_id && (
-              <button type="button" aria-label={`Remove ${member.display_name}`} className="grid size-5 place-items-center rounded-full text-muted hover:bg-ink/10 hover:text-ink" onClick={() => void change(api.setChannelMember(detail.id, { membership_id: member.id, remove: true }))}>
+              <button type="button" aria-label={`Remove ${member.display_name}`} className="-mr-0.5 grid size-6 place-items-center rounded-lg text-muted transition-colors hover:bg-danger-soft hover:text-danger" onClick={() => void change(api.setChannelMember(detail.id, { membership_id: member.id, remove: true }))}>
                 <X size={12} aria-hidden="true" />
               </button>
             )}
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
         {mayAdd && candidates.length > 0 && (
           <>
-            <select aria-label="Someone to add" className={`${fieldClass} h-9 w-auto!`} value={adding} onChange={(event) => setAdding(event.target.value)}>
+            <select aria-label="Someone to add" className={`${fieldClass} h-9 w-auto! rounded-full`} value={adding} onChange={(event) => setAdding(event.target.value)}>
               <option value="">Add someone…</option>
               {candidates.map((entry) => (
                 <option key={entry.id} value={entry.id}>
@@ -823,7 +874,7 @@ function Members(props: { detail: ChannelDetail; me: Me; people: Mentionable[]; 
         <span className="ml-auto flex flex-wrap items-center gap-2">
           {confirming === "leave" ? (
             <>
-              <span className="text-muted">Leave #{detail.name}?</span>
+              <span className="text-[13px] text-muted">Leave #{detail.name}?</span>
               <button type="button" className={darkPill} onClick={() => void api.leaveChannel(detail.id).then(() => props.onChanged(null), props.onFail)}>
                 Leave
               </button>
@@ -833,7 +884,7 @@ function Members(props: { detail: ChannelDetail; me: Me; people: Mentionable[]; 
             </>
           ) : confirming === "archive" ? (
             <>
-              <span className="text-muted">Archive it? It can still be read.</span>
+              <span className="text-[13px] text-muted">Archive it? It can still be read.</span>
               <button type="button" className={darkPill} onClick={() => void api.updateChannel(detail.id, { archived: true }).then(() => props.onChanged(null), props.onFail)}>
                 Archive
               </button>

@@ -10,6 +10,7 @@ import {
   Hash,
   ChartColumn,
   BookOpen,
+  CircleCheck,
   Building2,
   Siren,
   Bell,
@@ -33,7 +34,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Conversation, WAITING_ON_LABEL } from "../components/Conversation.tsx";
-import { NavHeading, NavItem, PANEL, railIcon } from "../components/Rail.tsx";
+import { NavHeading, NavItem, PANEL, RAIL, railIcon } from "../components/Rail.tsx";
+import { EmptyState, IconTile } from "../components/SettingsKit.tsx";
+import { LIST_CARD } from "../components/DeskKit.tsx";
 import {
   api,
   can,
@@ -52,7 +55,7 @@ import {
 import { BRAND_NAME, BrandMark, siteUrl } from "../lib/brand.tsx";
 import { dueLabel, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
-import { Avatar, IconButton, pillButton, primaryPill, QueueTag } from "../lib/ui.tsx";
+import { Avatar, IconButton, initialsOf, pillButton, primaryPill, QueueTag } from "../lib/ui.tsx";
 import { onLive } from "../lib/live.ts";
 import { Preferences } from "./Preferences.tsx";
 import type { SettingsSection } from "./Settings.tsx";
@@ -237,7 +240,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
 
       <nav
         aria-label="Inbox views"
-        className={`shrink-0 flex-col rounded-[1.75rem] bg-stage transition-[width] duration-200 lg:flex ${
+        className={`${RAIL} transition-[width] duration-200 lg:flex ${
           collapsed ? "w-[4.5rem] items-center p-3" : "w-60 p-4"
         } ${selectedId ? "hidden" : "flex"}`}
       >
@@ -325,16 +328,16 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
         </div>
 
         <div
-          className={`mt-4 flex items-center rounded-2xl border border-line bg-surface ${
+          className={`mt-4 flex items-center rounded-2xl border border-line bg-surface shadow-card ${
             collapsed ? "flex-col gap-1 p-1.5" : "gap-2.5 p-2.5"
           }`}
         >
-          <span title={collapsed ? me.display_name : undefined}>
-            <Avatar name={me.display_name} tone="ink" />
+          <span title={collapsed ? me.display_name : undefined} className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink text-xs font-semibold tracking-tight text-white">
+            <span aria-hidden="true">{initialsOf(me.display_name)}</span>
           </span>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium leading-tight">{me.display_name}</p>
+              <p className="truncate text-sm font-semibold leading-tight">{me.display_name}</p>
               <p className="mt-0.5 truncate text-xs text-muted">{me.role_name}</p>
             </div>
           )}
@@ -352,14 +355,21 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
         className={`${PANEL} w-full shrink-0 flex-col md:flex md:w-80 ${selectedId ? "hidden" : "flex"}`}
       >
         <header className="px-5 pb-4 pt-6">
-          <div className="flex items-baseline justify-between gap-3">
-            <h1 className="truncate text-[1.375rem] font-medium leading-tight tracking-tight">{heading}</h1>
-            {tickets && <span className="shrink-0 text-xs tabular-nums text-muted">{tickets.length}</span>}
+          <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">
+            {filter.kind === "search" ? "Search" : filter.kind === "team" ? "Team queue" : "Inbox"}
+          </p>
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <h1 className="truncate text-[1.5rem] font-semibold leading-tight tracking-[-0.025em]">{heading}</h1>
+            {tickets && (
+              <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-stage px-2 text-xs font-semibold tabular-nums text-muted">
+                {tickets.length}
+              </span>
+            )}
           </div>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-[13px] text-muted">
             {filter.kind === "search" ? "Includes resolved tickets" : "Sorted by next response due"}
           </p>
-          <label className="mt-4 flex h-10 items-center gap-2.5 rounded-xl border border-line bg-canvas px-3 transition-colors focus-within:border-ink focus-within:bg-surface">
+          <label className="mt-4 flex h-10 items-center gap-2.5 rounded-full border border-transparent bg-stage px-4 transition-colors focus-within:border-line-strong focus-within:bg-surface">
             <Search size={15} className="shrink-0 text-muted" aria-hidden="true" />
             <input
               type="search"
@@ -367,15 +377,23 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
               onChange={(event) => setSearchText(event.target.value)}
               placeholder="Search tickets or references"
               aria-label="Search tickets"
-              className="bare w-full min-w-0 bg-transparent outline-none placeholder:text-muted"
+              className="bare w-full min-w-0 bg-transparent text-[14px] outline-none placeholder:text-muted"
             />
           </label>
         </header>
-        <ul className="quiet-scroll flex-1 space-y-1 overflow-y-auto px-3 pb-3">
-          {tickets === null && <li><Loading /></li>}
+        <ul className="quiet-scroll flex-1 space-y-1 overflow-y-auto border-t border-line px-3 py-3">
+          {tickets === null && (
+            <li className="py-6">
+              <Loading />
+            </li>
+          )}
           {tickets?.length === 0 && (
-            <li className="px-3 py-10 text-center text-muted">
-              {filter.kind === "search" ? "No tickets match." : "Nothing here. This queue is clear."}
+            <li className="px-2 py-4">
+              <EmptyState
+                icon={filter.kind === "search" ? Search : CircleCheck}
+                tone={filter.kind === "search" ? "muted" : "good"}
+                title={filter.kind === "search" ? "No tickets match." : "Nothing here. This queue is clear."}
+              />
             </li>
           )}
           {tickets?.map((ticket) => (
@@ -387,9 +405,9 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
             />
           ))}
         </ul>
-        {(pages.length > 0 || nextCursor) && <nav aria-label="Inbox pages" className="flex justify-between p-3">
-          <button disabled={!pages.length} onClick={() => {setNextCursor(null); setTickets(null); setPages(p => p.slice(0,-1));}}>Previous page</button>
-          <button disabled={!nextCursor} onClick={() => {if (nextCursor) {setTickets(null); setNextCursor(null); setPages(p => [...p,nextCursor]);}}}>Next page</button>
+        {(pages.length > 0 || nextCursor) && <nav aria-label="Inbox pages" className="flex justify-between gap-2 border-t border-line px-4 py-3">
+          <button className={`${pillButton} h-8 px-3.5 text-[13px] disabled:opacity-40`} disabled={!pages.length} onClick={() => {setNextCursor(null); setTickets(null); setPages(p => p.slice(0,-1));}}>Previous page</button>
+          <button className={`${pillButton} h-8 px-3.5 text-[13px] disabled:opacity-40`} disabled={!nextCursor} onClick={() => {if (nextCursor) {setTickets(null); setNextCursor(null); setPages(p => [...p,nextCursor]);}}}>Next page</button>
         </nav>}
       </section>
 
@@ -449,12 +467,10 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
             {selectedId ? (
               <Loading />
             ) : (
-              <div>
-                <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-sunken text-muted">
-                  <MessageSquare size={20} aria-hidden="true" />
-                </span>
-                <p className="mt-4 text-lg font-medium tracking-tight">Select a conversation</p>
-                <p className="mx-auto mt-1 max-w-xs leading-relaxed text-muted">
+              <div className="flex flex-col items-center">
+                <IconTile icon={MessageSquare} tone="plain" size="lg" />
+                <p className="mt-5 text-lg font-semibold tracking-tight">Select a conversation</p>
+                <p className="mx-auto mt-1.5 max-w-xs text-[14px] leading-relaxed text-muted">
                   Its timeline and the facts your application verified appear here.
                 </p>
               </div>
@@ -488,7 +504,7 @@ function BillingNotice({ me, onChoosePlan }: { me: Me; onChoosePlan: () => void 
   return (
     <div
       role="status"
-      className={`flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-2xl px-4 py-2.5 text-center ${
+      className={`flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded-2xl px-5 py-3 text-center text-[13px] ${
         urgent ? "bg-ink text-white" : "bg-primary-soft text-primary-ink"
       }`}
     >
@@ -579,22 +595,21 @@ function Welcome(props: { me: Me; onOpenSettings: (section?: SettingsSection) =>
   const steps = employeeDesk ? employeeSteps : customerSteps;
   return (
     <div className="quiet-scroll flex flex-1 items-center justify-center overflow-y-auto p-8">
-      <div className="w-full max-w-xl">
-        <h2 className="text-3xl font-medium leading-tight tracking-tight">
+      <div className="w-full max-w-2xl">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Get started</p>
+        <h2 className="mt-1 text-[1.75rem] font-semibold leading-tight tracking-[-0.03em]">
           {employeeDesk ? "Employee support is on" : `Welcome to ${props.me.workspace.name}`}
         </h2>
-        <p className="mt-2 text-base leading-relaxed text-muted">
+        <p className="mt-2 text-[15px] leading-relaxed text-muted">
           {employeeDesk ? "No employee requests yet. Here is how to get the desk ready." : "Your inbox is empty. Here is how to get your first request into it."}
         </p>
-        <ol className="mt-8 space-y-3">
-          {steps.map((step) => (
-            <li key={step.title} className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-5 shadow-card">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-sunken">
-                <step.icon size={18} aria-hidden="true" />
-              </span>
+        <ol className={`mt-8 ${LIST_CARD}`}>
+          {steps.map((step, index) => (
+            <li key={step.title} className="flex flex-wrap items-center gap-4 px-6 py-5">
+              <IconTile icon={step.icon} tone={index === 0 ? "primary" : "plain"} />
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-[15px] font-semibold tracking-tight">{step.title}</p>
-                <p className="mt-0.5 leading-relaxed text-muted">{step.detail}</p>
+                <p className="mt-0.5 text-[14px] leading-relaxed text-muted">{step.detail}</p>
               </div>
               <div className="shrink-0">{step.action}</div>
             </li>
@@ -630,14 +645,14 @@ function DeskSwitch({ desk, collapsed }: { desk: Desk; collapsed: boolean }) {
     );
   }
   return (
-    <div role="tablist" aria-label="Desk" className="mt-3 grid grid-cols-2 gap-1 rounded-xl bg-ink/[0.06] p-1">
+    <div role="tablist" aria-label="Desk" className="mt-3 grid grid-cols-2 gap-1 rounded-full bg-ink/[0.06] p-1">
       {options.map((option) => (
         <button
           key={option.id}
           role="tab"
           aria-selected={desk === option.id}
           onClick={() => go(option.id)}
-          className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors ${
+          className={`flex h-8 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors ${
             desk === option.id ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
           }`}
         >

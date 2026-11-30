@@ -1,17 +1,23 @@
-import { ArrowLeft, Contact, Hash, Pencil, Search, UsersRound } from "lucide-react";
+import { ArrowLeft, Contact, Hash, LifeBuoy, Pencil, Search, UserRoundPen, UsersRound } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { DESK_PAGE, DeskHeader, FilterChips, Meta, Toolbar } from "../components/DeskKit.tsx";
+import { NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
+import { CARD_BAND, EmptyState, FIELD_LABEL, Field, FormPage, IconTile, SETTINGS_CARD, StatusPill } from "../components/SettingsKit.tsx";
 import { api, ApiError, can, type DirectoryPerson, type DirectoryTeam, type Me } from "../lib/api.ts";
 import { DESK_LABEL } from "../lib/desk.ts";
 import { toast } from "../lib/toast.tsx";
-import { Avatar, fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
+import { Avatar, fieldClass, pillButton, primaryPill, QueueTag } from "../lib/ui.tsx";
 
 // The directory: who is on the team, what each person looks after, who works
 // each queue and who to go to when its work is stuck.
 
-const CARD = "rounded-3xl border border-line bg-surface shadow-card";
 const longDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+
+/** A quiet chip for something a person looks after that is not a queue: a service, or what they administer. */
+function Tag({ children }: { children: string }) {
+  return <span className="inline-flex max-w-full items-center truncate rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">{children}</span>;
+}
 
 interface Props {
   me: Me;
@@ -61,6 +67,7 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
     [teams, word],
   );
   const mine = people?.find((person) => person.id === me.membership_id) ?? null;
+  const awayCount = (people ?? []).filter((person) => person.away_until).length;
 
   return (
     <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
@@ -76,7 +83,7 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
       </nav>
 
       <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
-        <div className="mx-auto max-w-4xl px-5 py-8 sm:px-10 sm:py-12">
+        <div className={DESK_PAGE}>
           {editing && mine ? (
             <ProfileForm
               person={mine}
@@ -94,108 +101,200 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
                 <ArrowLeft size={15} aria-hidden="true" />
                 Inbox
               </button>
-              <PageHeading trail="Directory" title="Who to ask">
-                Who is on the team, what each person looks after, who works each queue, and who to go to when its work is stuck.
-              </PageHeading>
-
-              <div className="mb-5 flex flex-wrap items-center gap-2">
-                <div role="tablist" aria-label="Show" className="flex gap-1.5 md:hidden">
-                  {(["people", "teams"] as const).map((entry) => (
-                    <button key={entry} role="tab" aria-selected={view === entry} onClick={() => setView(entry)} className={`h-9 rounded-full border px-3.5 font-medium capitalize ${view === entry ? "border-ink bg-ink text-white" : "border-line-strong"}`}>
-                      {entry}
+              <DeskHeader
+                icon={Contact}
+                eyebrow="Directory"
+                title="Who to ask"
+                description="Who is on the team, what each person looks after, who works each queue, and who to go to when its work is stuck."
+                actions={
+                  mine && (
+                    <button type="button" className={pillButton} onClick={() => setEditing(true)}>
+                      <Pencil size={14} aria-hidden="true" />
+                      My details
                     </button>
-                  ))}
-                </div>
-                <label className="relative min-w-0 flex-1 basis-56">
-                  <span className="sr-only">Search the directory</span>
-                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
-                  <input className={`${fieldClass} pl-9`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="A name, a queue, or what someone looks after" />
-                </label>
-                {mine && (
-                  <button type="button" className={pillButton} onClick={() => setEditing(true)}>
-                    <Pencil size={14} aria-hidden="true" />
-                    My details
-                  </button>
-                )}
-              </div>
+                  )
+                }
+              />
+
+              <FilterChips
+                className="mb-4 md:hidden"
+                label="Show"
+                value={view}
+                onChange={setView}
+                items={[
+                  { id: "people", label: "People", count: people?.length ?? null },
+                  { id: "teams", label: "Teams", count: teams.length || null },
+                ]}
+              />
+
+              <label className="relative mb-5 block">
+                <span className="sr-only">Search the directory</span>
+                <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden="true" />
+                <input className={`${fieldClass} h-11 rounded-2xl pl-10`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="A name, a queue, or what someone looks after" />
+              </label>
 
               {people === null && <Loading />}
 
-              {view === "people" && (
-                <ul className="grid gap-3 sm:grid-cols-2">
-                  {shownPeople.map((person) => (
-                    <li key={person.id} className={`${CARD} flex items-start gap-3 px-5 py-4`}>
-                      <Avatar name={person.display_name} tone={person.id === me.membership_id ? "primary" : "plain"} size="lg" />
-                      <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-center gap-x-2 font-semibold">
-                          <span className="truncate">{person.display_name}</span>
-                          {person.away_until && <span className="rounded-full bg-note px-2 py-0.5 text-[11px] font-semibold text-note-ink">Away until {longDay(person.away_until)}</span>}
-                        </p>
-                        <p className="text-xs text-muted">
-                          {person.role_name} · {person.desks.map((desk) => DESK_LABEL[desk]).join(" and ")}
-                        </p>
-                        {person.responsibilities && <p className="mt-1.5 leading-snug">{person.responsibilities}</p>}
-                        <dl className="mt-2 space-y-1 text-xs">
-                          {person.queues.length > 0 && <Fact label="Queues" value={person.queues.join(", ")} />}
-                          {person.services.length > 0 && <Fact label="Services" value={person.services.join(", ")} />}
-                          {person.administers.length > 0 && <Fact label="Administers" value={person.administers.join(", ")} />}
-                        </dl>
-                      </div>
-                    </li>
-                  ))}
-                  {people !== null && shownPeople.length === 0 && <li className="text-muted">Nobody matches.</li>}
-                </ul>
+              {view === "people" && people !== null && (
+                <>
+                  <Toolbar>
+                    <span className="font-semibold text-ink">
+                      {shownPeople.length} {shownPeople.length === 1 ? "person" : "people"}
+                    </span>
+                    {awayCount > 0 && !word && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{awayCount} away</span>
+                      </>
+                    )}
+                  </Toolbar>
+                  <ul className="grid gap-3 sm:grid-cols-2">
+                    {shownPeople.map((person) => {
+                      const isMe = person.id === me.membership_id;
+                      return (
+                        <li key={person.id} className={`${SETTINGS_CARD} flex flex-col px-5 py-5`}>
+                          <div className="flex items-start gap-3.5">
+                            <Avatar name={person.display_name} tone={isMe ? "primary" : "plain"} size="lg" />
+                            <div className="min-w-0 flex-1">
+                              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="truncate text-[15px] font-semibold tracking-tight">{person.display_name}</span>
+                                {isMe && <StatusPill tone="muted">You</StatusPill>}
+                              </p>
+                              <Meta>{[person.role_name, person.desks.map((desk) => DESK_LABEL[desk]).join(" and ")]}</Meta>
+                            </div>
+                          </div>
+                          {person.away_until && (
+                            <div className="mt-3">
+                              <StatusPill tone="warn" dot>
+                                Away until {longDay(person.away_until)}
+                              </StatusPill>
+                            </div>
+                          )}
+                          {person.responsibilities && <p className="mt-3 text-[14px] leading-relaxed">{person.responsibilities}</p>}
+                          {(person.queues.length > 0 || person.services.length > 0 || person.administers.length > 0) && (
+                            <dl className="mt-4 space-y-3 border-t border-line pt-4">
+                              {person.queues.length > 0 && (
+                                <TagGroup label="Queues">
+                                  {person.queues.map((queue) => (
+                                    <QueueTag key={queue} name={queue} color={null} />
+                                  ))}
+                                </TagGroup>
+                              )}
+                              {person.services.length > 0 && (
+                                <TagGroup label="Services">
+                                  {person.services.map((service) => (
+                                    <Tag key={service}>{service}</Tag>
+                                  ))}
+                                </TagGroup>
+                              )}
+                              {person.administers.length > 0 && (
+                                <TagGroup label="Administers">
+                                  {person.administers.map((entry) => (
+                                    <Tag key={entry}>{entry}</Tag>
+                                  ))}
+                                </TagGroup>
+                              )}
+                            </dl>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {shownPeople.length === 0 && (
+                    <EmptyState icon={Search} title="Nobody matches.">
+                      Try a first name, a queue, or something someone looks after.
+                    </EmptyState>
+                  )}
+                </>
               )}
 
-              {view === "teams" && (
-                <ul className="space-y-3">
-                  {shownTeams.map((team) => (
-                    <li key={team.id} className={`${CARD} px-5 py-4`}>
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="flex flex-wrap items-center gap-2 font-semibold">
-                            {team.name}
-                            <span className="rounded-md bg-sunken px-1.5 py-0.5 text-[11px] font-medium text-muted">{DESK_LABEL[team.desk]}</span>
-                            {team.is_fallback && <span className="rounded-md bg-sunken px-1.5 py-0.5 text-[11px] font-medium text-muted">Catches everything else</span>}
-                          </p>
-                          {team.description && <p className="mt-0.5 text-muted">{team.description}</p>}
+              {view === "teams" && people !== null && (
+                <>
+                  <Toolbar>
+                    <span className="font-semibold text-ink">
+                      {shownTeams.length} {shownTeams.length === 1 ? "team" : "teams"}
+                    </span>
+                  </Toolbar>
+                  <ul className="space-y-3">
+                    {shownTeams.map((team) => (
+                      <li key={team.id} className={SETTINGS_CARD}>
+                        <div className={`flex flex-wrap items-start justify-between gap-4 ${CARD_BAND}`}>
+                          <div className="flex min-w-0 flex-1 basis-72 items-start gap-4">
+                            <IconTile icon={UsersRound} tone="plain" />
+                            <div className="min-w-0">
+                              <p className="flex flex-wrap items-center gap-2">
+                                <span className="text-[15px] font-semibold tracking-tight">{team.name}</span>
+                                <StatusPill tone="muted">{DESK_LABEL[team.desk]}</StatusPill>
+                                {team.is_fallback && <StatusPill tone="primary">Catches everything else</StatusPill>}
+                              </p>
+                              {team.description && <p className="mt-1 text-[14px] leading-relaxed text-muted">{team.description}</p>}
+                            </div>
+                          </div>
+                          {team.channel && (
+                            <button type="button" className={pillButton} onClick={() => onOpenChannel(team.channel!.id)}>
+                              <Hash size={14} aria-hidden="true" />
+                              {team.channel.name}
+                            </button>
+                          )}
                         </div>
-                        {team.channel && (
-                          <button type="button" className={pillButton} onClick={() => onOpenChannel(team.channel!.id)}>
-                            <Hash size={14} aria-hidden="true" />
-                            {team.channel.name}
-                          </button>
-                        )}
-                      </div>
-                      <dl className="mt-3 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <dt className="text-xs text-muted">When its work is stuck, go to</dt>
-                          <dd className="font-medium">
-                            {can(me, "settings.manage") ? (
-                              <select
-                                aria-label={`Escalation contact for ${team.name}`}
-                                className="h-8 rounded-lg border border-line bg-surface px-2 font-medium"
-                                value={team.lead_id ?? ""}
-                                onChange={(event) => void api.setQueueLead(team.id, event.target.value || null).then(load, fail)}
-                              >
-                                <option value="">Nobody named</option>
-                                {(people ?? []).map((person) => (
-                                  <option key={person.id} value={person.id}>
-                                    {person.display_name}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              (team.lead_name ?? <span className="font-normal text-muted">Nobody named</span>)
-                            )}
-                          </dd>
-                        </div>
-                        <Fact label="Members" value={team.members.length > 0 ? team.members.map((member) => member.name).join(", ") : "Nobody yet"} />
-                      </dl>
-                    </li>
-                  ))}
-                  {people !== null && shownTeams.length === 0 && <li className="text-muted">No team matches.</li>}
-                </ul>
+                        <dl className={`grid gap-6 border-t border-line sm:grid-cols-2 ${CARD_BAND}`}>
+                          <div className="min-w-0">
+                            <dt className={`${FIELD_LABEL} flex items-center gap-1.5`}>
+                              <LifeBuoy size={12} aria-hidden="true" />
+                              When its work is stuck, go to
+                            </dt>
+                            <dd className="mt-2.5">
+                              {can(me, "settings.manage") ? (
+                                <select
+                                  aria-label={`Escalation contact for ${team.name}`}
+                                  className={`${fieldClass} font-medium`}
+                                  value={team.lead_id ?? ""}
+                                  onChange={(event) => void api.setQueueLead(team.id, event.target.value || null).then(load, fail)}
+                                >
+                                  <option value="">Nobody named</option>
+                                  {(people ?? []).map((person) => (
+                                    <option key={person.id} value={person.id}>
+                                      {person.display_name}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : team.lead_name ? (
+                                <span className="flex items-center gap-2.5">
+                                  <Avatar name={team.lead_name} size="sm" />
+                                  <span className="font-semibold">{team.lead_name}</span>
+                                </span>
+                              ) : (
+                                <span className="text-[13px] text-muted">Nobody named</span>
+                              )}
+                            </dd>
+                          </div>
+                          <div className="min-w-0">
+                            <dt className={FIELD_LABEL}>Members · {team.members.length}</dt>
+                            <dd className="mt-2.5">
+                              {team.members.length > 0 ? (
+                                <ul className="flex flex-wrap gap-1.5">
+                                  {team.members.map((member) => (
+                                    <li key={member.id} className="inline-flex items-center gap-1.5 rounded-full bg-stage py-0.5 pl-0.5 pr-2.5 text-xs font-medium">
+                                      <Avatar name={member.name} size="sm" />
+                                      {member.name}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : (
+                                <span className="text-[13px] text-muted">Nobody yet</span>
+                              )}
+                            </dd>
+                          </div>
+                        </dl>
+                      </li>
+                    ))}
+                  </ul>
+                  {shownTeams.length === 0 && (
+                    <EmptyState icon={Search} title="No team matches.">
+                      Try a team's name, its lead, or one of its members.
+                    </EmptyState>
+                  )}
+                </>
               )}
             </>
           )}
@@ -205,11 +304,11 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
   );
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function TagGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex gap-2">
-      <dt className="shrink-0 text-muted">{label}</dt>
-      <dd className="min-w-0">{value}</dd>
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+      <dt className={`${FIELD_LABEL} w-24 shrink-0`}>{label}</dt>
+      <dd className="flex min-w-0 flex-1 flex-wrap gap-1.5">{children}</dd>
     </div>
   );
 }
@@ -231,33 +330,30 @@ function ProfileForm(props: { person: DirectoryPerson; onBack: () => void; onSav
     }
   }
   return (
-    <>
-      <button type="button" onClick={props.onBack} className={`${quietButton} -ml-2 mb-3`}>
-        <ArrowLeft size={14} aria-hidden="true" />
-        Back to the directory
-      </button>
-      <PageHeading trail="Directory" title="My details">
-        What your teammates see beside your name when they are working out who to ask.
-      </PageHeading>
-      <form onSubmit={save} className={`${CARD} max-w-xl px-6 py-6`}>
-        <label className="block font-medium">
-          What I look after <span className="font-normal text-muted">(optional)</span>
-          <input className={`${fieldClass} mt-2`} value={responsibilities} onChange={(event) => setResponsibilities(event.target.value)} placeholder="Refunds and chargebacks" maxLength={200} autoFocus />
-        </label>
-        <label className="mt-5 block font-medium">
-          Away until <span className="font-normal text-muted">(optional)</span>
-          <input type="date" className={`${fieldClass} mt-2`} value={away} min={new Date().toISOString().slice(0, 10)} onChange={(event) => setAway(event.target.value)} />
-          <span className="mt-1.5 block text-xs font-normal leading-relaxed text-muted">Shown beside your name until the end of that day. It does not move your requests or change who is told about them.</span>
-        </label>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button type="submit" disabled={busy} className={primaryPill}>
-            Save
-          </button>
+    <FormPage
+      back={{ label: "Back to the directory", onClick: props.onBack }}
+      icon={UserRoundPen}
+      title="My details"
+      description="What your teammates see beside your name when they are working out who to ask."
+      onSubmit={save}
+      note="Seen by everyone on the team, in the directory."
+      actions={
+        <>
           <button type="button" onClick={props.onBack} className={pillButton}>
             Cancel
           </button>
-        </div>
-      </form>
-    </>
+          <button type="submit" disabled={busy} className={primaryPill}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <Field label="What I look after" optional>
+        <input className={fieldClass} value={responsibilities} onChange={(event) => setResponsibilities(event.target.value)} placeholder="Refunds and chargebacks" maxLength={200} autoFocus />
+      </Field>
+      <Field label="Away until" optional hint="Shown beside your name until the end of that day. It does not move your requests or change who is told about them.">
+        <input type="date" className={fieldClass} value={away} min={new Date().toISOString().slice(0, 10)} onChange={(event) => setAway(event.target.value)} />
+      </Field>
+    </FormPage>
   );
 }
