@@ -91,6 +91,10 @@ interface Props {
 
 export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activityWaiting, alertsWaiting, onOpenAlerts, onOpenActivity, onOpenChannels, onOpenDirectory, onOpenReports, onOpenKnowledge, onOpenIncidents, onOpenCustomers }: Props) {
   const [filter, setFilter] = useState<TicketFilter>({ kind: "view", view: "all" });
+  const [pages, setPages] = useState<string[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const cursor = pages.at(-1);
+  const refreshId = useRef(0);
   const [searchText, setSearchText] = useState("");
   const [tickets, setTickets] = useState<InboxTicket[] | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -136,12 +140,15 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   );
 
   const refresh = useCallback(async () => {
+    const id = ++refreshId.current;
     try {
       const [list, nextCounts, ticket] = await Promise.all([
-        api.tickets(filter),
+        api.tickets(filter, cursor),
         api.counts(),
         selectedId ? api.ticket(selectedId) : null,
       ]);
+      if (id !== refreshId.current) return;
+      setNextCursor(list.next_cursor ?? null);
       setTickets(list.tickets);
       setCounts(nextCounts);
       setDetail(ticket);
@@ -149,10 +156,11 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
     } catch (caught) {
       handleError(caught);
     }
-  }, [filter, selectedId, handleError]);
+  }, [filter, cursor, selectedId, handleError]);
 
   useEffect(() => {
     void refresh();
+    return () => { refreshId.current++; };
   }, [refresh]);
 
   useEffect(() => {
@@ -184,7 +192,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   useEffect(() => {
     const query = searchText.trim();
     const timer = window.setTimeout(() => {
-      if (query.length >= 2) setFilter({ kind: "search", query });
+      if (query.length >= 2) { setPages([]); setNextCursor(null); setFilter({ kind: "search", query }); }
       else setFilter((current) => (current.kind === "search" ? { kind: "view", view: "all" } : current));
     }, 250);
     return () => window.clearTimeout(timer);
@@ -202,6 +210,8 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   }
 
   function choose(next: TicketFilter) {
+    setPages([]);
+    setNextCursor(null);
     setSearchText("");
     setFilter(next);
   }
@@ -369,6 +379,10 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
             />
           ))}
         </ul>
+        {(pages.length > 0 || nextCursor) && <nav aria-label="Inbox pages" className="flex justify-between p-3">
+          <button disabled={!pages.length} onClick={() => {setNextCursor(null); setTickets(null); setPages(p => p.slice(0,-1));}}>Previous page</button>
+          <button disabled={!nextCursor} onClick={() => {if (nextCursor) {setTickets(null); setNextCursor(null); setPages(p => [...p,nextCursor]);}}}>Next page</button>
+        </nav>}
       </section>
 
       <div className={`${PANEL} min-w-0 flex-1 ${selectedId ? "flex" : "hidden md:flex"}`}>
