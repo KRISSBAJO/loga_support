@@ -1,0 +1,19 @@
+name: Deploy API to Hoist staging
+on:
+  push:
+    branches: [release/logasupport-pilot]
+    paths-ignore:
+      - '.github/workflows/hoist-staging.yml'
+permissions: {}
+concurrency:
+  group: hoist-staging-API
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Queue staging release
+        env:
+          HOIST_DEPLOY_URL: ${{ secrets.HOIST_STAGING_API_DEPLOY_URL }}
+        run: curl --fail --silent --show-error --output /dev/null --max-time 45 --request POST "$HOIST_DEPLOY_URL"
