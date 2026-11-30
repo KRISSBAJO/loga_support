@@ -10,8 +10,6 @@ import { Logo } from '../ui/Logo';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 interface NavProps {
-  onInbox?: () => void;
-  onExplore?: () => void;
   theme: Theme;
   onToggleTheme: () => void;
 }

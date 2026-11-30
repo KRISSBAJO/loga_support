@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { useTheme } from './hooks/useTheme';
 import { AiLoop } from './components/sections/AiLoop';
@@ -22,8 +22,8 @@ function MobileDetails({ label, children }: { label: string; children: ReactNode
   );
 }
 export function App() {
-  const [inboxVisit, setInboxVisit] = useState(0);
-  const [demoVisit, setDemoVisit] = useState(window.location.hash === '#ticket-demo' ? 1 : 0);
+  // A link straight to #ticket-demo opens the hero on its routing view.
+  const demoVisit = window.location.hash === '#ticket-demo' ? 1 : 0;
   const { theme, toggle } = useTheme();
 
   return (
@@ -34,10 +34,10 @@ export function App() {
       >
         Skip to content
       </a>
-      <Nav onInbox={() => setInboxVisit(count => count + 1)} onExplore={() => setDemoVisit(count => count + 1)} theme={theme} onToggleTheme={toggle} />
+      <Nav theme={theme} onToggleTheme={toggle} />
       <main id="main">
-        <Hero key={demoVisit} demoVisit={demoVisit} />
-        <Audiences key={inboxVisit} />
+        <Hero demoVisit={demoVisit} />
+        <Audiences />
         <MobileDetails label="Compare verified and unverified tickets"><VerifiedVsClaimed /></MobileDetails>
         <MobileDetails label="Explore workspace tools"><Features /></MobileDetails>
         <AiLoop />
