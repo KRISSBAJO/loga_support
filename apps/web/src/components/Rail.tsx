@@ -28,8 +28,8 @@ export function NavHeading(props: { collapsed?: boolean; children: ReactNode; ac
   // Collapsed, a group is marked by a hairline instead of its name.
   if (props.collapsed) return <div className="mx-auto my-3 h-px w-6 bg-line-strong" aria-hidden="true" />;
   return (
-    <div className="flex items-baseline justify-between gap-2 px-3 pb-2 pt-7">
-      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted">{props.children}</p>
+    <div className="flex items-baseline justify-between gap-2 px-2.5 pb-1.5 pt-5">
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{props.children}</p>
       {props.action && (
         <button onClick={props.action.onClick} className="text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline">
           {props.action.label}
@@ -47,7 +47,8 @@ export function NavItem(props: {
   active: boolean;
   onClick: () => void;
 }) {
-  const tone = props.active ? "bg-primary text-on-primary" : "text-ink/75 hover:bg-surface hover:text-ink";
+  // Compact rows: the one that is open is a soft grey bar, as in most tools people already know.
+  const tone = props.active ? "bg-ink/[0.09] text-ink" : "text-ink/80 hover:bg-ink/[0.05] hover:text-ink";
   if (props.collapsed) {
     return (
       <button
@@ -55,9 +56,9 @@ export function NavItem(props: {
         aria-current={props.active ? "page" : undefined}
         aria-label={props.count ? `${props.label}, ${props.count}` : props.label}
         title={props.label}
-        className={`relative mx-auto grid size-10 place-items-center rounded-xl transition-colors ${tone}`}
+        className={`relative mx-auto grid size-9 place-items-center rounded-lg transition-colors ${tone}`}
       >
-        <props.icon size={18} aria-hidden="true" />
+        <props.icon size={17} aria-hidden="true" />
         {props.count !== null && props.count > 0 && (
           <span className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-ink px-1 text-[10px] font-semibold leading-none tabular-nums text-white">
             {props.count}
@@ -70,9 +71,9 @@ export function NavItem(props: {
     <button
       onClick={props.onClick}
       aria-current={props.active ? "page" : undefined}
-      className={`flex h-10 w-full items-center gap-3 rounded-xl px-3 text-left font-medium transition-colors ${tone}`}
+      className={`flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium transition-colors ${tone}`}
     >
-      <props.icon size={17} className="shrink-0" aria-hidden="true" />
+      <props.icon size={16} className="shrink-0" aria-hidden="true" />
       <span className="truncate">{props.label}</span>
       {props.count !== null && (
         <span className={`ml-auto text-xs tabular-nums ${props.active ? "font-semibold" : "text-muted"}`}>{props.count}</span>

@@ -246,7 +246,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
 
         <div className={`quiet-scroll min-h-0 flex-1 overflow-y-auto ${collapsed ? "w-full" : "-mx-1 px-1"}`}>
           <NavHeading collapsed={collapsed}>Inbox</NavHeading>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {VIEWS.map((item) => (
               <NavItem
                 key={item.view}
@@ -268,7 +268,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
               >
                 Team queues
               </NavHeading>
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {counts.teams.map((team) => (
                   <NavItem
                     key={team.id}
@@ -285,7 +285,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           )}
 
           <NavHeading collapsed={collapsed}>Team</NavHeading>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <NavItem collapsed={collapsed} icon={AtSign} label="Activity" count={activityWaiting > 0 ? activityWaiting : null} active={false} onClick={onOpenActivity} />
             <NavItem collapsed={collapsed} icon={BellRing} label="Alerts" count={alertsWaiting > 0 ? alertsWaiting : null} active={false} onClick={onOpenAlerts} />
             <NavItem collapsed={collapsed} icon={Hash} label="Channels" count={null} active={false} onClick={() => onOpenChannels()} />
@@ -293,7 +293,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           </div>
 
           <NavHeading collapsed={collapsed}>Workspace</NavHeading>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {me.desk === "customer" && (
               <NavItem collapsed={collapsed} icon={Building2} label="Customers" count={null} active={false} onClick={onOpenCustomers} />
             )}
