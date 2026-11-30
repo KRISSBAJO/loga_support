@@ -15,7 +15,7 @@ RUN pnpm install --frozen-lockfile --filter @logaxp/worker...
 COPY --chown=node:node packages/db packages/db
 COPY --chown=node:node apps/worker apps/worker
 
-RUN chmod -R a+rX packages/db apps/worker && test -f packages/db/src/migrate.ts
+RUN chmod a+r package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json && chmod -R a+rX packages/db apps/worker && test -f packages/db/src/migrate.ts
 ENV NODE_ENV=production
 USER node
 WORKDIR /app/apps/worker
