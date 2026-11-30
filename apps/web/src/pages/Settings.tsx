@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy } from "lucide-react";
+import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -28,6 +28,8 @@ import { WebhooksSettings } from "./settings/Webhooks.tsx";
 import { ConnectedAppsSettings } from "./settings/ConnectedApps.tsx";
 import { SlackSettings } from "./settings/Slack.tsx";
 import { SupportAccessSettings } from "./settings/SupportAccess.tsx";
+import { OnCallSettings } from "./settings/OnCall.tsx";
+import { ReachSettings } from "./settings/Reach.tsx";
 
 const KIND_LABEL: Record<string, string> = { api_key: "API key", signing_secret: "Signing secret" };
 type CredentialKind = "api_key" | "signing_secret";
@@ -75,6 +77,8 @@ const ALL_SECTIONS = [
   { id: "applications", group: "Integrations", needs: "developer.manage", label: "Applications", icon: Plug },
   { id: "webhooks", group: "Integrations", needs: "developer.manage", label: "Webhooks", icon: Webhook },
   { id: "channel-apps", group: "Integrations", needs: "developer.manage", label: "Apps and alerts", icon: BellRing },
+  { id: "on-call", group: "Integrations", needs: "developer.manage", label: "On call", icon: PhoneCall },
+  { id: "notifications", group: "Integrations", needs: "developer.manage", label: "Notifications", icon: BellDot },
   { id: "slack", group: "Integrations", needs: "developer.manage", label: "Slack", icon: MessagesSquare },
   { id: "widget", group: "Integrations", needs: "settings.manage", label: "Widget", icon: AppWindow },
   { id: "usage", group: "Plan", needs: "billing.manage", label: "Usage", icon: Gauge },
@@ -254,6 +258,10 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <ConnectedAppsSettings me={me} onError={fail} />
           ) : section === "slack" ? (
             <SlackSettings me={me} onError={fail} />
+          ) : section === "on-call" ? (
+            <OnCallSettings me={me} onError={fail} />
+          ) : section === "notifications" ? (
+            <ReachSettings me={me} onError={fail} />
           ) : section === "applications" ? (
             <>
               <PageHeading trail={`${me.workspace.name} / Settings`} title="Connected applications">

@@ -873,17 +873,96 @@ These are the same settings the web desk shows, so a change on the phone shows t
 }] }
 ```
 
-`route` is `push_web`, `push_mobile` or `email` today (`sms`, `whatsapp` and `teams` are reserved). `status` is `sent` (handed to the provider), `failed`, `held` (the person asked for quiet) or `skipped` (a setting, or nowhere to send it); `reason` is a sentence that can be shown as it is.
+`route` is `push_web`, `push_mobile`, `email`, `sms`, `whatsapp` or `teams`. For a text, `device` names the service that carried it. `status` is `sent` (handed to the provider), `failed`, `held` (the person asked for quiet) or `skipped` (a setting, or nowhere to send it); `reason` is a sentence that can be shown as it is.
+
+### A phone number, and being texted
+
+A person can also be texted, by SMS or WhatsApp, about the kinds they choose (by default only escalations). Nothing is texted to a number until its owner has typed back a code sent to it.
+
+```
+POST /v1/staff/notifications/phone          { "phone": "+234 801 234 5678" }
+-> 200 { "phone": "+2348012345678", "sent_by": "sms" | "whatsapp" }
+
+POST /v1/staff/notifications/phone/verify   { "code": "482913" }
+-> 200 (the settings, as below)
+
+DELETE /v1/staff/notifications/phone        -> 200 (the settings)
+```
+
+`422 not_a_phone_number` unless it has a country code. `429 code_just_sent` within a minute of the last code. `422 text_not_set_up` when the server has no text service, `422 text_turned_off` when the workspace has turned texts off, `502 code_not_sent` with the service's reason when the text could not be sent. Verifying: `422 wrong_code`, `422 code_expired` after ten minutes, `429 too_many_tries` after five wrong codes (ask for a new one).
+
+The settings in `GET /v1/staff/notifications/settings` now also carry:
+
+```
+"phone": "+2348012345678" | null,  "phone_verified": true,
+"text_route": "off" | "sms" | "whatsapp",
+"text_kinds": ["escalation"],
+"text_available": { "sms": true, "whatsapp": false },
+"workspace": { "mandatory_kinds": ["escalation"], "urgent_always_breaks": true, "text_allowed": true }
+```
+
+`PUT` takes `text_route` and `text_kinds` (`422 phone_not_confirmed` if the number is not confirmed). Offer only the routes `text_available` says exist, and hide the whole section when `workspace.text_allowed` is false.
+
+`workspace` is what an administrator has decided for everyone. Show a kind in `mandatory_kinds` as on and not changeable, and "escalations get through" as on and not changeable when `urgent_always_breaks` is true. The server applies these whatever the person's own settings say.
+
+### Who is on call
+
+`GET /v1/agent/oncall` (anyone on the team):
+
+```json
+{ "schedules": [{
+  "id": "...", "name": "Production", "shift_days": 7, "starts_at": "...",
+  "on_call": { "id": "...", "name": "Kemi" } | null,
+  "until": "2026-12-07T00:00:00.000Z",
+  "next": { "id": "...", "name": "Tunde" } | null,
+  "members": [{ "id": "...", "name": "Tunde", "active": true }],
+  "overrides": [{ "id": "...", "membership_id": "...", "name": "Tunde", "starts_at": "...", "ends_at": "...", "reason": "Kemi is away" | null }]
+}] }
+```
+
+Good for a "you are on call until Monday" line. Keeping rotas and chains is administration, done in the web desk.
+
+A page is an ordinary notification of kind `escalation` (section above: `priority: high`, `channelId: urgent`) that opens an alert. Acknowledging the alert (section 10) stops the chain, so make that one tap from the alert.
 
 ### What is pushed today
 
 Mentions, replies in a conversation the person is in, things handed to them, escalations (an alert nobody acknowledged, a reply about to be late) and reminders they set: everything that makes a line in Activity. A new alert in a channel the person merely belongs to is not pushed unless it mentions or is handed to them.
 
-## 15. Not available yet
+## 15. Home summary
+
+`GET /v1/agent/home` is one call for a home screen. It is a convenience over calls described above, read as the person asking on the desk in `x-desk`, by the same rules: what they cannot open is not counted and not shown.
+
+```json
+{
+  "me": { "membership_id": "...", "display_name": "Tunde Bello", "first_name": "Tunde" },
+  "workspace": { "name": "Omoshow", "timezone": "Africa/Lagos" },
+  "counts": { "mine": 7, "waiting": 3, "unassigned": 4, "due_soon": 2, "unread": 5, "alerts": 1 },
+  "next": [{ "id": "...", "reference": "OMO-1042", "subject": "...", "desk": "customer", "priority": "normal", "assignee_id": "...",
+             "customer_name": "Maya Brooks", "team_name": "Payments", "next_response_due_at": "..." , "due": "overdue", "updated_at": "..." }],
+  "unassigned": [ ...the same shape, up to 3... ],
+  "alerts": [{ "id": "...", "title": "API is down", "severity": "critical", "service": "api", "fired_at": "...", "escalated": false, "app_name": "Grafana" }],
+  "on_call": { "me": [{ "schedule_id": "...", "schedule_name": "Production", "until": "..." }],
+               "others": [{ "schedule_id": "...", "schedule_name": "Secondary", "name": "Kemi", "until": "..." }] },
+  "activity": [ ...up to 3 unread lines, the shape of section 7... ],
+  "channels": [{ "id": "...", "name": "payments-help", "visibility": "workspace", "unread": 3 }],
+  "quiet": { "dnd_now": true, "dnd_until": "...", "quiet_now": false, "quiet_to": null }
+}
+```
+
+- **`counts`**: `mine` is every open request assigned to me; `waiting` is those where it is the team's turn to speak; `due_soon` is those due within the hour or already late; `unassigned` is open requests with no owner; `unread` is Activity; `alerts` is alerts firing with nobody on them.
+- **`next`**: mine and waiting on the team, most pressing first, up to six. `due` is `overdue`, `soon` (within the hour), `later`, or `null` when the request has no target.
+- **`alerts`**: firing and unacknowledged, worst first, up to three. `counts.alerts` may be larger. Acknowledge with section 10's call.
+- **`on_call.me`** is empty when I am not on call for any rota.
+- **`channels`**: channels with something unread, busiest first, up to eight. A channel I have muted is left out.
+- **`quiet`**: `dnd_until` is set only while a pause is on; `quiet_to` (`"07:00"`, workspace time) only while it is within quiet hours. Resume a pause with `PUT /v1/staff/notifications/settings` `{ "dnd_minutes": 0 }`.
+
+Refresh it on any stream event (section 13) and on pull to refresh.
+
+## 16. Not available yet
 
 So nobody builds against something that is not there:
 
-- **On-call schedules, escalation chains, SMS, WhatsApp and Microsoft Teams** as ways to be reached are the next phase. Nothing in section 14 changes shape when they arrive: they are more `route` values.
+- **Keeping rotas, chains, the workspace's notification policy and Microsoft Teams** is administration, done in the web desk under Settings (`/v1/admin/oncall/...`, `/v1/admin/escalation-policies`, `/v1/admin/notification-policy`). Not part of this contract; ask if the mobile app needs them.
 - **A badge count in the push itself.** Set it from the unread count.
 - **Rich or actionable notifications** (reply or acknowledge from the lock screen) are not built.
 - **A bearer token for staff.** Sign-in is the cookie described above.
