@@ -17,7 +17,7 @@ jobs:
         env:
           HOIST_TOKEN: ${{ secrets.HOIST_STAGING_DEPLOY_TOKEN }}
         run: |
-          curl --fail --silent --show-error --max-time 45 --request POST \
+          curl --fail --silent --show-error --max-time 45 --json '{}' \
             --header "Authorization: Bearer $HOIST_TOKEN" \
             https://app.hoiststack.com/api/v1/services/69591acf-669c-45bc-a715-df996d3986c9/deployments \
             | jq -er '.data.id'
