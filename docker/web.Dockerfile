@@ -9,6 +9,8 @@ RUN pnpm --filter @logaxp/web build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY --from=build /app/apps/web/dist/ /usr/share/nginx/html/
-COPY docker/web.conf.template /etc/nginx/templates/default.conf.template
+COPY --chmod=0444 docker/web.conf.template /opt/web.conf.template
 ENV PORT=8080
 EXPOSE 8080
+ENTRYPOINT []
+CMD ["sh","-ec","envsubst '$PORT $API_HOST' < /opt/web.conf.template > /tmp/web.conf && exec nginx -c /tmp/web.conf -g 'daemon off;'"]
