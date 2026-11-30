@@ -188,3 +188,45 @@ select:focus-visible:not(.bare) {
     animation: none;
   }
 }
+
+/* The loading sign: the mark's three pieces light in turn, and a baton runs along a track. */
+@keyframes relay-piece {
+  0%, 100% { opacity: 0.28; }
+  18%, 46% { opacity: 1; }
+}
+@keyframes relay-baton {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+@keyframes relay-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(196 167 255 / 0.55); }
+  60% { box-shadow: 0 0 0 10px rgb(196 167 255 / 0); }
+}
+.relay-piece {
+  animation: relay-piece 1.35s ease-in-out infinite;
+}
+.relay-piece-2 {
+  animation-delay: 0.22s;
+}
+.relay-piece-3 {
+  animation-delay: 0.44s;
+}
+.relay-baton {
+  animation: relay-baton 1.35s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+.relay-tile {
+  animation: relay-glow 1.35s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .relay-piece,
+  .relay-baton,
+  .relay-tile {
+    animation: none;
+  }
+  .relay-piece {
+    opacity: 1;
+  }
+  .relay-track {
+    display: none;
+  }
+}

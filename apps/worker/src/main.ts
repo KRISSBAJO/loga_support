@@ -1,4 +1,4 @@
-import { applyRetention, deliverSlackMessage, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
+import { applyRetention, deliverSlackMessage, fireDueReminders, purgeDueWorkspaces, tendAlerts, type DeliverSlackPayload, remindApprovers, refreshDemoWorkspace, recheckCustomDomains, recheckSendingDomains, recordSlaBreaches, runTimedAutomations, sweepAbandonedUploads, warnOfDueResponses } from "@logaxp/db";
 import { sendAsCompany } from "./sendAsCompany.ts";
 import type { NotifyApproverPayload } from "@logaxp/db";
 import { notifyApprover } from "./notifyApprover.ts";
@@ -145,6 +145,8 @@ const runner = await run({
       if (lapsed > 0) helpers.logger.warn(`${lapsed} sending address(es) stopped being used: their DNS record has gone`);
     },
     [JOBS.tendAlerts]: async (_payload, helpers) => {
+      const reminded = await fireDueReminders(appPool);
+      if (reminded > 0) helpers.logger.info(`${reminded} reminder(s) came due`);
       const changed = await tendAlerts(appPool);
       if (changed > 0) helpers.logger.info(`alerts: ${changed} escalated, resolved after going quiet, or announced after planned work`);
     },
@@ -171,6 +173,9 @@ const runner = await run({
       if (removed > 0) helpers.logger.info(`removed ${removed} upload(s) that were never sent`);
     },
     [JOBS.applyRetention]: async (_payload, helpers) => {
+      // Workspaces an operator asked to have deleted, a week ago or more, and still suspended.
+      const purged = await purgeDueWorkspaces(appPool, store);
+      if (purged.length > 0) helpers.logger.warn(`deleted ${purged.length} workspace(s) at an operator's request: ${purged.join(", ")}`);
       const removed = await applyRetention(appPool, store);
       if (removed.requests > 0) {
         helpers.logger.info(`retention removed the content of ${removed.requests} request(s), ${removed.files} file(s), ${removed.customers} customer(s)`);

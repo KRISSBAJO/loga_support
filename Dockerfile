@@ -7,6 +7,7 @@ COPY apps/api/package.json apps/api/
 RUN pnpm install --frozen-lockfile --filter @logaxp/api...
 COPY packages/db packages/db
 COPY apps/api apps/api
+RUN chmod a+r package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json && chmod -R a+rX packages/db apps/api
 ENV NODE_ENV=production API_HOST=0.0.0.0
 USER node
 WORKDIR /app/apps/api

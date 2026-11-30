@@ -1,4 +1,5 @@
 import { ArrowUpRight, BriefcaseBusiness, ClipboardList, FileUp, IdCard, Lock, Plus, Stamp, Trash2, TriangleAlert, Wrench } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Dialog } from "../../components/Dialog.tsx";
 import { Eyebrow, PageHeading } from "../../components/Rail.tsx";
@@ -128,7 +129,7 @@ export function ServicesSettings({ me, onError, onChanged }: SectionProps) {
         its service.
       </PageHeading>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
       {overview && !overview.enabled && (
         <TurnOn
           me={me}
@@ -601,7 +602,7 @@ export function EmployeesSettings({ me, onError, onChanged }: SectionProps) {
         email: there is no password to manage.
       </PageHeading>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
       {overview && !overview.enabled && (
         <TurnOn
           me={me}

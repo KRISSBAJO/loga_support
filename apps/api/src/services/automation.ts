@@ -1,5 +1,6 @@
 import type { AutomationAction, AutomationConditions, AutomationTrigger, Tx } from "@logaxp/db";
 import { DomainError } from "../lib/errors.ts";
+import { recordVersion } from "./workflows.ts";
 
 // Managing automation rules. The engine that runs them is in the shared
 // package (packages/db/src/automation.ts), because the worker runs it too.
@@ -57,6 +58,7 @@ async function check(tx: Tx, desk: string, input: RuleInput): Promise<void> {
 }
 
 const SUMMARY = `r.id, r.name, r.enabled, r.mode, r.trigger, r.wait_hours, r.conditions, r.actions, r.created_at, r.updated_at,
+  (SELECT max(v.version) FROM automation_rule_versions v WHERE v.rule_id = r.id) AS version,
   (SELECT count(*)::int FROM automation_runs x WHERE x.rule_id = r.id AND x.outcome = 'applied' AND x.created_at > now() - interval '7 days') AS applied_7d,
   (SELECT count(*)::int FROM automation_runs x WHERE x.rule_id = r.id AND x.outcome = 'would_apply' AND x.created_at > now() - interval '7 days') AS would_apply_7d,
   (SELECT count(*)::int FROM automation_runs x WHERE x.rule_id = r.id AND x.outcome = 'skipped_loop' AND x.created_at > now() - interval '7 days') AS stopped_7d`;
@@ -91,11 +93,12 @@ export async function createRule(tx: Tx, actor: Actor, desk: "customer" | "emplo
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT COALESCE(max(position), 0) + 1 FROM automation_rules), $9) RETURNING id`,
     [actor.workspaceId, input.name, input.enabled, input.mode, input.trigger, input.wait_hours ?? null, JSON.stringify(input.conditions), JSON.stringify(input.actions), actor.membershipId],
   );
+  await recordVersion(tx, actor, rows[0]!.id, input);
   await audit(tx, actor, "automation.created", rows[0]!.id, { name: input.name, mode: input.mode });
   return getRule(tx, rows[0]!.id);
 }
 
-export async function updateRule(tx: Tx, actor: Actor, desk: "customer" | "employee", id: string, input: RuleInput) {
+export async function updateRule(tx: Tx, actor: Actor, desk: "customer" | "employee", id: string, input: RuleInput, note: string | null = null) {
   const before = await tx.query<{ mode: string; enabled: boolean }>("SELECT mode, enabled FROM automation_rules WHERE id = $1 FOR UPDATE", [id]);
   if (!before.rows[0]) throw notFound();
   await check(tx, desk, input);
@@ -104,7 +107,8 @@ export async function updateRule(tx: Tx, actor: Actor, desk: "customer" | "emplo
     [id, input.name, input.enabled, input.mode, input.trigger, input.wait_hours ?? null, JSON.stringify(input.conditions), JSON.stringify(input.actions)],
   );
   // Going live, or being switched off, is what someone will ask about later.
-  await audit(tx, actor, "automation.updated", id, { name: input.name, mode: input.mode, enabled: input.enabled, was: before.rows[0] });
+  const version = await recordVersion(tx, actor, id, input, note);
+  await audit(tx, actor, "automation.updated", id, { name: input.name, mode: input.mode, enabled: input.enabled, was: before.rows[0], version, ...(note ? { note } : {}) });
   return getRule(tx, id);
 }
 

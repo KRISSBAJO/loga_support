@@ -1,4 +1,5 @@
 import { toast } from "../../lib/toast.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { Inbox, Layers, Pencil, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Dialog } from "../../components/Dialog.tsx";
@@ -80,7 +81,7 @@ export function QueuesSettings({ me, onError }: { me: Me; onError: (caught: unkn
         />
       )}
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
 
       {overview && (
         <>

@@ -1,4 +1,5 @@
 import { ArrowLeft, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api, type RoleCatalogEntry, type RoleSummary, type RolesOverview } from "../../lib/api.ts";
@@ -56,7 +57,7 @@ export function RolesSettings({ onError }: { onError: (caught: unknown) => void 
         New role
       </button>
 
-      {overview === null && <p className="text-muted">Loading…</p>}
+      {overview === null && <Loading />}
       {overview && (
         <ul className="space-y-3">
           {[...overview.built_in, ...overview.roles].map((role) => {

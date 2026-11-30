@@ -1,4 +1,5 @@
 import { ArrowLeft, ChartColumn, ListChecks } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Dialog } from "../components/Dialog.tsx";
 import { Eyebrow, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -128,7 +129,7 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
               {failed}
             </p>
           )}
-          {!report && !failed && <p className="text-muted">Loading…</p>}
+          {!report && !failed && <Loading />}
 
           {report && totals && (
             <div className="space-y-6">
@@ -478,7 +479,7 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
     >
       <div className="quiet-scroll mt-6 max-h-[55vh] overflow-y-auto">
         {failed && <p className="text-danger">The list could not be loaded.</p>}
-        {!result && !failed && <p className="text-muted">Loading…</p>}
+        {!result && !failed && <Loading />}
         {result && result.requests.length === 0 && <p className="text-muted">None in this period.</p>}
         {result && result.requests.length > 0 && (
           <ul>

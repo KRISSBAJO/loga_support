@@ -1,4 +1,5 @@
 import { ArrowLeft, AppWindow, Pencil } from "lucide-react";
+import { Loading } from "../../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
 import { api } from "../../lib/api.ts";
@@ -90,7 +91,7 @@ export function WidgetSitesSettings({ onError }: { onError: (caught: unknown) =>
         Where your help center may be shown inside another site's page. Your help center at its own address is not affected.
       </PageHeading>
 
-      {sites === undefined && <p className="text-muted">Loading…</p>}
+      {sites === undefined && <Loading />}
 
       {sites !== undefined && (
         <section className={`${CARD} flex flex-wrap items-start gap-5 px-6 py-6`}>

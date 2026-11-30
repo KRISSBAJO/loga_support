@@ -1,7 +1,8 @@
-import { ArrowLeft, AtSign, Bell, Check, Clock, Lock, MessageSquare, UserRoundCheck } from "lucide-react";
+import { AlarmClock, ArrowLeft, AtSign, Bell, Check, Clock, Lock, MessageSquare, UserRoundCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, type ActivityFilter, type ActivityItem, type Me } from "../lib/api.ts";
+import { discovery, laterChoices } from "../lib/discovery.ts";
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { pillButton, quietButton } from "../lib/ui.tsx";
@@ -16,7 +17,7 @@ const FILTERS: { id: ActivityFilter; label: string }[] = [
   { id: "mentions", label: "Mentions" },
   { id: "assigned", label: "Assigned and due" },
 ];
-const ICON = { mention: AtSign, reply: MessageSquare, assigned: UserRoundCheck, escalation: Clock };
+const ICON = { mention: AtSign, reply: MessageSquare, assigned: UserRoundCheck, escalation: Clock, reminder: AlarmClock };
 
 /** "Amaka", "Amaka and Tunde", "Amaka and 2 others". */
 function who(actors: string[]): string {
@@ -29,6 +30,10 @@ function who(actors: string[]): string {
 function headline(item: ActivityItem): string {
   const place = item.where?.type === "channel" ? `in #${item.where.channel_name}` : item.where?.type === "ticket" ? `on ${item.where.reference}` : "";
   const many = item.events > 1;
+  if (item.kind === "reminder") {
+    const about = item.where?.type === "ticket" ? item.where.reference : item.where?.type === "alert" || item.where?.type === "incident" ? item.where.title : item.where?.type === "channel" ? `a thread in #${item.where.channel_name}` : "something";
+    return `You asked to be reminded of ${about}`;
+  }
   if (item.where?.type === "alert") {
     return item.kind === "escalation" ? `Nobody has acknowledged an alert: ${item.where.title}` : `${who(item.actors) || "Someone"} gave you an alert: ${item.where.title}`;
   }
@@ -60,6 +65,8 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
   const [filter, setFilter] = useState<ActivityFilter>("unread");
   const [items, setItems] = useState<ActivityItem[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
+  // The line whose "remind me" choices are showing.
+  const [putting, setPutting] = useState<string | null>(null);
 
   const fail = useCallback(
     (error: unknown) => {
@@ -165,6 +172,7 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
                       <button type="button" onClick={() => open(item)} className="block w-full text-left">
                         <span className={`block leading-snug ${item.read ? "" : "font-semibold"}`}>{headline(item)}</span>
                         {item.where?.type === "ticket" && <span className="mt-0.5 block truncate text-muted">{item.where.subject}</span>}
+                        {item.note && <span className="mt-1 block rounded-lg bg-note px-2.5 py-1.5 text-note-ink">{item.note}</span>}
                         {item.excerpt && <span className="mt-1 block truncate rounded-lg bg-canvas px-2.5 py-1.5 text-muted">{item.excerpt}</span>}
                       </button>
                     ) : (
@@ -174,7 +182,33 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
                       </p>
                     )}
                     <p className="mt-1.5 text-xs text-muted">{timeAgo(item.updated_at)}</p>
+                    {putting === item.id && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {laterChoices().map((choice) => (
+                          <button
+                            key={choice.label}
+                            type="button"
+                            className={pillButton}
+                            onClick={() =>
+                              void discovery.snooze(item.id, choice.at.toISOString()).then(() => {
+                                toast.success(`It will come back ${choice.label.toLowerCase()}`);
+                                setPutting(null);
+                                changed();
+                              }, fail)
+                            }
+                          >
+                            {choice.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
+                  {item.accessible && !item.read && (
+                    <button type="button" className={`${quietButton} shrink-0`} aria-expanded={putting === item.id} title="Put it aside and be reminded later. Nothing about the request changes." onClick={() => setPutting(putting === item.id ? null : item.id)}>
+                      <AlarmClock size={13} aria-hidden="true" />
+                      Later
+                    </button>
+                  )}
                   <button type="button" className={`${quietButton} shrink-0`} onClick={() => void mark([item.id], item.read)}>
                     {item.read ? "Mark unread" : "Mark read"}
                   </button>

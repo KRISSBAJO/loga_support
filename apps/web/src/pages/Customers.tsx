@@ -1,4 +1,5 @@
 import { ArrowLeft, Building2, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { api, ApiError, can, type Me, type Organization, type OrganizationDetail } from "../lib/api.ts";
@@ -86,7 +87,7 @@ export function Customers({ me, onBack, onSessionExpired }: Props) {
                 </button>
               </div>
 
-              {organizations === null && <p className="text-muted">Loading…</p>}
+              {organizations === null && <Loading />}
               {organizations?.length === 0 && (
                 <p className="rounded-3xl border border-dashed border-line-strong px-6 py-12 text-center text-muted">
                   {search ? `No organization matches “${search}”.` : "No organizations yet. Add one with its email domain and its people's requests gather under it."}
