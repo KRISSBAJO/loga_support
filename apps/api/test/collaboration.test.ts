@@ -448,6 +448,11 @@ describe("the directory", () => {
       teams: { id: string; name: string; lead_name: string | null; members: { id: string; name: string }[] }[];
     };
     assert.deepEqual(people.find((person) => person.id === a.id.eng)!.queues, ["Engineering"]);
+    // Each queue comes with its colour, the same one it has everywhere else in the desk.
+    const colours = (await ownerPool.query<{ name: string; color: string }>("SELECT name, color FROM teams WHERE workspace_id = $1", [a.workspaceId])).rows;
+    const engineering = colours.find((row) => row.name === "Engineering")!.color;
+    assert.deepEqual((people.find((person) => person.id === a.id.eng) as unknown as { queue_tags: { name: string; color: string }[] }).queue_tags, [{ name: "Engineering", color: engineering }]);
+    assert.equal((teams.find((team) => team.name === "Engineering") as unknown as { color: string }).color, engineering);
     assert.deepEqual(people.find((person) => person.id === a.id.admin)!.administers, ["Integrations", "Desk settings", "Billing"]);
     assert.deepEqual(people.find((person) => person.id === a.id.kemi)!.administers, []);
     assert.ok(teams.find((team) => team.name === "Engineering")!.members.some((member) => member.id === a.id.eng));

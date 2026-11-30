@@ -42,11 +42,14 @@ export function registerDirectoryApi(app: FastifyInstance, pool: Pool, config: C
           responsibilities: string | null;
           away_until: string | null;
           queues: string[];
+          queue_tags: { name: string; color: string }[];
           services: string[];
         }>(
           `SELECT m.id, m.display_name, m.role, r.name AS role_name, r.permissions AS custom, m.desks, m.responsibilities,
                   CASE WHEN m.away_until >= current_date THEN m.away_until::text END AS away_until,
                   COALESCE((SELECT array_agg(t.name ORDER BY t.name) FROM team_memberships tm JOIN teams t ON t.id = tm.team_id WHERE tm.membership_id = m.id), '{}') AS queues,
+                  -- The same queues with their colours, so they can be shown as they are everywhere else.
+                  COALESCE((SELECT json_agg(json_build_object('name', t.name, 'color', t.color) ORDER BY t.name) FROM team_memberships tm JOIN teams t ON t.id = tm.team_id WHERE tm.membership_id = m.id), '[]') AS queue_tags,
                   -- A confidential service is not named beside a person: that would say who handles it.
                   COALESCE((SELECT array_agg(s.name ORDER BY s.name) FROM service_staff ss JOIN services s ON s.id = ss.service_id
                              WHERE ss.membership_id = m.id AND NOT s.confidential AND s.archived_at IS NULL), '{}') AS services
@@ -55,7 +58,7 @@ export function registerDirectoryApi(app: FastifyInstance, pool: Pool, config: C
             ORDER BY lower(m.display_name)`,
         );
         const teams = await tx.query(
-          `SELECT t.id, t.name, t.desk, t.is_fallback, t.description, t.lead_id, lead.display_name AS lead_name,
+          `SELECT t.id, t.name, t.color, t.desk, t.is_fallback, t.description, t.lead_id, lead.display_name AS lead_name,
                   COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.display_name) ORDER BY lower(m.display_name))
                               FROM team_memberships tm JOIN staff_memberships m ON m.id = tm.membership_id AND m.deactivated_at IS NULL
                              WHERE tm.team_id = t.id), '[]') AS members,
