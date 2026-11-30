@@ -1,0 +1,75 @@
+import React, { useState } from "react";
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import type { PageData } from "./liveData";
+import { serif } from "./Editorial";
+
+type Queue = "mine" | "unassigned";
+type Props = {
+  view: Queue;
+  data: Extract<PageData, {kind: "queue"}>;
+  query: string;
+  setQuery: (value: string) => void;
+  switchQueue: (view: Queue) => void;
+  openTicket: (id: string) => void;
+  nextPage: () => void;
+};
+
+const queues = [
+  { value: "mine", label: "Assigned to me", icon: require("./account.png") },
+  { value: "unassigned", label: "Unassigned", icon: require("./inbox.png") },
+] as const;
+
+export function InboxQueue({view, data, query, setQuery, switchQueue, openTicket, nextPage}: Props) {
+  const [focused, setFocused] = useState(false);
+  const term = query.trim().toLowerCase();
+  const matches = data.tickets.filter(t => [t.reference, t.subject, t.customer_name].join(" ").toLowerCase().includes(term));
+  return <View style={s.page}>
+    <View style={s.tabs} accessibilityRole="tablist">
+      {queues.map(q => {
+        const selected = view === q.value;
+        return <Pressable key={q.value} accessibilityRole="tab" accessibilityState={{selected}}
+          onPress={() => { if (!selected) switchQueue(q.value); }}
+          style={({pressed}) => [s.tab, selected && s.activeTab, pressed && s.pressed]}>
+          <Image accessible={false} source={q.icon} style={[s.icon, selected && s.activeIcon]}/>
+          <Text style={[s.label, selected && s.activeLabel]}>{q.label}</Text>
+        </Pressable>;
+      })}
+    </View>
+    <View style={[s.search, focused && s.focused]}>
+      <View accessible={false} style={s.lens}><View style={s.handle}/></View>
+      <TextInput accessibilityLabel="Filter loaded requests by subject, customer or reference"
+        placeholder="Find a request" placeholderTextColor="#746B77" value={query} onChangeText={setQuery}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        autoCorrect={false} autoCapitalize="none" returnKeyType="search" style={s.input}/>
+      {!!query && <Pressable accessibilityRole="button" accessibilityLabel="Clear filter" onPress={()=>setQuery("")} style={s.clear}>
+        <Text style={s.cross}>×</Text></Pressable>}
+    </View>
+    {!matches.length && <View style={s.empty}>
+      <View style={s.seal}><Image accessible={false} source={require("./inbox.png")} style={s.sealIcon}/></View>
+      <Text style={s.title}>{term ? "No matching requests" : view === "mine" ? "No requests assigned to you" : "No unassigned requests"}</Text>
+      <Text style={s.hint}>{term ? "Try a subject, customer name or ticket reference." : view === "mine" ? "Pick up a request from Unassigned to see it here." : "New requests appear here until someone takes them."}</Text>
+    </View>}
+    {matches.map(t => <Pressable key={t.id} accessibilityRole="button" onPress={()=>openTicket(t.id)}
+      style={({pressed})=>[s.row, pressed && s.pressed]}>
+      <View style={s.copy}><Text style={s.meta}>{t.reference}{t.team_name ? "  ·  " + t.team_name : ""}</Text>
+        <Text style={s.subject}>{t.subject}</Text><Text style={s.name}>{t.customer_name}</Text></View>
+      <Text accessible={false} style={s.arrow}>›</Text>
+    </Pressable>)}
+    {!!data.next_cursor && <Pressable accessibilityRole="button" onPress={nextPage} style={s.next}>
+      <Text style={s.label}>Next page →</Text></Pressable>}
+  </View>;
+}
+const s = StyleSheet.create({
+  page:{gap:14}, tabs:{flexDirection:"row",padding:4,borderRadius:18,backgroundColor:"#EEE9ED"},
+  tab:{flex:1,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:7,minHeight:44,paddingHorizontal:5,borderRadius:15},
+  activeTab:{backgroundColor:"#382B3C"}, icon:{width:18,height:18,tintColor:"#655A69"},activeIcon:{tintColor:"#DECAFF"},
+  label:{fontWeight:"600",fontSize:14,color:"#514654",flexShrink:1},activeLabel:{color:"#FFFFFF"},pressed:{opacity:0.75},
+  search:{flexDirection:"row",alignItems:"center",paddingLeft:17,gap:13,minHeight:48,borderRadius:16,borderWidth:1,borderColor:"#DBD3DD",backgroundColor:"white"},
+  focused:{borderColor:"#946DB5"},lens:{width:15,height:15,borderWidth:2,borderColor:"#986AC0",borderRadius:8},
+  handle:{position:"absolute",height:2,width:7,backgroundColor:"#986AC0",right:-5,bottom:-2,transform:[{rotate:"45deg"}]},
+  input:{flex:1,minHeight:46,color:"#352B39",fontSize:16},clear:{minWidth:44,minHeight:44,alignItems:"center",justifyContent:"center"},cross:{fontSize:23,color:"#66586B"},
+  empty:{alignItems:"center",paddingHorizontal:20,paddingVertical:32,gap:9},seal:{height:52,width:52,borderRadius:18,backgroundColor:"#EEE6F8",alignItems:"center",justifyContent:"center",marginBottom:6},
+  sealIcon:{width:25,height:25,tintColor:"#74558B"},title:{fontFamily:serif,fontSize:24,color:"#352B39",textAlign:"center"},
+  hint:{fontSize:14,lineHeight:21,textAlign:"center",color:"#695E6C",maxWidth:260},row:{flexDirection:"row",alignItems:"center",paddingVertical:12,borderBottomWidth:StyleSheet.hairlineWidth,borderColor:"#DAD3DB"},
+  copy:{flex:1,gap:5},meta:{fontSize:12,color:"#75647C"},subject:{fontSize:17,fontWeight:"600",color:"#362938"},name:{color:"#605663"},arrow:{color:"#816C89",fontSize:23},next:{minHeight:44,justifyContent:"center",alignItems:"center"}
+});
