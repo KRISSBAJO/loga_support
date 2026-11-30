@@ -263,6 +263,14 @@ describe("invitations", () => {
     // Ada joins: her name is offered, and she lands in Billing.
     const link = await emailed(a, ada.id);
     assert.equal((await lookup(link.token!)).json().name, "Ada Brooks");
+    // The email is laid out: a button carries the link, which is not printed in the HTML, and her queue is named.
+    const html = link.email!.html!;
+    const url = `${config.webOrigin}/invite#token=${link.token}`;
+    assert.match(html, /Accept invitation/);
+    assert.equal(html.split(url).length - 1, 1, "the link appears once, behind the button");
+    assert.ok(html.includes(`href="${url}"`));
+    assert.ok(html.includes(queue.name), "the queue she joins is named");
+    assert.match(link.email!.text, /Accept invitation:\n\S+\/invite#token=/, "plain text still carries the link");
     const joined = await accept(link.token!, { display_name: "Ada Brooks", password: `ada-${unique()}-password` });
     assert.equal(joined.statusCode, 204, joined.body);
     const overview = (await call("GET", a.admin, "/v1/admin/queues")).json() as { queues: { id: string; member_ids: string[] }[]; members: { id: string; display_name: string }[] };
