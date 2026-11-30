@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare } from "lucide-react";
+import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -27,6 +27,7 @@ import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
 import { ConnectedAppsSettings } from "./settings/ConnectedApps.tsx";
 import { SlackSettings } from "./settings/Slack.tsx";
+import { SupportAccessSettings } from "./settings/SupportAccess.tsx";
 
 const KIND_LABEL: Record<string, string> = { api_key: "API key", signing_secret: "Signing secret" };
 type CredentialKind = "api_key" | "signing_secret";
@@ -81,6 +82,7 @@ const ALL_SECTIONS = [
   { id: "data", group: "Data and security", needs: "data.manage", label: "Your data", icon: Download },
   { id: "retention", group: "Data and security", needs: "data.manage", label: "Retention", icon: CalendarClock },
   { id: "audit", group: "Data and security", needs: "audit.view", label: "Audit log", icon: ScrollText },
+  { id: "support", group: "Data and security", needs: "admin", label: "Support access", icon: LifeBuoy },
 ] as const;
 type Section = (typeof ALL_SECTIONS)[number]["id"];
 /** The sections this person's role opens. "admin" marks the two no role can grant. */
@@ -226,6 +228,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <RetentionSettings onError={fail} />
           ) : section === "audit" ? (
             <AuditLogSettings onError={fail} />
+          ) : section === "support" ? (
+            <SupportAccessSettings me={me} onError={fail} />
           ) : section === "automation" ? (
             <AutomationSettings key={me.desk} me={me} onError={fail} />
           ) : section === "targets" ? (

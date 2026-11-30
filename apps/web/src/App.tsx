@@ -79,6 +79,8 @@ let leftDemo = false;
 export function App() {
   // undefined: still checking the session. null: signed out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  // Set when the platform has suspended this workspace: what the team is told in place of the desk.
+  const [closed, setClosed] = useState<string | null>(null);
   const [screen, setScreen] = useState<Screen>(billingReturn ? "settings" : openingRecord.alert ? "alerts" : openingRecord.incident ? "incidents" : (openingScreen ?? "inbox"));
   const [alertId, setAlertId] = useState<string | null>(openingRecord.alert);
   const [incidentId, setIncidentId] = useState<string | null>(openingRecord.incident);
@@ -121,6 +123,7 @@ export function App() {
       setMe(found);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setMe(null);
+      else if (error instanceof ApiError && error.code === "workspace_suspended") setClosed(error.message);
       else throw error;
     }
   }, []);
@@ -129,6 +132,28 @@ export function App() {
     void loadSession();
   }, [loadSession]);
 
+  if (closed) {
+    return (
+      <div className="grid h-full place-items-center bg-surface px-6 text-sm">
+        <div className="max-w-md text-center">
+          <p className="text-2xl font-medium tracking-tight">This workspace is suspended</p>
+          <p className="mt-3 leading-relaxed text-muted">{closed}</p>
+          <button
+            type="button"
+            className="mt-6 text-muted underline underline-offset-2 hover:text-ink"
+            onClick={() =>
+              void api.signOut().finally(() => {
+                setClosed(null);
+                setMe(null);
+              })
+            }
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (me === undefined) {
     return <Loading size="page" />;
   }
@@ -293,6 +318,21 @@ export function App() {
     );
   })();
 
+  if (me.support) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-note px-4 py-2 text-center text-[13px] text-note-ink" role="status">
+          <span>
+            <strong className="font-semibold">Support access to {me.workspace.name}.</strong> Read-only, with this workspace's permission. It ends by itself, and this visit is recorded in their audit log.
+          </span>
+          <button type="button" className="font-medium underline underline-offset-2 hover:no-underline" onClick={() => void api.signOut().then(() => window.location.assign("/ops"))}>
+            Leave now
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">{page}</div>
+      </div>
+    );
+  }
   if (!me.demo) return page;
   return (
     <div className="flex h-full flex-col">

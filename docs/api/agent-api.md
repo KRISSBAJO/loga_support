@@ -119,6 +119,8 @@ Decide on `code`, show `message`. `details` is present for some codes (a list of
 | 422 | various | Understood and refused, with a reason in `message`. |
 | 429 | `rate_limited` | Too many requests. |
 
+**A suspended workspace.** Every staff call, `GET /v1/staff/me` included, answers `403 workspace_suspended` with a message to show in place of the app. Nothing has been deleted; offer only sign-out.
+
 ## 4. Who am I
 
 ```http

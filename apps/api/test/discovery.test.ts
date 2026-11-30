@@ -375,6 +375,8 @@ describe("reminders", () => {
     assert.equal(((await as("kemi").get("/v1/agent/reminders")).json().reminders as unknown[]).length, 0, "nobody else sees it");
     assert.equal((await as("kemi").patch(`/v1/agent/reminders/${made.json().id}`, { done: true })).statusCode, 404);
 
+    // Reminders left due by earlier runs of this suite are fired first, so the count below is this test's own.
+    await fireDueReminders(appPool);
     assert.equal(await fireDueReminders(appPool), 0, "not yet");
     await ownerPool.query("UPDATE reminders SET due_at = now() - interval '1 minute' WHERE id = $1", [made.json().id]);
     assert.equal(await fireDueReminders(appPool), 1);

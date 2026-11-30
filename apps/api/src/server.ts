@@ -40,6 +40,7 @@ import { registerAgentApi } from "./routes/agent.ts";
 import { registerFileRoutes } from "./routes/files.ts";
 import { registerInboundApi } from "./routes/inbound.ts";
 import { registerOpsApi } from "./routes/ops.ts";
+import { registerSiteAdminApi } from "./routes/siteAdmin.ts";
 import { registerPortalApi } from "./routes/portal.ts";
 import { registerSignupApi } from "./routes/signup.ts";
 import { registerServerApi } from "./routes/serverApi.ts";
@@ -113,6 +114,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerAgentApi(app, pool, config, hub, store, ai);
   registerAdminApi(app, pool, config, store);
   registerOpsApi(app, pool, config);
+  registerSiteAdminApi(app, pool, config);
   registerPortalApi(app, pool, config);
   registerInboundApi(app, pool, config);
   registerSignupApi(app, pool, config);

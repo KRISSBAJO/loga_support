@@ -339,6 +339,22 @@ Migration `0043_discovery_automation.sql`. Tested in `apps/api/test/discovery.te
 
 **One loading sign.** `components/Loading.tsx` is used everywhere something is being fetched: the mark's three pieces light in turn. Three sizes (`page`, `block`, `inline`); still for anyone who asks for reduced motion.
 
+## Site admin
+
+For the people who run the platform, at `/ops`. It is switched on by setting `OPERATOR_ACCESS_KEY` (32 characters or more).
+
+- **Operators are named people with roles.** Owner (everything), admin (workspaces, people, trials, money), support (look, un-stick, end sessions, support access), finance (money and trials), read-only. Each signs in with their own email and password, and everything they do is recorded under their name. The shared key still opens the console, as nobody in particular with every right: it is how the first operator is made and the way back in if every account is lost. Sign in with it once, add yourself under **Operators**, then use your own account.
+- **Workspaces.** Every workspace with its plan, people, how busy it is and what it has set up. An operator can move the end of a trial, flag a workspace, keep a note about it, and suspend or reinstate it. Anything consequential asks for a reason, which is kept with the operator's name; trial changes and suspensions also appear in the workspace's own audit log.
+- **Suspension.** A suspended workspace's team is signed out at once and cannot use the desk, and nothing new is accepted from its API keys or connected apps. Nothing is deleted. The demo cannot be suspended.
+- **People.** Find anyone who works in a workspace by part of their email or name, see their workspaces, and end all their sessions (a lost laptop). It does not lock the account.
+- **Money, growth, usage.** Monthly value by currency (never added across currencies), where every workspace stands, payments that need attention, registrations and new workspaces by day, what became of trials, the busiest and the quiet workspaces, and AI, connected apps, Slack and storage by workspace.
+- **What an operator cannot see.** The console shows plans, counts and the names and emails of staff. It never shows a request, a customer or a note. Tests assert it.
+- **Support access.** Looking inside a workspace needs that workspace's permission: one of its administrators turns it on under Settings, **Support access**, for one hour to three days, and can withdraw it at any moment. An operator then gives a reason and gets a read-only look of up to two hours, never past what was allowed. They see what an administrator sees, but not private channels or confidential employee requests, and can change nothing. The membership used is never a member of the team: it is in no list, takes no seat and cannot be signed in to. The workspace sees every look, with who and why, on that settings page and in its audit log.
+
+Migration `0044_site_admin.sql`. Tested in `apps/api/test/site-admin.test.ts`.
+
+**Not built.** Changing a paying workspace's plan or refunding from the console (do that with the payment provider), two-step sign-in for operators, deleting a workspace, and a record of blocked sign-up attempts.
+
 ## Public demo
 
 "View demo" on the landing page opens `/demo` there: one question (customers, employees or both), then a list of things to look at beside a live view of each. The view is the product itself, not a recording, signed in to one demo workspace that anyone may walk round. On a small screen each topic opens in its own tab instead.
