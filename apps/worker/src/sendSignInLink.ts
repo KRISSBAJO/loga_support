@@ -1,5 +1,6 @@
 import { CUSTOM_DOMAIN_SQL, mintPortalLoginToken, withWorkspace, type Pool, type SendSignInLinkPayload } from "@logaxp/db";
 import type { EmailTransport } from "./email.ts";
+import { actionEmail } from "./emailLayout.ts";
 import { portalSignInUrl, type PortalAddress } from "./portalUrl.ts";
 
 const SIGN_IN_LINK_MINUTES = 15;
@@ -15,8 +16,8 @@ export async function sendSignInLink(
   payload: SendSignInLinkPayload,
 ): Promise<void> {
   const email = await withWorkspace(pool, payload.workspaceId, async (tx) => {
-    const { rows } = await tx.query<{ email: string | null; workspace_name: string; workspace_slug: string; custom_domain: string | null }>(
-      `SELECT c.email, w.name AS workspace_name, w.slug AS workspace_slug, ${CUSTOM_DOMAIN_SQL} AS custom_domain
+    const { rows } = await tx.query<{ email: string | null; workspace_name: string; workspace_slug: string; custom_domain: string | null; brand_color: string | null }>(
+      `SELECT c.email, w.name AS workspace_name, w.slug AS workspace_slug, ${CUSTOM_DOMAIN_SQL} AS custom_domain, w.brand_color
          FROM contacts c JOIN workspaces w ON w.id = c.workspace_id
         WHERE c.id = $1 AND c.erased_at IS NULL`,
       [payload.contactId],
@@ -33,11 +34,19 @@ export async function sendSignInLink(
         payload.desk === "employee"
           ? `Your sign-in link for the ${contact.workspace_name} employee portal`
           : `Your sign-in link for ${contact.workspace_name} support`,
-      text: [
-        `Use this link to sign in and see your requests: ${portalSignInUrl(portal, contact.workspace_slug, token, "/", payload.desk ?? "customer", contact.custom_domain)}`,
-        "",
-        `It works once and expires in ${SIGN_IN_LINK_MINUTES} minutes. If you did not ask for it, you can ignore this email.`,
-      ].join("\n"),
+      // A customer's email is the company's, in its own colour.
+      ...actionEmail({
+        brand: { name: contact.workspace_name, color: contact.brand_color },
+        preview: `Sign in to see your requests. The link works for ${SIGN_IN_LINK_MINUTES} minutes.`,
+        heading: payload.desk === "employee" ? "Sign in to the employee portal" : "Sign in to see your requests",
+        body: [
+          payload.desk === "employee"
+            ? `Here is your link to ${contact.workspace_name}'s employee portal, where you can ask for help and follow what you've asked.`
+            : `Here is your link to ${contact.workspace_name} support, where you can follow your requests and reply.`,
+        ],
+        action: { label: "Sign in", url: portalSignInUrl(portal, contact.workspace_slug, token, "/", payload.desk ?? "customer", contact.custom_domain) },
+        note: `It works once and expires in ${SIGN_IN_LINK_MINUTES} minutes. If you didn't ask for it, you can ignore this email.`,
+      }),
     };
   });
 
