@@ -967,7 +967,26 @@ PUT /v1/staff/password   { "new_password": "at least ten characters", "current_p
 
 `current_password` is required unless `needs_current` is false, which it is for half an hour after signing in with an emailed link: that is how someone who forgot their password sets a new one. `422 current_password_needed`, `422 wrong_current_password`, `400` when the new one is shorter than ten characters. On success every other session of that person is ended (a phone signed in elsewhere gets `401` on its next call and should show sign-in); the session that made the change stays in.
 
-## 17. Not available yet
+## 17. Queue colours
+
+Every queue has a colour, so a mixed list of requests can be told apart at a glance. Wherever a request carries `team_name` it now also carries `team_color`: in `GET /v1/agent/tickets`, in a single request, and in `next` and `unassigned` of the home summary (section 15). `GET /v1/agent/inbox-counts` gives each queue's `color` too.
+
+The value is one of eight names. Draw the queue's name on the soft colour in the ink colour, with the dot beside it; never the colour alone.
+
+| Name | Soft | Ink | Dot |
+|---|---|---|---|
+| `plum` | `#F1E8F7` | `#5B3A78` | `#8B5FB0` |
+| `blue` | `#E4EEFB` | `#1F4E8C` | `#3B7BD4` |
+| `teal` | `#DDF3F1` | `#0F5E59` | `#1E9C93` |
+| `green` | `#E3F4E6` | `#22613A` | `#3C9A5C` |
+| `amber` | `#FBEFD2` | `#7A5306` | `#C98A0B` |
+| `orange` | `#FCE7DA` | `#8A3F12` | `#D9702B` |
+| `rose` | `#FBE3EA` | `#8E2548` | `#D2527E` |
+| `slate` | `#ECEEF1` | `#414956` | `#7A8494` |
+
+A new queue takes the colour its workspace has used least; the catch-all queue is `slate`. An administrator can change it in the web desk. Treat an unknown name as `slate`.
+
+## 18. Not available yet
 
 So nobody builds against something that is not there:
 

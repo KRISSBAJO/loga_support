@@ -365,7 +365,7 @@ export async function listTickets(tx: Tx, filter: TicketFilter, cursor?: string)
   const { rows } = await tx.query(
     `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.priority,
             t.assignee_id, sm.display_name AS assignee_name,
-            t.team_id, tm.name AS team_name,
+            t.team_id, tm.name AS team_name, tm.color AS team_color,
             t.next_response_due_at, t.created_at, t.updated_at,
             c.display_name AS customer_name, c.email AS customer_email,
             a.name AS application_name,
@@ -403,12 +403,12 @@ export async function inboxCounts(tx: Tx, membershipId: string) {
       WHERE status = 'open'`,
     [membershipId],
   );
-  const teams = await tx.query<{ id: string; name: string; is_fallback: boolean; open_count: number }>(
-    `SELECT tm.id, tm.name, tm.is_fallback, count(t.id)::int AS open_count
+  const teams = await tx.query<{ id: string; name: string; color: string; is_fallback: boolean; open_count: number }>(
+    `SELECT tm.id, tm.name, tm.color, tm.is_fallback, count(t.id)::int AS open_count
        FROM teams tm
        LEFT JOIN tickets t
          ON t.workspace_id = tm.workspace_id AND t.team_id = tm.id AND t.status = 'open'
-      GROUP BY tm.id, tm.name, tm.is_fallback
+      GROUP BY tm.id, tm.name, tm.color, tm.is_fallback
       ORDER BY tm.is_fallback, tm.name`,
   );
   return { ...views.rows[0]!, teams: teams.rows };
@@ -418,7 +418,7 @@ export async function getTicketForAgent(tx: Tx, ticketId: string) {
   const ticketResult = await tx.query(
     `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.priority,
             t.assignee_id, sm.display_name AS assignee_name,
-            t.team_id, tm.name AS team_name,
+            t.team_id, tm.name AS team_name, tm.color AS team_color,
             t.next_response_due_at, t.first_response_at, t.resolved_at, t.resolution_reason,
             t.resolution_due_at, (t.resolution_remaining_minutes IS NOT NULL) AS resolution_paused,
             t.response_breached_at, t.resolution_breached_at,

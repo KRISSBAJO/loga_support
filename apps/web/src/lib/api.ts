@@ -59,6 +59,8 @@ export interface AdminQueue {
   id: string;
   name: string;
   description: string | null;
+  /** plum, blue, teal, green, amber, orange, rose or slate. */
+  color: string;
   /** The one queue that catches requests no topic matches. */
   is_fallback: boolean;
   open_count: number;
@@ -75,6 +77,8 @@ export interface QueuesOverview {
 export interface QueueDraft {
   name: string;
   description: string | null;
+  /** Left out, a new queue takes the colour used least. */
+  color?: string;
   member_ids: string[];
   categories: string[];
   fallback?: true;
@@ -750,6 +754,8 @@ export interface InboxTicket {
   assignee_name: string | null;
   team_id: string | null;
   team_name: string | null;
+  /** The queue's colour: plum, blue, teal, green, amber, orange, rose or slate. */
+  team_color?: string | null;
   next_response_due_at: string | null;
   priority: Priority;
   updated_at: string;
@@ -1143,7 +1149,7 @@ export interface Counts {
   mine: number;
   unassigned: number;
   waiting_on_customer: number;
-  teams: { id: string; name: string; is_fallback: boolean; open_count: number }[];
+  teams: { id: string; name: string; color: string; is_fallback: boolean; open_count: number }[];
 }
 
 export interface Member {
