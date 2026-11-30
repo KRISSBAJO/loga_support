@@ -193,6 +193,21 @@ describe("importing employees", () => {
     const audit = await ownerPool.query<{ data: object }>("SELECT data FROM audit_log WHERE workspace_id = $1 AND action = 'employees.imported' ORDER BY id", [w.workspaceId]);
     assert.deepEqual(audit.rows.map((row) => row.data), [{ added: 3, updated: 0 }, { added: 1, updated: 1 }]);
   });
+
+  test("a whole company's list goes in one go", async () => {
+    const rows = Array.from({ length: 5000 }, (_, index) => ({
+      name: `Person ${index}`,
+      email: mail(`big${index}`),
+      department: `Dept ${index % 12}`,
+      manager_email: index < 10 ? null : mail(`big${index % 10}`),
+    }));
+    const started = Date.now();
+    const imported = await staff("POST", w.admin, "/v1/admin/employees/import", { rows });
+    assert.equal(imported.statusCode, 200, imported.body);
+    assert.deepEqual(imported.json(), { added: 5000, updated: 0 });
+    console.log(`5000 employees imported in ${Date.now() - started} ms`);
+    assert.equal((await staff("POST", w.admin, "/v1/admin/employees/import", { rows: [...rows, { name: "One Too Many", email: mail("extra") }] })).statusCode, 400, "5,000 at most");
+  });
 });
 
 describe("handing approvals to a colleague while away", () => {

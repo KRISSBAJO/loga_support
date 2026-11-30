@@ -86,6 +86,18 @@ try {
     REVOKE ALL ON FUNCTION enqueue_job(text, json) FROM PUBLIC;
     GRANT EXECUTE ON FUNCTION enqueue_job(text, json) TO ${appRole};
 
+    -- The same, to run no earlier than a given time: a long list of emails goes out steadily instead of all at once.
+    CREATE OR REPLACE FUNCTION enqueue_job_at(p_identifier text, p_payload json, p_run_at timestamptz) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = public, pg_temp
+    AS $$
+    BEGIN
+      PERFORM graphile_worker.add_job(p_identifier, p_payload, run_at => p_run_at);
+    END
+    $$;
+    REVOKE ALL ON FUNCTION enqueue_job_at(text, json, timestamptz) FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION enqueue_job_at(text, json, timestamptz) TO ${appRole};
+
     -- The operations console's view of the queue. Job payloads are not
     -- returned: only which workspace a job belongs to, when it names one.
     CREATE OR REPLACE FUNCTION ops_queue_summary()

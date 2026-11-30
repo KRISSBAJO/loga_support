@@ -30,7 +30,11 @@ export function Invite() {
   useEffect(() => {
     if (!token) return setClosed(true);
     lookup ??= api.lookupInvitation(token);
-    lookup.then(setInvitation, () => setClosed(true));
+    lookup.then((found) => {
+      setInvitation(found);
+      // Invited by name: start the form with it. They can change it.
+      if (found.name) setName((current) => current || found.name!);
+    }, () => setClosed(true));
   }, [token]);
 
   async function submit(event: FormEvent) {

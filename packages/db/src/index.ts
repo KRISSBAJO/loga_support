@@ -247,6 +247,11 @@ export async function enqueueJob(tx: Tx, identifier: string, payload: object): P
   await tx.query("SELECT enqueue_job($1, $2::json)", [identifier, JSON.stringify(payload)]);
 }
 
+/** Adds a job to run no earlier than `seconds` from now. */
+export async function enqueueJobIn(tx: Tx, identifier: string, payload: object, seconds: number): Promise<void> {
+  await tx.query("SELECT enqueue_job_at($1, $2::json, now() + make_interval(secs => $3))", [identifier, JSON.stringify(payload), seconds]);
+}
+
 export interface Listener {
   stop(): Promise<void>;
 }
