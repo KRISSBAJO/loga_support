@@ -52,7 +52,7 @@ import {
 import { BRAND_NAME, BrandMark, siteUrl } from "../lib/brand.tsx";
 import { dueLabel, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
-import { Avatar, IconButton, pillButton, primaryPill } from "../lib/ui.tsx";
+import { Avatar, IconButton, pillButton, primaryPill, QueueTag } from "../lib/ui.tsx";
 import { onLive } from "../lib/live.ts";
 import { Preferences } from "./Preferences.tsx";
 import type { SettingsSection } from "./Settings.tsx";
@@ -689,22 +689,31 @@ function TicketRow({ ticket, selected, onSelect }: { ticket: InboxTicket; select
             {pressing && <span className={`mt-1.5 size-2 shrink-0 rounded-full ${ticket.priority === "urgent" ? "bg-danger" : "bg-note-ink"}`} title={`${ticket.priority} priority`} aria-label={`${ticket.priority} priority`} />}
             <span className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-tight">{ticket.subject}</span>
           </p>
-          {/* Whose turn, which queue, and who has it. */}
-          <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className={`size-1.5 shrink-0 rounded-full ${open ? WAITING_DOT[ticket.waiting_on] : "bg-verified"}`} aria-hidden="true" />
-              <span className="truncate">
-                {open ? WAITING_ON_LABEL[ticket.waiting_on] : "Resolved"}
-                {ticket.team_name ? ` · ${ticket.team_name}` : ""}
+          {/* Which queue, whose turn when it is not ours, and who has it. */}
+          <div className="mt-2 flex items-center gap-2 text-xs text-muted">
+            {ticket.team_name && (
+              <span className="min-w-0 shrink">
+                <QueueTag name={ticket.team_name} color={ticket.team_color} />
               </span>
+            )}
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              {(!open || ticket.waiting_on !== "team") && (
+                <>
+                  <span className={`size-1.5 shrink-0 rounded-full ${open ? WAITING_DOT[ticket.waiting_on] : "bg-verified"}`} aria-hidden="true" />
+                  <span className="truncate">{open ? WAITING_ON_LABEL[ticket.waiting_on] : "Resolved"}</span>
+                </>
+              )}
             </span>
             {ticket.assignee_name ? (
-              <span className="flex shrink-0 items-center gap-1.5" title={`Assigned to ${ticket.assignee_name}`}>
+              <span className="flex shrink-0 items-center" title={`Assigned to ${ticket.assignee_name}`}>
                 <span className="sr-only">Assigned to {ticket.assignee_name}</span>
                 <Avatar name={ticket.assignee_name} tone="note" size="sm" />
               </span>
             ) : (
-              <span className="shrink-0 rounded-full border border-dashed border-line-strong px-2 py-0.5 text-[11px]">Unassigned</span>
+              <span className="grid size-7 shrink-0 place-items-center rounded-full border border-dashed border-line-strong text-[10px] text-muted" title="Unassigned">
+                <span className="sr-only">Unassigned</span>
+                <span aria-hidden="true">–</span>
+              </span>
             )}
           </div>
         </div>

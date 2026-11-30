@@ -13,7 +13,7 @@ import { listChannels } from "../services/channels.ts";
 // lists it summarises: what they cannot open is not counted and not shown.
 
 const TICKET = `t.id, t.reference, t.subject, t.desk, t.priority, t.assignee_id, t.next_response_due_at, t.updated_at,
-  c.display_name AS customer_name, tm.name AS team_name,
+  c.display_name AS customer_name, tm.name AS team_name, tm.color AS team_color,
   CASE WHEN t.next_response_due_at IS NULL THEN NULL
        WHEN t.next_response_due_at <= now() THEN 'overdue'
        WHEN t.next_response_due_at <= now() + interval '60 minutes' THEN 'soon'

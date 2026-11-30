@@ -265,12 +265,13 @@ export async function queuesOverview(tx: Tx) {
     id: string;
     name: string;
     description: string | null;
+    color: QueueColor;
     is_fallback: boolean;
     open_count: number;
     member_ids: string[];
     categories: string[];
   }>(
-    `SELECT t.id, t.name, t.description, t.is_fallback,
+    `SELECT t.id, t.name, t.description, t.color, t.is_fallback,
             (SELECT count(*)::int FROM tickets k WHERE k.team_id = t.id AND k.status = 'open') AS open_count,
             COALESCE((SELECT array_agg(tm.membership_id::text) FROM team_memberships tm WHERE tm.team_id = t.id), '{}') AS member_ids,
             COALESCE((SELECT array_agg(DISTINCT r.category ORDER BY r.category)
@@ -284,9 +285,14 @@ export async function queuesOverview(tx: Tx) {
   return { queues: queues.rows, members: members.rows };
 }
 
+export const QUEUE_COLORS = ["plum", "blue", "teal", "green", "amber", "orange", "rose", "slate"] as const;
+export type QueueColor = (typeof QUEUE_COLORS)[number];
+
 export interface QueueInput {
   name?: string | undefined;
   description?: string | null | undefined;
+  /** One of QUEUE_COLORS. Left out when a queue is made, it takes the one least used. */
+  color?: QueueColor | undefined;
   memberIds?: string[] | undefined;
   /** Topics as people write them; stored as category keys. */
   categories?: string[] | undefined;
@@ -339,8 +345,8 @@ export async function createQueue(tx: Tx, actor: Actor, input: QueueInput & { na
     // A savepoint, so a duplicate name does not poison the surrounding transaction.
     await tx.query("SAVEPOINT new_queue");
     created = await tx.query<{ id: string }>(
-      "INSERT INTO teams (workspace_id, name, description) VALUES ($1, $2, $3) RETURNING id",
-      [actor.workspaceId, input.name, input.description ?? null],
+      "INSERT INTO teams (workspace_id, name, description, color) VALUES ($1, $2, $3, $4) RETURNING id",
+      [actor.workspaceId, input.name, input.description ?? null, input.color ?? null],
     );
   } catch (error) {
     if ((error as { code?: string }).code === "23505") {
@@ -375,6 +381,7 @@ export async function updateQueue(tx: Tx, actor: Actor, queueId: string, input: 
       throw error;
     }
   }
+  if (input.color !== undefined) await tx.query("UPDATE teams SET color = $2 WHERE id = $1", [queueId, input.color]);
   await applyQueue(tx, actor, queueId, input);
   await audit(tx, actor, "queue.updated", { type: "team", id: queueId }, { fields: Object.keys(input) });
 }

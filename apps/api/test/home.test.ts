@@ -184,3 +184,37 @@ describe("the home summary", () => {
     assert.deepEqual([other.counts, other.alerts, other.on_call, other.next], [{ mine: 0, waiting: 0, unassigned: 0, due_soon: 0, unread: 0, alerts: 0 }, [], { me: [], others: [] }, []]);
   });
 });
+
+describe("a colour for each queue", () => {
+  type Queue = { id: string; name: string; color: string; is_fallback: boolean };
+  const queues = async (): Promise<Queue[]> => (await as("admin").get("/v1/admin/queues")).json().queues;
+
+  test("a new queue takes the colour used least, the catch-all is grey, and an administrator can change it", async () => {
+    assert.deepEqual((await queues()).map((queue) => [queue.name, queue.color]), [["General", "slate"]]);
+    const made: string[] = [];
+    for (const name of ["Payments", "Events", "Access"]) {
+      const created = await as("admin").post("/v1/admin/queues", { name });
+      assert.equal(created.statusCode, 201, created.body);
+      made.push(created.json().id);
+    }
+    const colours = (await queues()).filter((queue) => !queue.is_fallback).sort((x, y) => made.indexOf(x.id) - made.indexOf(y.id)).map((queue) => queue.color);
+    assert.deepEqual(colours, ["plum", "blue", "teal"], "each its own, in the palette's order");
+
+    const chosen = await as("admin").post("/v1/admin/queues", { name: "Billing", color: "rose" });
+    assert.equal(chosen.statusCode, 201, chosen.body);
+    assert.equal((await as("admin").patch(`/v1/admin/queues/${made[0]}`, { color: "green" })).statusCode, 204);
+    assert.equal((await as("admin").patch(`/v1/admin/queues/${made[0]}`, { color: "magenta" })).statusCode, 400);
+    assert.equal((await as("tunde").patch(`/v1/admin/queues/${made[0]}`, { color: "amber" })).statusCode, 403);
+    const now = Object.fromEntries((await queues()).map((queue) => [queue.name, queue.color]));
+    assert.deepEqual([now.Payments, now.Billing, now.General], ["green", "rose", "slate"]);
+  });
+
+  test("every request carries its queue's colour, in the list, the counts and the home summary", async () => {
+    const list = (await as("tunde").get("/v1/agent/tickets?view=all")).json().tickets as { team_name: string | null; team_color: string | null }[];
+    assert.ok(list.length > 0 && list.every((entry) => entry.team_name === "General" && entry.team_color === "slate"));
+    const counts = (await as("tunde").get("/v1/agent/inbox-counts")).json().teams as { name: string; color: string }[];
+    assert.equal(counts.find((team) => team.name === "Payments")!.color, "green");
+    const mine = (await as("tunde").get("/v1/agent/home")).json().next as { team_color: string }[];
+    assert.ok(mine.length > 0 && mine.every((entry) => entry.team_color === "slate"));
+  });
+});
