@@ -40,6 +40,8 @@ async function sweep(tx: Tx, workspaceId: string, months: number): Promise<Swept
   await tx.query("DELETE FROM ticket_context_snapshots WHERE ticket_id = ANY ($1)", [ids]);
   await tx.query("DELETE FROM inbound_emails WHERE ticket_id = ANY ($1)", [ids]);
   await tx.query("DELETE FROM knowledge_gaps WHERE ticket_id = ANY ($1)", [ids]);
+  // A rating's score stays for the reports; what the customer wrote does not.
+  await tx.query("UPDATE satisfaction_ratings SET comment = NULL, token_hash = NULL WHERE ticket_id = ANY ($1)", [ids]);
   const files = await tx.query<{ storage_key: string }>("DELETE FROM attachments WHERE ticket_id = ANY ($1) RETURNING storage_key", [ids]);
   await tx.query(
     `UPDATE tickets SET subject = $2, custom_fields = '{}'::jsonb, form_values = '[]'::jsonb, purged_at = now(), version = version + 1

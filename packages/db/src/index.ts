@@ -114,6 +114,7 @@ export const JOBS = {
   tendAlerts: "tend_alerts",
   notifyPerson: "notify_person",
   sendDigests: "send_digests",
+  askForRating: "ask_for_rating",
 } as const;
 
 /**

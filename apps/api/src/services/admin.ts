@@ -248,6 +248,8 @@ export async function eraseContact(tx: Tx, actor: Actor, contactId: string) {
     [contactId, ERASED_SUBJECT],
   );
   await tx.query("UPDATE notifications SET status = 'suppressed' WHERE contact_id = $1 AND status = 'pending'", [contactId]);
+  // Their score stays for the reports; their words and the way to change it do not.
+  await tx.query("UPDATE satisfaction_ratings SET comment = NULL, token_hash = NULL WHERE contact_id = $1", [contactId]);
   // Tells open agent desks to refresh. The event names no one.
   await tx.query(
     `INSERT INTO ticket_events (workspace_id, ticket_id, type, actor_type, actor_id)

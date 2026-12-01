@@ -37,6 +37,7 @@ import { sendSignupEmail } from "./sendSignupEmail.ts";
 import { sendStaffInvitation } from "./sendStaffInvitation.ts";
 import { actionEmail } from "./emailLayout.ts";
 import { sendStaffSignInLink } from "./sendStaffSignInLink.ts";
+import { askForRating, type AskForRatingPayload } from "./askForRating.ts";
 
 // The background worker. The queue library manages its own tables with the
 // owner connection; every task touches tenant data through the application
@@ -254,6 +255,12 @@ const runner = await run({
       const signupId = (payload as Partial<SendSignupEmailPayload> | null)?.signupId;
       if (typeof signupId !== "string") throw new Error("Malformed send_signup_email payload");
       await sendSignupEmail(appPool, transport, webOrigin, { signupId });
+    },
+    [JOBS.askForRating]: async (payload, helpers) => {
+      const job = payload as Partial<AskForRatingPayload> | null;
+      if (typeof job?.workspaceId !== "string" || typeof job.ratingId !== "string") throw new Error("Malformed ask_for_rating payload");
+      const outcome = await askForRating(appPool, transport, portal, { workspaceId: job.workspaceId, ratingId: job.ratingId });
+      if (outcome === "sent") helpers.logger.info(`asked for a rating (${job.ratingId})`);
     },
     [JOBS.sendSignInLink]: async (payload) => {
       if (!isSignInLinkPayload(payload)) throw new Error("Malformed send_sign_in_link payload");
