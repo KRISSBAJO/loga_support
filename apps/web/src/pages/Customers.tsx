@@ -35,13 +35,18 @@ interface Props {
   me: Me;
   onBack: () => void;
   onSessionExpired: () => void;
+  /** An organization to open on arrival, from the global search box. */
+  openOrganization?: string | null;
 }
 
-export function Customers({ me, onBack, onSessionExpired }: Props) {
+export function Customers({ me, onBack, onSessionExpired, openOrganization }: Props) {
   const [organizations, setOrganizations] = useState<Organization[] | null>(null);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<OrganizationDetail | null>(null);
   const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    if (openOrganization) void api.organization(openOrganization).then(setOpen, () => undefined);
+  }, [openOrganization]);
 
   const fail = useCallback(
     (error: unknown) => {

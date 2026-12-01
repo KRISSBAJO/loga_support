@@ -96,6 +96,8 @@ type Section = (typeof ALL_SECTIONS)[number]["id"];
 /** The sections this person's role opens. "admin" marks the two no role can grant. */
 const sectionsFor = (me: Me) => ALL_SECTIONS.filter((section) => (section.needs === "admin" ? me.role === "admin" : can(me, section.needs)));
 export type SettingsSection = Section;
+/** The sections this person can open, by name: for the global search box. */
+export const settingsSectionsFor = (me: Me): { id: SettingsSection; label: string }[] => sectionsFor(me).map((section) => ({ id: section.id, label: section.label }));
 
 interface Props {
   me: Me;

@@ -1527,6 +1527,13 @@ export const api = {
   saveVideo: (body: { api_url?: string; api_key: string }) => request<VideoSettings>("/v1/admin/video", { method: "PUT", body }),
   testVideo: () => request<{ ok: boolean; error: string | null }>("/v1/admin/video/test", { method: "POST", body: {} }),
   disconnectVideo: () => request<void>("/v1/admin/video", { method: "DELETE" }),
+  /** Teammates, customers and organizations by name, for the global search box. */
+  quickFind: (q: string) =>
+    request<{
+      people: { id: string; name: string; you: boolean }[];
+      customers: { id: string; name: string | null; email: string | null; ticket_id: string; desk: string; reference: string }[];
+      organizations: { id: string; name: string }[];
+    }>(`/v1/agent/quick-find?q=${encodeURIComponent(q)}`),
   callsAvailable: () => request<{ enabled: boolean; provider: string | null }>("/v1/agent/calls/available"),
   startCall: (place: { channel_id: string } | { incident_id: string } | { ticket_id: string }) =>
     request<{ id: string; title: string; join_url: string; invited: number; channel_id: string | null }>("/v1/agent/calls", { method: "POST", body: place }),

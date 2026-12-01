@@ -14,7 +14,8 @@ import { Knowledge } from "./pages/Knowledge.tsx";
 import { Reports } from "./pages/Reports.tsx";
 import { Search } from "./pages/Search.tsx";
 import { Views } from "./pages/Views.tsx";
-import { Settings, type SettingsSection } from "./pages/Settings.tsx";
+import { Settings, settingsSectionsFor, type SettingsSection } from "./pages/Settings.tsx";
+import { GlobalSearch, type Destination } from "./components/GlobalSearch.tsx";
 import { siteUrl } from "./lib/brand.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
 import { deskLink } from "./lib/deskHome.ts";
@@ -98,6 +99,11 @@ export function App() {
     setScreen("incidents");
   };
   const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>(billingReturn ? "billing" : undefined);
+  // What the global search box asked a page to open on arrival.
+  const [searchQuery, setSearchQuery] = useState<string | undefined>(undefined);
+  const [organizationId, setOrganizationId] = useState<string | null>(null);
+  // Bumped on each trip from the search box, so a page already open starts again at what was chosen.
+  const [visit, setVisit] = useState(0);
   const [opening, setOpening] = useState<{ channelId: string; threadId?: string | null } | undefined>(openingRecord.channel ? { channelId: openingRecord.channel, threadId: openingRecord.thread } : undefined);
   // How much is waiting in Activity, for the inbox's side panel. The server says when it changes; a slow timer covers a lost connection.
   const [waiting, setWaiting] = useState(0);
@@ -171,10 +177,53 @@ export function App() {
   }
   if (me === null) return <SignIn onSignedIn={loadSession} />;
 
+  /** Where a search result leads. */
+  const go = (to: Destination) => {
+    setVisit((current) => current + 1);
+    if (to.kind === "request") return openTicket(to.ticket_id, to.desk, to.message_id ?? null);
+    if (to.kind === "thread") {
+      setOpening({ channelId: to.channel_id, threadId: to.thread_id ?? null });
+      return setScreen("channels");
+    }
+    if (to.kind === "incident") return openIncident(to.incident_id);
+    if (to.kind === "alert") return openAlert(to.alert_id);
+    if (to.kind === "article") return setScreen("knowledge");
+    if (to.kind === "organization") {
+      setOrganizationId(to.organization_id);
+      return setScreen("customers");
+    }
+    if (to.kind === "settings") {
+      setSettingsSection(to.section as SettingsSection);
+      return setScreen("settings");
+    }
+    if (to.kind === "search") {
+      setSearchQuery(to.query);
+      return setScreen("search");
+    }
+    if (to.kind === "person") {
+      if (to.you) return setScreen("directory");
+      // A teammate: straight into the direct conversation with them.
+      return void api.openDirect([to.membership_id]).then(
+        (found) => {
+          setOpening({ channelId: found.id, threadId: null });
+          setScreen("channels");
+        },
+        () => setScreen("directory"),
+      );
+    }
+    if (to.screen === "customers") setOrganizationId(null);
+    if (to.screen === "search") setSearchQuery(undefined);
+    if (to.screen === "incidents") setIncidentId(null);
+    if (to.screen === "alerts") setAlertId(null);
+    setScreen(to.screen as Screen);
+  };
+  const search = <GlobalSearch me={me} settingsSections={settingsSectionsFor(me)} onGo={go} />;
+
   const page = (() => {
     if (screen === "settings" && canOpenSettings(me)) {
       return (
         <Settings
+          key={`settings-${visit}`}
           me={me}
           initialSection={settingsSection}
           billingReturn={billingReturn}
@@ -186,11 +235,12 @@ export function App() {
     }
 
     if (screen === "customers" && me.desk === "customer") {
-      return <Customers me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
+      return <Customers key={`customers-${visit}`} me={me} openOrganization={organizationId} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
     if (screen === "incidents") {
       return (
         <Incidents
+          key={`incidents-${visit}`}
           me={me}
           openingId={incidentId}
           onBack={() => setScreen("inbox")}
@@ -206,6 +256,8 @@ export function App() {
     if (screen === "search") {
       return (
         <Search
+          key={`search-${visit}`}
+          initialQuery={searchQuery}
           me={me}
           onBack={() => setScreen("inbox")}
           onOpenTicket={openTicket}
@@ -239,7 +291,7 @@ export function App() {
     if (screen === "alerts") {
       return (
         <Alerts
-          key={alertId ?? "list"}
+          key={`${alertId ?? "list"}-${visit}`}
           me={me}
           openingId={alertId}
           onBack={() => setScreen("inbox")}
@@ -257,7 +309,7 @@ export function App() {
       return <Knowledge me={me} onBack={() => setScreen("inbox")} onSessionExpired={() => setMe(null)} />;
     }
     if (screen === "channels") {
-    return <Channels me={me} opening={opening} onBack={() => setScreen("inbox")} onOpenTicket={openTicket} onOpenAlert={openAlert} onSessionExpired={() => setMe(null)} />;
+    return <Channels key={`channels-${visit}`} me={me} opening={opening} onBack={() => setScreen("inbox")} onOpenTicket={openTicket} onOpenAlert={openAlert} onSessionExpired={() => setMe(null)} />;
   }
   if (screen === "directory") {
     return (
@@ -359,14 +411,22 @@ export function App() {
           </button>
         </div>
         <div className="min-h-0 flex-1">{page}</div>
+        {search}
       </div>
     );
   }
-  if (!me.demo) return page;
+  if (!me.demo)
+    return (
+      <>
+        {page}
+        {search}
+      </>
+    );
   return (
     <div className="flex h-full flex-col">
       <DemoBar />
       <div className="min-h-0 flex-1">{page}</div>
+      {search}
     </div>
   );
 }
