@@ -10,6 +10,7 @@ import { ArticleText } from "../lib/articleText.tsx";
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
+import { deskLink } from "../lib/deskHome.ts";
 
 // The knowledge base for the desk the person is working in: write an article
 // once, publish it to that desk's portal, and see whether it is read and helps.
@@ -172,7 +173,7 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
                       <li key={gap.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-6 py-4 sm:px-7">
                         <span className="min-w-0 flex-1 basis-64">
                           <span className="block text-[14px] font-semibold leading-snug">{gap.question}</span>
-                          <a href={`/?ticket=${gap.ticket_id}`} className="mt-1 block text-xs text-muted underline-offset-2 hover:underline">
+                          <a href={deskLink(`?ticket=${gap.ticket_id}`)} className="mt-1 block text-xs text-muted underline-offset-2 hover:underline">
                             Asked in <span className="font-mono">{gap.reference}</span>, {timeAgo(gap.created_at)}
                           </a>
                         </span>

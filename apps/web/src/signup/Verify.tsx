@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api.ts";
 import { fieldClass, primaryButton, Shell } from "./Shell.tsx";
 import { signupApi, type VerifiedSignup } from "./signupApi.ts";
+import { DESK_HOME } from "../lib/deskHome.ts";
 
 // Where the emailed link lands. The link proves the address; this screen asks
 // for the two things only the person can decide: the workspace's address and
@@ -73,7 +74,7 @@ export function Verify() {
     try {
       await signupApi.complete(token, slug, signup.needs_password ? password : undefined);
       // Signed in: load the desk for the new workspace.
-      window.location.assign("/");
+      window.location.assign(DESK_HOME);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "signup_link_expired") setExpired(true);
       else setError(caught instanceof ApiError && caught.message ? caught.message : "Something went wrong. Please try again.");

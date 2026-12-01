@@ -21,6 +21,7 @@ import { NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { EmptyState, IconTile, Segmented, SETTINGS_CARD } from "../components/SettingsKit.tsx";
 import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice } from "../lib/api.ts";
 import { pillButton } from "../lib/ui.tsx";
+import { deskLink } from "../lib/deskHome.ts";
 
 // How support is going, for the desk the person is working in. Every count is
 // taken from the request history, and the ones drawn as buttons open to the
@@ -544,7 +545,7 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
           <ul>
             {result.requests.map((request) => (
               <li key={request.event_id} className="border-t border-line first:border-t-0">
-                <a href={`/?ticket=${request.id}`} className="flex items-baseline gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-canvas">
+                <a href={deskLink(`?ticket=${request.id}`)} className="flex items-baseline gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-canvas">
                   <span className="shrink-0 font-mono text-xs text-muted">{request.reference}</span>
                   <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{request.subject}</span>
                   <span className="shrink-0 text-xs tabular-nums text-muted">

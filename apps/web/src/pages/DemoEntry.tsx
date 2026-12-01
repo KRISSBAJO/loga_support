@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { request, type InboxTicket, type Me } from "../lib/api.ts";
 import { chooseDesk } from "../lib/desk.ts";
+import { deskLink } from "../lib/deskHome.ts";
 
 // The door to the public demo. Opening /demo signs the visitor in to the demo
 // workspace, with no account and no questions, and takes them to the part of
@@ -19,12 +20,12 @@ async function enter(): Promise<string> {
   const topic = new URLSearchParams(window.location.search).get("topic") ?? "inbox";
   // Each topic says which desk it is on, so one opened earlier does not decide it.
   chooseDesk(topic === "employee" ? "employee" : "customer");
-  if (SCREENS.has(topic)) return `/?screen=${topic}`;
+  if (SCREENS.has(topic)) return deskLink(`?screen=${topic}`);
   if (topic === "request") {
     // Open on a request that shows the most: one with an owner, a note and a reply.
     const { tickets } = await request<{ tickets: InboxTicket[] }>("/v1/agent/tickets?view=all");
     const pick = tickets.find((ticket) => ticket.assignee_id && ticket.latest_message) ?? tickets[0];
-    if (pick) return `/?ticket=${pick.id}`;
+    if (pick) return deskLink(`?ticket=${pick.id}`);
   }
   return "/";
 }

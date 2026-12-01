@@ -60,6 +60,7 @@ import { Avatar, IconButton, initialsOf, pillButton, primaryPill, QueueTag } fro
 import { onLive } from "../lib/live.ts";
 import { Preferences } from "./Preferences.tsx";
 import type { SettingsSection } from "./Settings.tsx";
+import { DESK_HOME } from "../lib/deskHome.ts";
 
 const VIEWS: {
   view: "all" | "mine" | "unassigned" | "waiting_on_customer";
@@ -629,7 +630,7 @@ function DeskSwitch({ desk, collapsed }: { desk: Desk; collapsed: boolean }) {
   const go = (next: Desk) => {
     if (next === desk) return;
     chooseDesk(next);
-    window.location.assign("/");
+    window.location.assign(DESK_HOME);
   };
   const options = [
     { id: "customer" as const, icon: Headset },

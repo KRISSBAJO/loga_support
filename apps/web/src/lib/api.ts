@@ -1,6 +1,7 @@
 import { chooseDesk, chosenDesk, deskHeaders, type Desk } from "./desk.ts";
 export type { Desk } from "./desk.ts";
 import { uploadFile, type Attachment } from "./attachments.tsx";
+import { DESK_HOME } from "./deskHome.ts";
 
 // Typed client for the agent desk API. The session lives in an HTTP-only
 // cookie, so there is no token to hold here.
@@ -1361,7 +1362,7 @@ export async function request<T>(path: string, init: { method?: string; body?: u
     // The desk this browser remembered has been taken away: forget it and start again in the one they have.
     if (error?.code === "desk_not_allowed" && chosenDesk()) {
       chooseDesk(null);
-      window.location.assign("/");
+      window.location.assign(DESK_HOME);
     }
     throw new ApiError(response.status, error?.code ?? "unknown", error?.message ?? "Something went wrong.", error?.details);
   }

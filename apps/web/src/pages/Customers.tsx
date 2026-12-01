@@ -8,6 +8,7 @@ import { api, ApiError, can, type Me, type Organization, type OrganizationDetail
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { Avatar, darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
+import { deskLink } from "../lib/deskHome.ts";
 
 // Customers, by company: who there has written in, what is open, and what
 // the team wants to remember about them.
@@ -351,7 +352,7 @@ function OrganizationPage(props: {
           <ul className={`${LIST_CARD} mt-3`}>
             {organization.recent.map((request) => (
               <li key={request.id}>
-                <a href={`/?ticket=${request.id}`} className={`${DESK_ROW} items-center`}>
+                <a href={deskLink(`?ticket=${request.id}`)} className={`${DESK_ROW} items-center`}>
                   <Avatar name={request.customer_name ?? request.subject} size="md" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold tracking-tight">{request.subject}</span>
