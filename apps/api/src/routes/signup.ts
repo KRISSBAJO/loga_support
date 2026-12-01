@@ -15,6 +15,7 @@ import {
   USE_CASES,
   verifySignup,
 } from "../services/signup.ts";
+import { trustedDeskOrigin } from "../lib/deskOrigin.ts";
 
 // Public registration endpoints. Each is rate limited, and none reveals
 // whether an email address already has an account.
@@ -73,7 +74,7 @@ export function registerSignupApi(app: FastifyInstance, pool: Pool, config: Conf
   const limited = { config: { rateLimit: { max: config.rateLimits.signup, timeWindow: "1 minute" } } };
   const sameOrigin = (request: FastifyRequest) => {
     const origin = request.headers.origin;
-    if (origin && origin !== config.webOrigin) {
+    if (origin && !trustedDeskOrigin(origin, config.webOrigin)) {
       throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
     }
   };
