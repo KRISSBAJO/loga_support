@@ -15,7 +15,14 @@ export interface PushMessage {
   /** Messages with the same tag replace one another on the device instead of piling up. */
   tag: string;
   urgent?: boolean;
+  /** How many unread lines the person has, for the app icon's badge. Filled in when sent. */
+  badge?: number;
+  /** An alert that can be acknowledged from the notification itself. */
+  alertId?: string;
 }
+
+/** The buttons a phone shows on a notification. The app registers a category of this name with an "acknowledge" action. */
+export const ALERT_CATEGORY = "alert";
 
 export type PushOutcome = { ok: true } | { ok: false; error: string; gone: boolean };
 
@@ -134,7 +141,16 @@ export async function sendExpoPush(fetchImpl: typeof fetch, apiUrl: string, acce
     response = await fetchImpl(apiUrl, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
-      body: JSON.stringify({ to: token, title: message.title, data: { url: message.url, tag: message.tag }, sound: "default", priority: message.urgent ? "high" : "default", channelId: message.urgent ? "urgent" : "default" }),
+      body: JSON.stringify({
+        to: token,
+        title: message.title,
+        data: { url: message.url, tag: message.tag, ...(message.alertId ? { alert_id: message.alertId } : {}) },
+        sound: "default",
+        priority: message.urgent ? "high" : "default",
+        channelId: message.urgent ? "urgent" : "default",
+        ...(message.badge !== undefined ? { badge: message.badge } : {}),
+        ...(message.alertId ? { categoryId: ALERT_CATEGORY } : {}),
+      }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch (error) {

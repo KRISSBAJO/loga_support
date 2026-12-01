@@ -52,6 +52,7 @@ interface Item {
   ticket_visible: boolean;
   channel_id: string | null;
   channel_name: string | null;
+  channel_kind: string | null;
   channel_readable: boolean;
   channel_notify: "all" | "mentions" | "none" | null;
   thread_id: string | null;
@@ -87,6 +88,7 @@ function titleOf(item: Item): string {
   if (item.kind === "reminder") return `Reminder: ${item.reference ?? item.alert_title ?? item.incident_title ?? (item.channel_name ? `a thread in #${item.channel_name}` : "something you put aside")}${item.note ? ` (${item.note})` : ""}`;
   if (item.alert_id) return item.kind === "escalation" ? `Nobody has acknowledged: ${item.alert_title}` : `${who} gave you an alert: ${item.alert_title}`;
   if (item.incident_id && !item.channel_id && !item.ticket_id) return `${who} made you the lead of an incident: ${item.incident_title}`;
+  if (item.channel_kind === "direct") return item.events > 1 ? `${who} sent you ${item.events} messages` : `${who} sent you a message`;
   switch (item.kind) {
     case "mention":
       return `${who} mentioned you ${item.channel_name ? "in" : "on"} ${place}`;
@@ -121,6 +123,11 @@ export async function pushToDevices(tx: Tx, options: NotifyOptions, workspaceId:
     return 0;
   }
   const fetchImpl = options.fetch ?? fetch;
+  // The badge on the app's icon: what is still unread, this line included.
+  if (message.badge === undefined) {
+    const unread = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM activity_items WHERE membership_id = $1 AND read_at IS NULL", [membershipId]);
+    message = { ...message, badge: unread.rows[0]!.n };
+  }
   let sent = 0;
   for (const device of devices.rows) {
     const route = device.kind === "web" ? "push_web" : "push_mobile";
@@ -156,7 +163,7 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
               actor.display_name AS actor,
               a.ticket_id, t.reference, t.desk AS ticket_desk,
               (t.id IS NOT NULL AND staff_can_see(m.id, t.desk, t.service_id, t.confidential)) AS ticket_visible,
-              a.channel_id, c.name AS channel_name,
+              a.channel_id, channel_label(c.id, a.membership_id) AS channel_name, c.kind AS channel_kind,
               (c.id IS NOT NULL AND (c.visibility = 'workspace' OR cm.membership_id IS NOT NULL)) AS channel_readable,
               cm.notify AS channel_notify, COALESCE(p.parent_id, p.id)::text AS thread_id,
               a.alert_id, al.title AS alert_title, a.incident_id, i.title AS incident_title,
@@ -221,7 +228,14 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
       await record(tx, payload.workspaceId, id, "push_web", "held", item.dnd ? "Do not disturb is on." : "It is within your quiet hours.");
       outcome = "held";
     } else {
-      const sent = await pushToDevices(tx, options, payload.workspaceId, item.membership_id, id, { title, url, tag: `activity-${item.id}`, urgent });
+      const sent = await pushToDevices(tx, options, payload.workspaceId, item.membership_id, id, {
+        title,
+        url,
+        tag: `activity-${item.id}`,
+        urgent,
+        // An alert nobody is on yet can be acknowledged from the notification.
+        ...(item.alert_id && (item.kind === "escalation" || item.kind === "assigned") ? { alertId: item.alert_id } : {}),
+      });
       outcome = sent > 0 ? "sent" : "skipped";
     }
 

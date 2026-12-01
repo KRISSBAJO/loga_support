@@ -43,6 +43,7 @@ import { registerNotificationsApi } from "./routes/notifications.ts";
 import { registerOncallApi } from "./routes/oncall.ts";
 import { registerHomeApi } from "./routes/home.ts";
 import { registerPasswordApi } from "./routes/password.ts";
+import { registerAppSessionApi } from "./routes/appSessions.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
 import { registerSiteAdminApi } from "./routes/siteAdmin.ts";
@@ -153,6 +154,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerOncallApi(app, pool, config, options.pushFetch ? { fetch: options.pushFetch } : {});
   registerHomeApi(app, pool, config);
   registerPasswordApi(app, pool, config);
+  registerAppSessionApi(app, pool, config);
   registerCalendarApi(app, pool, config);
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });

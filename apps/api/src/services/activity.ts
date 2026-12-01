@@ -27,6 +27,7 @@ interface Row {
   post_id: string | null;
   // Read as this person: null when the channel or the post is no longer theirs to read.
   channel_name: string | null;
+  channel_kind: string | null;
   thread_id: string | null;
   post_excerpt: string | null;
   post_visible: boolean;
@@ -46,7 +47,7 @@ export async function listActivity(pool: Pool, viewer: Viewer, options: { filter
   const { rows, names } = await withWorkspace(pool, viewer.workspaceId, async (tx) => {
     const found = await tx.query<Row>(
       `SELECT a.id::text AS id, a.kind, a.note, a.events, a.actors, a.read_at, a.updated_at, a.ticket_id, a.message_id, a.channel_id, a.post_id::text AS post_id,
-              c.name AS channel_name, COALESCE(p.parent_id, p.id)::text AS thread_id,
+              channel_label(c.id, $1) AS channel_name, c.kind AS channel_kind, COALESCE(p.parent_id, p.id)::text AS thread_id,
               CASE WHEN p.deleted_at IS NULL THEN left(p.body, 400) END AS post_excerpt, (p.id IS NOT NULL) AS post_visible,
               a.alert_id, al.title AS alert_title, al.status AS alert_status, al.severity AS alert_severity, a.incident_id
          FROM activity_items a
@@ -131,7 +132,7 @@ export async function listActivity(pool: Pool, viewer: Viewer, options: { filter
       where: !accessible
         ? null
         : inChannel
-          ? { type: "channel" as const, channel_id: row.channel_id!, channel_name: row.channel_name!, post_id: row.post_id, thread_id: row.thread_id }
+          ? { type: "channel" as const, channel_id: row.channel_id!, channel_name: row.channel_name!, direct: row.channel_kind === "direct", post_id: row.post_id, thread_id: row.thread_id }
           : { type: "ticket" as const, ticket_id: row.ticket_id!, reference: ticket!.reference, subject: ticket!.subject, desk: ticket!.desk, message_id: row.message_id },
       note: row.note,
       excerpt: !accessible ? null : inChannel ? excerpt(row.post_excerpt) : excerpt(row.message_id ? (notes.get(row.message_id) ?? null) : null),
