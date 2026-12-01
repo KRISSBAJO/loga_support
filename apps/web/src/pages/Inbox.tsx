@@ -61,6 +61,7 @@ import { onLive } from "../lib/live.ts";
 import { Preferences } from "./Preferences.tsx";
 import type { SettingsSection } from "./Settings.tsx";
 import { DESK_HOME } from "../lib/deskHome.ts";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 const VIEWS: {
   view: "all" | "mine" | "unassigned" | "waiting_on_customer";
@@ -119,7 +120,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("ticket"));
   const [showPreferences, setShowPreferences] = useState(false);
   // The sidebar can shrink to icons; the choice is remembered on this device.
-  const [collapsed, setCollapsed] = useState(() => {
+  const [railCollapsed, setCollapsed] = useState(() => {
     try {
       return window.localStorage.getItem(RAIL_KEY) === "1";
     } catch {
@@ -236,17 +237,20 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
         ? (counts?.teams.find((team) => team.id === filter.teamId)?.name ?? "Team")
         : VIEWS.find((item) => item.view === filter.view)!.label;
 
+  const phone = usePhoneNav("lg");
+  // In the drawer on a phone, the rail is always shown in full.
+  const collapsed = railCollapsed && !phone.open;
   return (
     <div className="flex h-full flex-col gap-3 overflow-hidden bg-surface p-3 text-sm">
       {showPreferences && <Preferences onClose={() => setShowPreferences(false)} />}
       <BillingNotice me={me} onChoosePlan={() => onOpenSettings("billing")} />
+      {!selectedId && <PhoneBar nav={phone} title={heading} subtitle={me.workspace.name} />}
       <div className="flex min-h-0 flex-1 gap-3">
 
       <nav
         aria-label="Inbox views"
-        className={`${RAIL} transition-[width] duration-200 lg:flex ${
-          collapsed ? "w-[4.5rem] items-center p-3" : "w-60 p-4"
-        } ${selectedId ? "hidden" : "flex"}`}
+        onClick={phone.onRailClick}
+        className={`${RAIL} transition-[width] duration-200 ${phone.rail} ${collapsed ? "w-[4.5rem] items-center p-3" : "w-60 p-4"}`}
       >
         <div className={`flex items-center gap-3 ${collapsed ? "flex-col pt-1" : "px-1 pb-2 pt-1"}`}>
           <a href={siteUrl()} target="_top" aria-label={`${BRAND_NAME} home page`} title={`${BRAND_NAME} home page`} className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white transition-opacity hover:opacity-80">
@@ -260,7 +264,8 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
               </p>
             </div>
           )}
-          <IconButton label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleRail} className={railIcon}>
+          {/* Shrinking the rail means nothing in the phone's drawer. */}
+          <IconButton label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleRail} className={`${railIcon} max-lg:hidden`}>
             {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
           </IconButton>
         </div>

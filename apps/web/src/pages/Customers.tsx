@@ -9,6 +9,7 @@ import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { Avatar, darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // Customers, by company: who there has written in, what is open, and what
 // the team wants to remember about them.
@@ -65,9 +66,11 @@ export function Customers({ me, onBack, onSessionExpired }: Props) {
   const canManage = can(me, "customers.manage");
   const openCount = organizations?.reduce((sum, organization) => sum + organization.open_requests, 0) ?? 0;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Customers" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Customers" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Customers" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Customers" />
         <div className="mt-6 space-y-1">
           <NavItem icon={Building2} label="Organizations" count={organizations && !search ? organizations.length : null} active onClick={close} />

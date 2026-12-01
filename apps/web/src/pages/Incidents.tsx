@@ -12,6 +12,7 @@ import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // Incidents: one fault, many requests. Link the requests about it, write an
 // update once, and everyone affected is told in their own conversation.
@@ -96,9 +97,11 @@ export function Incidents({ me, openingId, onBack, onOpenChannel, onOpenAlert, o
 
   const going = incidents?.filter((incident) => incident.status !== "resolved").length ?? null;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Incidents" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Incidents" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Incidents" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle={me.desk === "employee" ? "Employee support" : "Incidents"} />
         <div className="mt-6 space-y-1">
           <NavItem

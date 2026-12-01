@@ -9,6 +9,7 @@ import { discovery, laterChoices } from "../lib/discovery.ts";
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { pillButton, quietButton } from "../lib/ui.tsx";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // Activity: what needs this person's attention. Mentions, answers in
 // conversations they are part of, requests handed to them, replies about to
@@ -115,9 +116,11 @@ export function Activity({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
 
   const unread = items?.filter((item) => !item.read).length ?? 0;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Activity" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Activity" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Activity" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Activity" />
         <NavHeading>Show</NavHeading>
         <div className="space-y-0.5">

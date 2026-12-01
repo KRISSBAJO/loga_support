@@ -19,17 +19,18 @@ export function DeskHeader(props: { icon?: LucideIcon; title: ReactNode; descrip
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="flex min-w-0 flex-1 basis-80 items-start gap-4">
         {props.icon && (
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-ink text-white" aria-hidden="true">
+          <span className="hidden size-12 shrink-0 place-items-center rounded-2xl bg-ink text-white sm:grid" aria-hidden="true">
             <props.icon size={20} />
           </span>
         )}
         <div className="min-w-0">
           {props.eyebrow && <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">{props.eyebrow}</p>}
-          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.03em]">{props.title}</h1>
+          <h1 className="text-[1.5rem] font-semibold leading-tight tracking-[-0.03em] sm:text-[1.75rem]">{props.title}</h1>
           {props.description && <p className="mt-1.5 max-w-2xl text-[14px] leading-relaxed text-muted">{props.description}</p>}
         </div>
       </div>
-      {props.actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{props.actions}</div>}
+      {/* On a phone the actions may wrap onto more lines rather than run off the edge. */}
+      {props.actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">{props.actions}</div>}
     </header>
   );
 }

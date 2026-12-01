@@ -65,7 +65,8 @@ export function CardHeader(props: { icon?: LucideIcon; tone?: Tone; title: React
           {props.meta && <div className="mt-2.5 flex flex-wrap items-center gap-2">{props.meta}</div>}
         </div>
       </div>
-      {props.aside && <div className="flex shrink-0 flex-wrap items-center gap-2">{props.aside}</div>}
+      {/* On a phone the buttons may wrap rather than be cut off at the card's edge. */}
+      {props.aside && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">{props.aside}</div>}
     </header>
   );
 }
@@ -115,7 +116,7 @@ export function Segmented<T extends string | number>(props: { options: readonly 
           role="radio"
           aria-checked={props.value === value}
           onClick={() => props.onChange(value)}
-          className={`h-8 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition-colors ${
+          className={`h-8 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold transition-colors sm:px-3.5 ${
             props.value === value ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-surface hover:text-ink"
           }`}
         >

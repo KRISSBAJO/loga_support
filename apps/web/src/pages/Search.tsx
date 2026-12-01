@@ -9,6 +9,7 @@ import { discovery, SEARCH_TYPES, type SearchFilters, type SearchHit, type Searc
 import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, quietButton } from "../lib/ui.tsx";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // One search over everything a person can open: requests and what was said on
 // them, channels, incidents, alerts, articles and files. Each result opens at
@@ -120,9 +121,11 @@ export function Search({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, on
     ...SEARCH_TYPES.map((type) => ({ id: type, label: KIND[type].label, count: found?.counts[type] || null })),
   ];
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Search" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Search everything" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Search" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Search" />
         <NavHeading>Look in</NavHeading>
         <div className="space-y-0.5">

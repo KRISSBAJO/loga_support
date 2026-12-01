@@ -10,6 +10,7 @@ import { api, ApiError, can, type AlertCardData, type AlertDetail, type AlertSta
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // Alerts: what the company's own systems say is wrong. Kept apart from
 // Activity on purpose. Activity is what needs one person; this is what needs
@@ -144,9 +145,11 @@ export function Alerts({ me, openingId, onBack, onOpenThread, onOpenIncident, on
 
   const current = STATES.find((entry) => entry.id === state);
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Alerts" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Alerts" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Alerts" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Alerts" />
         <div className="mt-6 space-y-1">
           {STATES.map((entry) => (

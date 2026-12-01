@@ -248,18 +248,18 @@ export function Conversation(props: Props) {
   return (
     <>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="shrink-0 border-b border-line px-6 pb-5 pt-6 sm:px-8">
+        <header className="shrink-0 border-b border-line px-4 pb-4 pt-4 sm:px-8 sm:pb-5 sm:pt-6">
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
-            <div className="flex min-w-0 flex-1 basis-80 items-start gap-2">
+            <div className="flex min-w-0 flex-1 basis-64 items-start gap-2">
               <IconButton label="Back to inbox" onClick={props.onBack} className="-ml-2 text-muted hover:bg-ink/5 hover:text-ink lg:hidden">
                 <ChevronLeft size={18} />
               </IconButton>
               <div className="min-w-0">
                 <p className="inline-flex items-center rounded-full bg-stage px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">{ticket.reference}</p>
-                <h2 className="mt-2 text-[1.5rem] font-semibold leading-tight tracking-[-0.025em]">{ticket.subject}</h2>
+                <h2 className="mt-2 text-[1.25rem] font-semibold leading-tight tracking-[-0.025em] sm:text-[1.5rem]">{ticket.subject}</h2>
               </div>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">
               {open && !props.paused && ticket.assignee_id !== me.membership_id && (
                 <button onClick={() => void props.onClaim()} className={pillButton}>
                   <UserPlus size={15} aria-hidden="true" />
@@ -287,7 +287,7 @@ export function Conversation(props: Props) {
               </IconButton>
             </div>
           </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:mt-4 sm:gap-2">
             <HeaderFact
               label="Owner"
               lead={
