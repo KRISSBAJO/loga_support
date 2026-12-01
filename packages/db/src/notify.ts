@@ -18,8 +18,23 @@ export interface NotifyPersonPayload {
   activityId: string;
 }
 
+/**
+ * How an email should look, for the sender to lay out in the product's one
+ * email design: whose it is (a workspace's name and colour), a heading, a few
+ * lines, one button and a footnote. The plain text is sent beside it.
+ */
+export interface EmailLayout {
+  brand: { name: string; color?: string | null };
+  preview: string;
+  heading: string;
+  body: string[];
+  facts?: { label: string; value: string }[];
+  action: { label: string; url: string };
+  note: string;
+}
+
 export interface SendEmail {
-  (email: { to: string; fromName: string; subject: string; text: string }): Promise<void>;
+  (email: { to: string; fromName: string; subject: string; text: string; layout?: EmailLayout }): Promise<void>;
 }
 
 export interface NotifyOptions {
@@ -63,6 +78,7 @@ interface Item {
   // The person, and what they have chosen.
   email: string | null;
   workspace_name: string;
+  brand_color: string | null;
   push_kinds: string[];
   notify_mentions: boolean;
   urgent_breaks_quiet: boolean;
@@ -167,7 +183,7 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
               (c.id IS NOT NULL AND (c.visibility = 'workspace' OR cm.membership_id IS NOT NULL)) AS channel_readable,
               cm.notify AS channel_notify, COALESCE(p.parent_id, p.id)::text AS thread_id,
               a.alert_id, al.title AS alert_title, a.incident_id, i.title AS incident_title,
-              staff_email_for_membership(m.id) AS email, w.name AS workspace_name,
+              staff_email_for_membership(m.id) AS email, w.name AS workspace_name, w.brand_color,
               m.push_kinds, m.notify_mentions, m.urgent_breaks_quiet,
               (m.dnd_until IS NOT NULL AND m.dnd_until > now()) AS dnd,
               (m.quiet_from IS NOT NULL AND CASE WHEN m.quiet_from <= m.quiet_to
@@ -276,11 +292,20 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
       else if (!item.email) await record(tx, payload.workspaceId, id, "email", "skipped", "No email address is on file.");
       else {
         try {
+          const direct = item.channel_kind === "direct";
           await options.sendEmail({
             to: item.email,
             fromName: `${item.workspace_name} on ${options.brandName ?? "LogaRelay"}`,
             subject: `${title}`,
             text: [`${title}.`, "", `Open it: ${url}`, "", "The message itself is in the desk, not in this email.", "You can change which emails you get under Preferences in the agent desk."].join("\n"),
+            layout: {
+              brand: { name: item.workspace_name, color: item.brand_color },
+              preview: direct ? "Open the conversation to read and reply." : "Open the conversation to see what was said.",
+              heading: title,
+              body: [direct ? "It's waiting for you in the desk." : `It's in ${item.channel_name ? `#${item.channel_name}` : "a channel"}, waiting for you in the desk.`, "What was written stays in the desk: it never travels in an email."],
+              action: { label: "Open the conversation", url },
+              note: direct ? "You get one email for each conversation with something unread. Mute it, or change your emails under Preferences." : "You get this when someone mentions you. Mute the channel, or change your emails under Preferences.",
+            },
           });
           await record(tx, payload.workspaceId, id, "email", "sent", null);
         } catch (error) {
@@ -316,8 +341,8 @@ export async function sendDigests(pool: Pool, options: NotifyOptions): Promise<n
   let sent = 0;
   for (const { id: workspaceId } of workspaces.rows) {
     sent += await withWorkspace(pool, workspaceId, async (tx) => {
-      const due = await tx.query<{ id: string; email: string | null; workspace_name: string; digest: string; mentions: number; replies: number; assigned: number; escalations: number; reminders: number }>(
-        `SELECT m.id, staff_email_for_membership(m.id) AS email, w.name AS workspace_name, m.digest,
+      const due = await tx.query<{ id: string; email: string | null; workspace_name: string; brand_color: string | null; digest: string; mentions: number; replies: number; assigned: number; escalations: number; reminders: number }>(
+        `SELECT m.id, staff_email_for_membership(m.id) AS email, w.name AS workspace_name, w.brand_color, m.digest,
                 count(*) FILTER (WHERE a.kind = 'mention')::int AS mentions, count(*) FILTER (WHERE a.kind = 'reply')::int AS replies,
                 count(*) FILTER (WHERE a.kind = 'assigned')::int AS assigned, count(*) FILTER (WHERE a.kind = 'escalation')::int AS escalations,
                 count(*) FILTER (WHERE a.kind = 'reminder')::int AS reminders
@@ -328,7 +353,7 @@ export async function sendDigests(pool: Pool, options: NotifyOptions): Promise<n
             AND extract(hour FROM now() AT TIME ZONE COALESCE(m.timezone, w.timezone)) >= 8
             AND (m.digest = 'daily' OR extract(isodow FROM now() AT TIME ZONE COALESCE(m.timezone, w.timezone)) = 1)
             AND m.digest_sent_on IS DISTINCT FROM (now() AT TIME ZONE COALESCE(m.timezone, w.timezone))::date
-          GROUP BY m.id, w.name`,
+          GROUP BY m.id, w.name, w.brand_color`,
       );
       let here = 0;
       for (const person of due.rows) {
@@ -359,6 +384,23 @@ export async function sendDigests(pool: Pool, options: NotifyOptions): Promise<n
             fromName: `${person.workspace_name} on ${options.brandName ?? "LogaRelay"}`,
             subject: title,
             text: [`${title}:`, "", ...lines, "", `Open your Activity: ${url}`, "", `You get this ${person.digest === "daily" ? "each morning" : "each Monday"} while something is unread. Change it under Preferences in the agent desk.`].join("\n"),
+            layout: {
+              brand: { name: person.workspace_name, color: person.brand_color },
+              preview: lines.map((line) => line.trim()).join(", "),
+              heading: title,
+              body: ["Here is what is still unread in your Activity."],
+              facts: [
+                [person.mentions, "Mentions"],
+                [person.replies, "Replies"],
+                [person.assigned, "Handed to you"],
+                [person.escalations, "Escalations"],
+                [person.reminders, "Reminders"],
+              ]
+                .filter(([count]) => (count as number) > 0)
+                .map(([count, label]) => ({ label: label as string, value: String(count) })),
+              action: { label: "Open your Activity", url },
+              note: `You get this ${person.digest === "daily" ? "each morning" : "each Monday"} while something is unread. Change it under Preferences in the agent desk.`,
+            },
           });
           await record(tx, workspaceId, made.rows[0]!.id, "email", "sent", null);
           here += 1;
