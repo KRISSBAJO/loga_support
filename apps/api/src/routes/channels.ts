@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { withWorkspace, type Pool } from "@logaxp/db";
+import { requestScope, withWorkspace, type Desk, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff } from "../lib/auth.ts";
+import { DomainError } from "../lib/errors.ts";
+import { postStaffMessage } from "../services/tickets.ts";
 import { requirePermission } from "../lib/permissions.ts";
 import { listActivity, markActivityRead, unreadActivity } from "../services/activity.ts";
 import {
@@ -13,6 +15,7 @@ import {
   editPost,
   mayShareRecord,
   openDirect,
+  replyTarget,
   reactToPost,
   MAX_DIRECT_PEOPLE,
   followThread,
@@ -128,6 +131,34 @@ export function registerChannelsApi(app: FastifyInstance, pool: Pool, config: Co
     if (record) await mayShareRecord(pool, viewer(request), record.ticketId, record.incidentId);
     await as(request, (tx) => editPost(tx, viewer(request), postId.parse(request.params).id, { body: body.body, record }));
     return reply.code(204).send();
+  });
+
+  /**
+   * Answers a line in my Activity from the notification about it, without opening anything: in its
+   * thread or conversation, or as a team-only note on the request. Never a reply to a customer.
+   * The line is read afterwards.
+   */
+  app.post("/v1/agent/activity/:id/reply", write, async (request, reply) => {
+    const lineId = z.object({ id: z.string().regex(/^\d{1,18}$/) }).parse(request.params).id;
+    const body = z.object({ body: text }).parse(request.body);
+    const staff = request.staff!;
+    const target = await as(request, (tx) => replyTarget(tx, viewer(request), lineId));
+    let posted: { type: "post" | "note"; id: string };
+    if (target.type === "post") {
+      posted = { type: "post", id: (await createPost(pool, viewer(request), target.channelId, { body: body.body, parentId: target.parentId })).id };
+    } else {
+      // A request on the other desk is answered on that desk, if it is one of theirs.
+      const ticketDesk = (await withWorkspace(pool, staff.workspaceId, (tx) => tx.query<{ desk: Desk }>("SELECT desk FROM tickets WHERE id = $1", [target.ticketId]), { unscoped: true })).rows[0]?.desk;
+      if (!ticketDesk || !staff.desks.includes(ticketDesk)) throw new DomainError(404, "not_found", "Request not found");
+      const note = await requestScope.run({ workspaceId: staff.workspaceId, membershipId: staff.membershipId, desk: ticketDesk }, () =>
+        withWorkspace(pool, staff.workspaceId, (tx) =>
+          postStaffMessage(tx, { workspaceId: staff.workspaceId, ticketId: target.ticketId, membershipId: staff.membershipId, body: body.body, visibility: "internal", replyToId: target.noteId }),
+        ),
+      );
+      posted = { type: "note", id: note.id };
+    }
+    await as(request, (tx) => markActivityRead(tx, viewer(request), { ids: [lineId] }));
+    return reply.code(201).send(posted);
   });
 
   /** Adds or takes away my reaction. Anyone who can read the post may react. */

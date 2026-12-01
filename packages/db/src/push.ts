@@ -19,10 +19,14 @@ export interface PushMessage {
   badge?: number;
   /** An alert that can be acknowledged from the notification itself. */
   alertId?: string;
+  /** The Activity line this is about, when it can be answered from the notification itself. */
+  replyTo?: string;
 }
 
 /** The buttons a phone shows on a notification. The app registers a category of this name with an "acknowledge" action. */
 export const ALERT_CATEGORY = "alert";
+/** A notification with a text box: the app registers a category of this name with a "reply" action that takes text. */
+export const REPLY_CATEGORY = "reply";
 
 export type PushOutcome = { ok: true } | { ok: false; error: string; gone: boolean };
 
@@ -144,12 +148,12 @@ export async function sendExpoPush(fetchImpl: typeof fetch, apiUrl: string, acce
       body: JSON.stringify({
         to: token,
         title: message.title,
-        data: { url: message.url, tag: message.tag, ...(message.alertId ? { alert_id: message.alertId } : {}) },
+        data: { url: message.url, tag: message.tag, ...(message.alertId ? { alert_id: message.alertId } : {}), ...(message.replyTo ? { activity_id: message.replyTo } : {}) },
         sound: "default",
         priority: message.urgent ? "high" : "default",
         channelId: message.urgent ? "urgent" : "default",
         ...(message.badge !== undefined ? { badge: message.badge } : {}),
-        ...(message.alertId ? { categoryId: ALERT_CATEGORY } : {}),
+        ...(message.alertId ? { categoryId: ALERT_CATEGORY } : message.replyTo ? { categoryId: REPLY_CATEGORY } : {}),
       }),
       signal: AbortSignal.timeout(10_000),
     });
