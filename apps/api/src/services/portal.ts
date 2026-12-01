@@ -88,11 +88,12 @@ export async function getRequest(tx: Tx, customer: CustomerContext, reference: s
     id: string;
     author_type: string;
     author_name: string | null;
+    channel: string;
     body: string | null;
     redacted: boolean;
     created_at: Date;
   }>(
-    `SELECT m.id, m.author_type, sm.display_name AS author_name, m.body,
+    `SELECT m.id, m.author_type, m.channel, sm.display_name AS author_name, m.body,
             (m.redacted_at IS NOT NULL) AS redacted, m.created_at
        FROM messages m
        LEFT JOIN staff_memberships sm ON sm.workspace_id = m.workspace_id AND sm.id = m.author_membership_id
@@ -100,6 +101,10 @@ export async function getRequest(tx: Tx, customer: CustomerContext, reference: s
       ORDER BY m.seq`,
     [ticket.id],
   );
+
+  const agentName = messages.rows.some((message) => message.channel === "ai_agent")
+    ? ((await tx.query<{ name: string }>("SELECT name FROM ai_agents")).rows[0]?.name ?? "Assistant")
+    : null;
 
   // Only files on the public messages listed above.
   const files = await attachmentsByMessage(tx, messages.rows.map((message) => message.id));
@@ -113,7 +118,9 @@ export async function getRequest(tx: Tx, customer: CustomerContext, reference: s
     messages: messages.rows.map((message) => ({
       id: message.id,
       from: message.author_type === "contact" ? ("you" as const) : ("team" as const),
-      author_name: message.author_type === "staff" ? message.author_name : null,
+      // The AI agent answers under the name the company gave it, and says it is AI.
+      author_name: message.author_type === "staff" ? message.author_name : message.channel === "ai_agent" ? agentName : null,
+      ai: message.channel === "ai_agent",
       body: message.body,
       redacted: message.redacted,
       created_at: message.created_at,
