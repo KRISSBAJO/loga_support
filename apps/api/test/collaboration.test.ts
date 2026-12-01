@@ -545,3 +545,45 @@ describe("reactions, changing a post's link, and direct messages", () => {
     assert.notEqual(group.json().id, dm.id, "a different set of people is a different conversation");
   });
 });
+
+describe("answering from a notification", () => {
+  test("a mention is answered in its thread, a direct message in the conversation, a note's mention with a team-only note; then the line is read", async () => {
+    await clear("kemi");
+    const room = await channelNamed("tunde", `quick-${unique()}`, { member_ids: [a.id.kemi] });
+    const asked = await say("tunde", room, `${at("kemi")} can you check order 1042?`);
+    const line = (await inbox("kemi")).find((item) => item.where?.post_id === asked)!;
+    const answer = (who: Who, id: string, body: string) => as(who).post(`/v1/agent/activity/${id}/reply`, { body });
+    assert.equal((await answer("eng", line.id, "Not mine")).statusCode, 404, "only my own lines");
+    const done = await answer("kemi", line.id, "On it");
+    assert.deepEqual([done.statusCode, done.json().type], [201, "post"], done.body);
+    const thread = (await as("tunde").get(`/v1/agent/posts/${asked}`)).json();
+    assert.deepEqual(thread.replies.map((r: { body: string; author_name: string }) => [r.body, r.author_name]), [["On it", "kemi"]], "in the thread");
+    assert.ok(!(await inbox("kemi")).some((item) => item.id === line.id), "and read");
+
+    // A direct message: answered in the conversation, not in a thread.
+    await clear("kemi");
+    const dm = (await as("tunde").post("/v1/agent/direct", { member_ids: [a.id.kemi] })).json();
+    await say("tunde", dm.id, "Free at 4?");
+    const dmLine = (await inbox("kemi")).find((item) => item.where?.channel_id === dm.id)!;
+    assert.equal((await answer("kemi", dmLine.id, "Yes")).statusCode, 201);
+    const conversation = (await as("tunde").get(`/v1/agent/channels/${dm.id}/posts`)).json().posts.map((p: { body: string; parent_id: string | null }) => [p.body, p.parent_id]);
+    assert.deepEqual(conversation[0], ["Yes", null], "a message of its own in the conversation");
+
+    // A mention in a team-only note: answered with a team-only note on the request, never to the customer.
+    await clear("kemi");
+    const request = await ticket(a, "Refund not showing");
+    const note = await as("tunde").post(`/v1/agent/tickets/${request.id}/messages`, { body: `${at("kemi")} is this the double charge?`, visibility: "internal" });
+    assert.equal(note.statusCode, 201, note.body);
+    const noteLine = (await inbox("kemi")).find((item) => item.where?.ticket_id === request.id)!;
+    const noted = await answer("kemi", noteLine.id, "Yes, refund it");
+    assert.deepEqual([noted.statusCode, noted.json().type], [201, "note"], noted.body);
+    const saved = await ownerPool.query<{ visibility: string; reply_to_id: string | null }>("SELECT visibility, reply_to_id FROM messages WHERE id = $1", [noted.json().id]);
+    assert.deepEqual([saved.rows[0]!.visibility, saved.rows[0]!.reply_to_id], ["internal", note.json().id]);
+
+    // Something handed over is answered in the desk.
+    await clear("kemi");
+    assert.equal((await as("tunde").post(`/v1/agent/tickets/${request.id}/assign`, { assignee_id: a.id.kemi })).statusCode, 204);
+    const handed = (await inbox("kemi")).find((item) => item.kind === "assigned")!;
+    assert.equal((await answer("kemi", handed.id, "Thanks")).statusCode, 409);
+  });
+});
