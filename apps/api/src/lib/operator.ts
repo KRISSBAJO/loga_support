@@ -5,6 +5,7 @@ import type { Config } from "../config.ts";
 import { DomainError, notFound, unauthorized } from "./errors.ts";
 import { decryptSecret, hashPassword, hashToken, randomToken, verifyPassword } from "./secrets.ts";
 import { verifyTotp } from "./totp.ts";
+import { fromOurOrigin } from "./origin.ts";
 
 // Who an operator is, and what they may do.
 //
@@ -67,8 +68,7 @@ export function operatorAccess(pool: Pool, config: Config) {
   const requireOperator = async (request: FastifyRequest, _reply: FastifyReply): Promise<void> => {
     // With no operator key configured the console does not exist.
     if (!key) throw notFound("Page");
-    const origin = request.headers.origin;
-    if (request.method !== "GET" && origin && origin !== config.webOrigin) {
+    if (request.method !== "GET" && !fromOurOrigin(request, config)) {
       throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
     }
     const token = request.cookies[OPS_COOKIE];
