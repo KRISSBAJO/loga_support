@@ -44,6 +44,7 @@ import { registerOncallApi } from "./routes/oncall.ts";
 import { registerHomeApi } from "./routes/home.ts";
 import { registerPasswordApi } from "./routes/password.ts";
 import { registerAppSessionApi } from "./routes/appSessions.ts";
+import { registerCallsApi } from "./routes/calls.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
 import { registerSiteAdminApi } from "./routes/siteAdmin.ts";
@@ -67,6 +68,8 @@ export interface AppOptions {
   pushFetch?: typeof fetch;
   /** Stands in for Slack. */
   slackFetch?: typeof fetch;
+  /** Stands in for Patvero, which hosts calls. */
+  videoFetch?: typeof fetch;
   /** Stands in for DNS when a custom domain or a sending address is checked. */
   txtLookup?: TxtLookup;
 }
@@ -155,6 +158,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerHomeApi(app, pool, config);
   registerPasswordApi(app, pool, config);
   registerAppSessionApi(app, pool, config);
+  registerCallsApi(app, pool, config, { fetch: options.videoFetch ?? fetch, checkAddresses: !options.videoFetch });
   registerCalendarApi(app, pool, config);
   // A stand-in provider in tests has no real address, so only the real fetch has its addresses looked up.
   registerSsoApi(app, pool, config, { fetch: options.ssoFetch ?? fetch, checkAddresses: !options.ssoFetch });
