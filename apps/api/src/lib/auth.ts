@@ -1,3 +1,4 @@
+import { trustedDeskOrigin } from "./deskOrigin.ts";
 import { permissionsFor, type Permission } from "./permissions.ts";
 import { requestScope, type Desk, type RequestScope } from "@logaxp/db";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -14,7 +15,6 @@ import type { Config } from "../config.ts";
 import { DomainError, unauthorized } from "./errors.ts";
 import { OPEN_WHEN_PAUSED, workspacePaused } from "./plan.ts";
 import { hashPassword, hashToken, randomToken, verifyPassword } from "./secrets.ts";
-import { fromOurOrigin } from "./origin.ts";
 
 // Authentication establishes the workspace. Nothing downstream ever takes a
 // workspace ID from a request body, path or query string.
@@ -265,7 +265,8 @@ const OPEN_TO_DEMO_VISITOR = new Set(["/v1/agent/tickets/:id/presence"]);
 /** Guards agent-desk routes. Also rejects state-changing requests from another origin. */
 export function requireStaff(pool: Pool, config: Config) {
   const admit = async (request: FastifyRequest): Promise<RequestScope> => {
-    if (request.method !== "GET" && !fromOurOrigin(request, config)) {
+    const origin = request.headers.origin;
+    if (request.method !== "GET" && origin && !trustedDeskOrigin(origin, config.webOrigin)) {
       throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
     }
     // A browser sends its cookie; a native app sends its token as a bearer header, which no other site can make it send.
