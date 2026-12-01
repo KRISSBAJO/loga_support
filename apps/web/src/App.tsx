@@ -17,6 +17,7 @@ import { Views } from "./pages/Views.tsx";
 import { Settings, type SettingsSection } from "./pages/Settings.tsx";
 import { siteUrl } from "./lib/brand.tsx";
 import { SignIn } from "./pages/SignIn.tsx";
+import { deskLink } from "./lib/deskHome.ts";
 
 // The agent desk. The customer portal and admin settings are separate
 // surfaces that arrive next; see BUILD_SPEC.md section 14.
@@ -38,7 +39,7 @@ type Screen = "inbox" | "settings" | "reports" | "knowledge" | "incidents" | "cu
 
 /** Opens a request from somewhere that is not the inbox: on the desk it belongs to, at the note that was meant. */
 function openTicket(ticketId: string, desk: string, messageId?: string | null): void {
-  window.location.assign(`/?desk=${desk}&ticket=${ticketId}${messageId ? `#note-${messageId}` : ""}`);
+  window.location.assign(deskLink(`?desk=${desk}&ticket=${ticketId}${messageId ? `#note-${messageId}` : ""}`));
 }
 /** A link can open the desk on one of its pages: /?screen=reports. Read once and taken out of the address. */
 function takeOpeningScreen(): Screen | null {
@@ -381,7 +382,7 @@ function DemoBar() {
         <a href="/signup" className="rounded-full bg-primary px-3.5 py-1 font-semibold text-on-primary transition-colors hover:bg-primary-hover">
           Start free with your own data
         </a>
-        <a href="/?signin" className="font-medium underline underline-offset-2 hover:no-underline">
+        <a href={deskLink("?signin")} className="font-medium underline underline-offset-2 hover:no-underline">
           Sign in
         </a>
         <a href={siteUrl()} target="_top" className="font-medium underline underline-offset-2 hover:no-underline">

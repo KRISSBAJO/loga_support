@@ -11,6 +11,7 @@ import { discovery } from "../lib/discovery.ts";
 import { clockTime, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
+import { deskLink } from "../lib/deskHome.ts";
 
 // Incidents: one fault, many requests. Link the requests about it, write an
 // update once, and everyone affected is told in their own conversation.
@@ -589,7 +590,7 @@ function IncidentPage(props: {
           <ul className={`${LIST_CARD} mt-3`}>
             {incident.linked.map((request) => (
               <li key={request.id} className="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-canvas">
-                <a href={`/?ticket=${request.id}`} className="flex min-w-0 flex-1 items-baseline gap-3 hover:underline">
+                <a href={deskLink(`?ticket=${request.id}`)} className="flex min-w-0 flex-1 items-baseline gap-3 hover:underline">
                   <span className="shrink-0 font-mono text-xs text-muted">{request.reference}</span>
                   <span className="min-w-0 truncate font-medium">{request.subject}</span>
                   <span className="hidden shrink-0 text-xs text-muted sm:block">{request.customer_name ?? ""}</span>

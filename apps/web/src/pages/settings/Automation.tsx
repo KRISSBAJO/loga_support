@@ -29,6 +29,7 @@ import {
 import { clockTime } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
 import { darkPill, fieldClass, pillButton, primaryPill, quietButton, Switch } from "../../lib/ui.tsx";
+import { deskLink } from "../../lib/deskHome.ts";
 
 // Rules that act on requests by themselves: "when this happens, if these are
 // true, do that". A new rule starts in test mode, where it only records what
@@ -575,7 +576,7 @@ function RuleEditor(props: {
                   const failed = run.actions.filter((action) => action.done === false);
                   return (
                     <li key={run.id} className="overflow-hidden rounded-2xl border border-line bg-surface">
-                      <a href={`/?ticket=${run.ticket_id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors hover:bg-canvas">
+                      <a href={deskLink(`?ticket=${run.ticket_id}`)} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3.5 transition-colors hover:bg-canvas">
                         <span className="shrink-0 rounded-md bg-stage px-1.5 py-0.5 font-mono text-[11px] text-muted">{run.reference}</span>
                         <span className="min-w-0 flex-1 basis-48 truncate font-semibold">{run.subject}</span>
                         <StatusPill tone={run.outcome === "applied" ? "good" : run.outcome === "would_apply" ? "warn" : "danger"} dot>

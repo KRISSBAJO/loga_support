@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type InvitationInfo } from "../lib/api.ts";
 import { fieldClass, primaryButton, Question, Shell } from "../signup/Shell.tsx";
+import { DESK_HOME } from "../lib/deskHome.ts";
 
 // Where an emailed invitation lands. The person sees which workspace they are
 // joining and as what, says what to call them, and is signed in.
@@ -45,7 +46,7 @@ export function Invite() {
     try {
       await api.acceptInvitation(token, name.trim(), invitation.needs_password ? password : undefined);
       // Signed in: load the desk.
-      window.location.assign("/");
+      window.location.assign(DESK_HOME);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 404) setClosed(true);
       else setError(caught instanceof ApiError && caught.status !== 400 && caught.message ? caught.message : "Please check the details and try again.");
