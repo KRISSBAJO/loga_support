@@ -214,6 +214,60 @@ describe("signing in", () => {
     assert.equal(audit.rowCount, 2);
   });
 
+  test("the native app: signs in through the phone's browser, gets a code back, and trades it with its secret for a token", async () => {
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const start = (query: string) => app.inject({ method: "GET", url: `/v1/staff/sso/start?workspace=${a.slug}&${query}` });
+    assert.equal((await start(`app_return=${encodeURIComponent("https://evil.test/steal")}&app_challenge=${challenge}`)).statusCode, 400, "only the app's own address");
+    assert.equal((await start("app_return=logarelay%3A%2F%2Fsso")).statusCode, 400, "the challenge is required");
+
+    const begun = await start(`app_return=${encodeURIComponent("logarelay://sso")}&app_challenge=${challenge}`);
+    assert.equal(begun.statusCode, 302, begun.body);
+    const handoff = begun.cookies.find((entry) => entry.name === "lxp_app_sso")!;
+    const location = new URL(begun.headers.location as string);
+    const providerCode = randomBytes(12).toString("hex");
+    issued.set(providerCode, { nonce: location.searchParams.get("nonce")!, challenge: location.searchParams.get("code_challenge")!, redirect: location.searchParams.get("redirect_uri")! });
+    const back = await app.inject({ method: "GET", url: `/v1/staff/sso/callback?code=${providerCode}&state=${location.searchParams.get("state")}`, headers: { cookie: `lxp_app_sso=${handoff.value}` } });
+    assert.equal(back.statusCode, 302, back.body);
+    assert.ok(!back.cookies.some((entry) => entry.name === "lxp_staff" && entry.value), "no browser session for an app's sign-in");
+    const toApp = new URL(back.headers.location as string);
+    assert.equal(`${toApp.protocol}//${toApp.host}`, "logarelay://sso");
+    const code = toApp.searchParams.get("code")!;
+    assert.ok(code && !back.headers.location!.includes("lxp_st_"), "a code, never a token, in the address");
+
+    const trade = (body: object) => app.inject({ method: "POST", url: "/v1/staff/app-sessions/sso", payload: body });
+    assert.equal((await trade({ code, verifier: randomBytes(32).toString("base64url") })).statusCode, 401, "the wrong secret");
+    assert.equal((await trade({ code, verifier })).statusCode, 401, "and the code is spent by a wrong try");
+
+    // Again, properly this time.
+    const again = await start(`app_return=${encodeURIComponent("logarelay://sso")}&app_challenge=${challenge}`);
+    const where = new URL(again.headers.location as string);
+    const second = randomBytes(12).toString("hex");
+    issued.set(second, { nonce: where.searchParams.get("nonce")!, challenge: where.searchParams.get("code_challenge")!, redirect: where.searchParams.get("redirect_uri")! });
+    const returned = await app.inject({ method: "GET", url: `/v1/staff/sso/callback?code=${second}&state=${where.searchParams.get("state")}`, headers: { cookie: `lxp_app_sso=${again.cookies.find((entry) => entry.name === "lxp_app_sso")!.value}` } });
+    const good = new URL(returned.headers.location as string).searchParams.get("code")!;
+    const traded = await trade({ code: good, verifier });
+    assert.equal(traded.statusCode, 200, traded.body);
+    assert.match(traded.json().token, /^lxp_st_/);
+    const bearer = { authorization: `Bearer ${traded.json().token}` };
+    assert.equal((await app.inject({ method: "GET", url: "/v1/staff/me", headers: bearer })).json().display_name, "Agent");
+    assert.equal((await trade({ code: good, verifier })).statusCode, 401, "once");
+  });
+
+  test("the native app with a password: a bearer token that works everywhere, until the app signs out", async () => {
+    const signed = await app.inject({ method: "POST", url: "/v1/staff/app-sessions", payload: { workspace: a.slug, email: a.emails.agent, password: PASSWORD } });
+    assert.equal(signed.statusCode, 200, signed.body);
+    assert.ok(!signed.cookies.some((entry) => entry.name === "lxp_staff"), "no cookie");
+    const { token, expires_at: expires } = signed.json();
+    assert.ok(new Date(expires).getTime() - Date.now() > 25 * 86_400_000, "a month");
+    const bearer = { authorization: `Bearer ${token}` };
+    assert.equal((await app.inject({ method: "GET", url: "/v1/agent/inbox-counts", headers: bearer })).statusCode, 200);
+    assert.equal((await app.inject({ method: "GET", url: "/v1/agent/inbox-counts", headers: { authorization: "Bearer lxp_st_not-a-real-token-at-all" } })).statusCode, 401);
+    assert.equal((await app.inject({ method: "POST", url: "/v1/staff/app-sessions", payload: { workspace: a.slug, email: a.emails.agent, password: "wrong" } })).statusCode, 401);
+    assert.equal((await app.inject({ method: "DELETE", url: "/v1/staff/app-sessions", headers: bearer })).statusCode, 204);
+    assert.equal((await app.inject({ method: "GET", url: "/v1/agent/inbox-counts", headers: bearer })).statusCode, 401, "signed out");
+  });
+
   test("a new person at the right domain is added as an agent as they arrive", async () => {
     const email = `newcomer-${randomBytes(3).toString("hex")}@${domain}`;
     person = { email, name: "Nia Newcomer", email_verified: true };

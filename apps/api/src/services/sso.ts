@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
 import { decryptSecret, encryptSecret, parseWebhookUrl, resolveWebhookTarget, WebhookTargetError, withWorkspace, type Pool, type Tx } from "@logaxp/db";
 import type { Config } from "../config.ts";
-import { createStaffSession } from "../lib/auth.ts";
+import { createStaffSession, type SessionKind } from "../lib/auth.ts";
 import { DomainError } from "../lib/errors.ts";
 import { hashPassword, hashToken, randomToken } from "../lib/secrets.ts";
 import { cleanDomains } from "./organizations.ts";
@@ -276,8 +276,17 @@ const connectionOf = (pool: Pool, workspaceId: string) =>
  * the team, or gives them one if the connection says to, and starts a session.
  * The database checks the address's domain against the connection once more.
  */
-async function enter(pool: Pool, workspaceId: string, email: string, name: string): Promise<{ token: string; expiresAt: Date }> {
-  const entered = await pool.query<{ staff_user_id: string | null; membership_id: string | null; outcome: string }>("SELECT * FROM sso_enter($1, $2, $3, $4)", [
+/** Who the provider vouched for, once they have a place on the team. */
+export interface SsoAccount {
+  staffUserId: string;
+  workspaceId: string;
+  membershipId: string;
+}
+/** What happens once someone is let in: a browser session, or a code handed back to the app. */
+export type Issue = (account: SsoAccount) => Promise<{ token: string; expiresAt: Date }>;
+
+async function enter(db: Pool, workspaceId: string, email: string, name: string, issue?: Issue): Promise<{ token: string; expiresAt: Date }> {
+  const entered = await db.query<{ staff_user_id: string | null; membership_id: string | null; outcome: string }>("SELECT * FROM sso_enter($1, $2, $3, $4)", [
     workspaceId,
     email,
     name,
@@ -285,11 +294,13 @@ async function enter(pool: Pool, workspaceId: string, email: string, name: strin
   ]);
   const result = entered.rows[0]!;
   if (result.outcome !== "signed_in" && result.outcome !== "provisioned") throw new SsoError(result.outcome);
-  return createStaffSession(pool, { staffUserId: result.staff_user_id!, workspaceId, membershipId: result.membership_id! });
+  const account = { staffUserId: result.staff_user_id!, workspaceId, membershipId: result.membership_id! };
+  // A browser's session, unless the sign-in is the app's.
+  return issue ? issue(account) : createStaffSession(db, account);
 }
 
 /** A SAML provider has sent someone back to this workspace's own address. Checks the answer and starts their session. */
-export async function finishSaml(pool: Pool, config: Config, input: { slug: string; samlResponse: string }): Promise<{ token: string; expiresAt: Date }> {
+export async function finishSaml(pool: Pool, config: Config, input: { slug: string; samlResponse: string }, issue?: Issue): Promise<{ token: string; expiresAt: Date }> {
   const found = await pool.query<{ workspace_id: string; slug: string }>("SELECT * FROM saml_workspace_by_slug($1)", [input.slug]);
   const workspace = found.rows[0];
   if (!workspace) throw new SsoError("not_set_up");
@@ -304,7 +315,7 @@ export async function finishSaml(pool: Pool, config: Config, input: { slug: stri
     throw new SsoError("provider_refused");
   }
   if (!who) throw new SsoError("no_email");
-  return enter(pool, workspace.workspace_id, who.email, who.name);
+  return enter(pool, workspace.workspace_id, who.email, who.name, issue);
 }
 
 /** Works out which workspace someone means, sends nothing, and returns the provider's address to send them to. */
@@ -364,7 +375,7 @@ export async function startSso(pool: Pool, config: Config, deps: SsoDeps, input:
 }
 
 /** The person has come back from the provider. Checks everything and starts their session. */
-export async function finishSso(pool: Pool, config: Config, deps: SsoDeps, input: { code: string; state: string }): Promise<{ token: string; expiresAt: Date }> {
+export async function finishSso(pool: Pool, config: Config, deps: SsoDeps, input: { code: string; state: string }, issue?: Issue): Promise<{ token: string; expiresAt: Date }> {
   // The state is spent before anything else, so it cannot be used twice even if what follows fails.
   const spent = await pool.query<{ workspace_id: string; nonce: string; code_verifier: string }>(
     "DELETE FROM sso_states WHERE state_hash = $1 AND expires_at > now() RETURNING workspace_id, nonce, code_verifier",
@@ -417,5 +428,73 @@ export async function finishSso(pool: Pool, config: Config, deps: SsoDeps, input
   if (claims.email_verified === false || claims.email_verified === "false") throw new SsoError("email_unverified");
   const name = typeof claims.name === "string" && claims.name.trim() ? claims.name.trim() : email.split("@")[0]!;
 
-  return enter(pool, started.workspace_id, email, name);
+  return enter(pool, started.workspace_id, email, name, issue);
+}
+
+// ---- Single sign-on from the native app ----------------------------------------------------
+
+export const APP_SSO_COOKIE = "lxp_app_sso";
+const HANDOFF_MINUTES = 10;
+const CODE_SECONDS = 120;
+
+/** Only the app's own addresses: anything else could carry a code off to someone else. Expo's development addresses outside production. */
+export function appReturnAllowed(url: string, production: boolean): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === "logarelay:") return true;
+  return !production && (parsed.protocol === "exp:" || parsed.protocol.startsWith("exp+"));
+}
+
+/** Remembers where the app wants the person back, and the hash of its secret. Returns what the browser carries meanwhile. */
+export async function startAppHandoff(db: Pool, input: { returnUrl: string; challenge: string }): Promise<string> {
+  const handoff = randomToken();
+  await db.query("DELETE FROM app_sso_handoffs WHERE expires_at < now() - interval '1 day'");
+  await db.query("INSERT INTO app_sso_handoffs (handoff_hash, return_url, challenge, expires_at) VALUES ($1, $2, $3, now() + make_interval(mins => $4))", [
+    hashToken(handoff),
+    input.returnUrl,
+    input.challenge,
+    HANDOFF_MINUTES,
+  ]);
+  return handoff;
+}
+
+/** Where an app's sign-in goes back to, if the browser is part of one still open. */
+export async function appHandoff(db: Pool, handoff: string | undefined): Promise<{ returnUrl: string; issue: Issue } | null> {
+  if (!handoff) return null;
+  const found = await db.query<{ return_url: string }>("SELECT return_url FROM app_sso_handoffs WHERE handoff_hash = $1 AND expires_at > now() AND code_hash IS NULL", [hashToken(handoff)]);
+  const row = found.rows[0];
+  if (!row) return null;
+  return {
+    returnUrl: row.return_url,
+    // Not a session: a one-time code for the app to trade, with its secret, for one.
+    issue: async (account) => {
+      const code = randomToken();
+      const stored = await db.query(
+        `UPDATE app_sso_handoffs SET code_hash = $2, code_expires_at = now() + make_interval(secs => $3), staff_user_id = $4, workspace_id = $5, membership_id = $6
+          WHERE handoff_hash = $1 AND code_hash IS NULL AND expires_at > now()`,
+        [hashToken(handoff), hashToken(code), CODE_SECONDS, account.staffUserId, account.workspaceId, account.membershipId],
+      );
+      if (stored.rowCount !== 1) throw new SsoError("expired");
+      return { token: code, expiresAt: new Date(Date.now() + CODE_SECONDS * 1000) };
+    },
+  };
+}
+
+/** The app trades its one-time code and its secret for a session. Once, within two minutes, and only with the secret that started it. */
+export async function exchangeAppCode(db: Pool, input: { code: string; verifier: string }, kind: SessionKind = "app"): Promise<{ token: string; expiresAt: Date }> {
+  const challenge = createHash("sha256").update(input.verifier).digest("base64url");
+  const spent = await db.query<{ staff_user_id: string; workspace_id: string; membership_id: string; challenge: string }>(
+    `UPDATE app_sso_handoffs SET used_at = now()
+      WHERE code_hash = $1 AND used_at IS NULL AND code_expires_at > now()
+      RETURNING staff_user_id, workspace_id, membership_id, challenge`,
+    [hashToken(input.code)],
+  );
+  const row = spent.rows[0];
+  // Spent either way: a code tried with the wrong secret is not tried again.
+  if (!row || row.challenge !== challenge) throw new SsoError("expired");
+  return createStaffSession(db, { staffUserId: row.staff_user_id, workspaceId: row.workspace_id, membershipId: row.membership_id }, 30 * 24, kind);
 }

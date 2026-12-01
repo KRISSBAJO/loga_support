@@ -11,6 +11,10 @@ import {
   deletePost,
   discussionsOf,
   editPost,
+  mayShareRecord,
+  openDirect,
+  reactToPost,
+  MAX_DIRECT_PEOPLE,
   followThread,
   getChannel,
   getThread,
@@ -113,9 +117,30 @@ export function registerChannelsApi(app: FastifyInstance, pool: Pool, config: Co
   app.get("/v1/agent/posts/:id", read, (request) => getThread(pool, viewer(request), postId.parse(request.params).id));
 
   app.patch("/v1/agent/posts/:id", write, async (request, reply) => {
-    const body = z.object({ body: text }).parse(request.body);
-    await as(request, (tx) => editPost(tx, viewer(request), postId.parse(request.params).id, body.body));
+    const body = z
+      .object({ body: text.optional(), ticket_id: z.uuid().nullable().optional(), incident_id: z.uuid().nullable().optional() })
+      .refine((value) => value.body !== undefined || value.ticket_id !== undefined || value.incident_id !== undefined, "Change the words, the linked record, or both.")
+      .refine((value) => !(value.ticket_id && value.incident_id), "A post points to a request or an incident, not both.")
+      .parse(request.body);
+    // Either key present changes the link; both null (or the one given null) takes it away.
+    const relinking = body.ticket_id !== undefined || body.incident_id !== undefined;
+    const record = relinking ? (body.ticket_id || body.incident_id ? { ticketId: body.ticket_id ?? null, incidentId: body.incident_id ?? null } : null) : undefined;
+    if (record) await mayShareRecord(pool, viewer(request), record.ticketId, record.incidentId);
+    await as(request, (tx) => editPost(tx, viewer(request), postId.parse(request.params).id, { body: body.body, record }));
     return reply.code(204).send();
+  });
+
+  /** Adds or takes away my reaction. Anyone who can read the post may react. */
+  app.post("/v1/agent/posts/:id/reactions", read, async (request) => {
+    const body = z.object({ emoji: z.string().min(1).max(32), on: z.boolean().default(true) }).parse(request.body);
+    return as(request, (tx) => reactToPost(tx, viewer(request), postId.parse(request.params).id, body.emoji, body.on));
+  });
+
+  /** The direct conversation with these people: the one there is, or a new one. */
+  app.post("/v1/agent/direct", write, async (request, reply) => {
+    const body = z.object({ member_ids: z.array(z.uuid()).min(1).max(MAX_DIRECT_PEOPLE - 1) }).parse(request.body);
+    const found = await as(request, (tx) => openDirect(tx, viewer(request), body.member_ids));
+    return reply.code(found.created ? 201 : 200).send(found);
   });
 
   app.delete("/v1/agent/posts/:id", write, async (request, reply) => {

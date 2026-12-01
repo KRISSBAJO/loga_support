@@ -478,3 +478,70 @@ describe("the directory", () => {
     assert.equal(seen.people.find((person: { id: string }) => person.id === a.id.tunde).responsibilities, null);
   });
 });
+
+describe("reactions, changing a post's link, and direct messages", () => {
+  test("anyone who can read a post reacts; each person once per emoji; a private channel's stay private", async () => {
+    const room = await channelNamed("tunde", `react-${unique()}`);
+    const post = await say("tunde", room, "Deploy is done.");
+    const react = (who: Who, emoji: string, on = true, fixture = a) => as(who, fixture).post(`/v1/agent/posts/${post}/reactions`, { emoji, on });
+    assert.equal((await react("kemi", "👍")).statusCode, 200);
+    await react("kemi", "👍");
+    const both = await react("eng", "👍");
+    assert.deepEqual(both.json().reactions.map((r: { emoji: string; count: number }) => [r.emoji, r.count]), [["👍", 2]], "once each, however often");
+    await react("eng", "🎉");
+    assert.equal((await react("kemi", "hello")).statusCode, 422, "emoji only");
+    assert.equal((await react("kemi", "123")).statusCode, 422);
+    assert.equal((await react("admin", "👍", true, b)).statusCode, 404, "another workspace cannot see it");
+
+    const seen = (await as("tunde").get(`/v1/agent/channels/${room}/posts`)).json().posts.find((p: { id: string }) => p.id === post);
+    assert.deepEqual(seen.reactions.map((r: { emoji: string; count: number; mine: boolean; people: string[] }) => [r.emoji, r.count, r.mine, r.people]), [["👍", 2, false, ["kemi", "eng"]], ["🎉", 1, false, ["eng"]]]);
+    const off = await react("kemi", "👍", false);
+    assert.deepEqual(off.json().reactions.map((r: { emoji: string; count: number }) => [r.emoji, r.count]), [["👍", 1], ["🎉", 1]]);
+
+    const hidden = await channelNamed("tunde", `quiet-${unique()}`, { visibility: "private" });
+    const secret = await say("tunde", hidden, "Just us.");
+    assert.equal((await as("kemi").post(`/v1/agent/posts/${secret}/reactions`, { emoji: "👍" })).statusCode, 404, "not in the private channel");
+  });
+
+  test("the author points a post at another request, or takes the link away", async () => {
+    const room = await channelNamed("tunde", `link-${unique()}`);
+    const first = await ticket(a, "Export fails");
+    const second = await ticket(a, "Login loops");
+    const post = await say("tunde", room, "Look at this one", { ticket_id: first.id });
+    const recordOf = async () => (await as("kemi").get(`/v1/agent/posts/${post}`)).json().post.record as { id: string } | null;
+    assert.equal((await recordOf())?.id, first.id);
+    assert.equal((await as("kemi").patch(`/v1/agent/posts/${post}`, { ticket_id: second.id })).statusCode, 403, "only its author");
+    assert.equal((await as("tunde").patch(`/v1/agent/posts/${post}`, { ticket_id: second.id })).statusCode, 204);
+    assert.equal((await recordOf())?.id, second.id);
+    assert.equal((await as("tunde").patch(`/v1/agent/posts/${post}`, { ticket_id: (await ticket(b, "Theirs")).id })).statusCode, 404, "a request from elsewhere");
+    assert.equal((await as("tunde").patch(`/v1/agent/posts/${post}`, { ticket_id: null })).statusCode, 204);
+    assert.equal(await recordOf(), null);
+    assert.equal((await as("tunde").patch(`/v1/agent/posts/${post}`, {})).statusCode, 400);
+  });
+
+  test("a direct message: the same people always come back to one conversation, nobody else can read it, and the others are told", async () => {
+    await clear("kemi");
+    const opened = await as("tunde").post("/v1/agent/direct", { member_ids: [a.id.kemi] });
+    assert.equal(opened.statusCode, 201, opened.body);
+    const dm = opened.json();
+    assert.deepEqual([dm.kind, dm.visibility, dm.label, dm.direct_with.map((p: { name: string }) => p.name)], ["direct", "private", "kemi", ["kemi"]]);
+    const again = await as("kemi").post("/v1/agent/direct", { member_ids: [a.id.tunde] });
+    assert.deepEqual([again.statusCode, again.json().id, again.json().label], [200, dm.id, "tunde"], "from either side, the same one");
+
+    await say("tunde", dm.id, "Can you take the 4pm call?");
+    await say("tunde", dm.id, "It's the Lagos customer.");
+    const told = (await inbox("kemi")).find((item) => item.where?.channel_id === dm.id)!;
+    assert.deepEqual([told.kind, told.events, told.where?.channel_name, (told.where as { direct?: boolean }).direct], ["mention", 2, "tunde", true], "one line, counting the messages");
+    assert.equal((await as("eng").get(`/v1/agent/channels/${dm.id}/posts`)).statusCode, 404, "nobody else");
+    assert.equal((await as("admin").get(`/v1/agent/channels/${dm.id}/posts`)).statusCode, 404, "not even an administrator");
+    assert.ok(!(await as("eng").get("/v1/agent/channels")).json().channels.some((c: { id: string }) => c.id === dm.id));
+
+    assert.equal((await as("tunde").post(`/v1/agent/channels/${dm.id}/members`, { membership_id: a.id.eng })).statusCode, 409, "it keeps its people");
+    assert.equal((await as("tunde").post(`/v1/agent/channels/${dm.id}/leave`)).statusCode, 409);
+    assert.equal((await as("tunde").post("/v1/agent/direct", { member_ids: [b.id.kemi] })).statusCode, 422, "someone from another workspace");
+    const group = await as("tunde").post("/v1/agent/direct", { member_ids: [a.id.kemi, a.id.eng] });
+    assert.equal(group.statusCode, 201);
+    assert.equal(group.json().label, "eng, kemi");
+    assert.notEqual(group.json().id, dm.id, "a different set of people is a different conversation");
+  });
+});

@@ -20,6 +20,12 @@ import { hashPassword, hashToken, randomToken, verifyPassword } from "./secrets.
 
 export const STAFF_COOKIE = "lxp_staff";
 const STAFF_SESSION_HOURS = 12;
+/** A token for a native app, sent as `Authorization: Bearer lxp_st_...` instead of a cookie. */
+export const APP_TOKEN_PREFIX = "lxp_st_";
+/** An app stays signed in for a month: a phone is a personal device, and signing in again on it is a chore. */
+export const APP_SESSION_DAYS = 30;
+/** Whether a session is a browser's (a cookie) or a native app's (a bearer token). */
+export type SessionKind = "browser" | "app";
 
 export interface StaffContext {
   workspaceId: string;
@@ -41,6 +47,8 @@ export interface StaffContext {
   supportVisitor: boolean;
   /** The workspace has been suspended by the platform. Nobody on its team can use it. */
   suspended: boolean;
+  /** The hash of the session this request came with, cookie or bearer token. */
+  sessionTokenHash: string;
 }
 
 export interface ApiClientContext {
@@ -66,8 +74,9 @@ export async function createStaffSession(
   db: Pool | Tx,
   account: { staffUserId: string; workspaceId: string; membershipId: string },
   hours = STAFF_SESSION_HOURS,
+  kind: SessionKind = "browser",
 ): Promise<{ token: string; expiresAt: Date }> {
-  const token = randomToken();
+  const token = (kind === "app" ? APP_TOKEN_PREFIX : "") + randomToken();
   const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
   await db.query(
     `INSERT INTO staff_sessions (token_hash, staff_user_id, workspace_id, membership_id, expires_at)
@@ -96,7 +105,7 @@ const wrongCredentials = () => unauthorized("That email and password do not matc
  * workspace they go straight in; with several they are asked to choose, and
  * only now learn which workspaces those are.
  */
-async function enter(pool: Pool, staffUserId: string, workspace: string | undefined): Promise<SignInResult | null> {
+async function enter(pool: Pool, staffUserId: string, workspace: string | undefined, kind: SessionKind = "browser"): Promise<SignInResult | null> {
   const { rows } = await pool.query<Membership>("SELECT * FROM staff_memberships_for_user($1)", [staffUserId]);
   if (rows.length === 0) return null;
 
@@ -122,16 +131,17 @@ async function enter(pool: Pool, staffUserId: string, workspace: string | undefi
     throw new DomainError(403, "sso_required", "This workspace signs in with single sign-on. Go back and choose single sign-on.");
   }
 
-  const session = await createStaffSession(pool, {
-    staffUserId,
-    workspaceId: chosen.workspace_id,
-    membershipId: chosen.membership_id,
-  });
+  const session = await createStaffSession(
+    pool,
+    { staffUserId, workspaceId: chosen.workspace_id, membershipId: chosen.membership_id },
+    kind === "app" ? APP_SESSION_DAYS * 24 : STAFF_SESSION_HOURS,
+    kind,
+  );
   await withWorkspace(pool, chosen.workspace_id, (tx) =>
     tx.query(
-      `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action)
-       VALUES ($1, 'staff', $2, 'staff.signed_in')`,
-      [chosen.workspace_id, chosen.membership_id],
+      `INSERT INTO audit_log (workspace_id, actor_type, actor_id, action, data)
+       VALUES ($1, 'staff', $2, 'staff.signed_in', $3)`,
+      [chosen.workspace_id, chosen.membership_id, JSON.stringify(kind === "app" ? { via: "app" } : {})],
     ),
   );
   return { session };
@@ -141,6 +151,7 @@ async function enter(pool: Pool, staffUserId: string, workspace: string | undefi
 export async function signInStaff(
   pool: Pool,
   input: { workspace?: string | undefined; email: string; password: string },
+  kind: SessionKind = "browser",
 ): Promise<SignInResult> {
   const { rows } = await pool.query<{ staff_user_id: string; password_hash: string }>(
     "SELECT * FROM staff_account_by_email($1)",
@@ -150,7 +161,7 @@ export async function signInStaff(
   const valid = await verifyPassword(input.password, account?.password_hash ?? (await dummyHash));
   if (!account || !valid) throw wrongCredentials();
 
-  const result = await enter(pool, account.staff_user_id, input.workspace);
+  const result = await enter(pool, account.staff_user_id, input.workspace, kind);
   if (!result) throw wrongCredentials();
   return result;
 }
@@ -164,6 +175,7 @@ export async function requestStaffSignInLink(pool: Pool, email: string): Promise
 export async function signInWithLink(
   pool: Pool,
   input: { token: string; workspace?: string | undefined },
+  kind: SessionKind = "browser",
 ): Promise<SignInResult> {
   const expired = () => unauthorized("This sign-in link has expired or was already used.");
   const tokenHash = hashToken(input.token);
@@ -184,7 +196,7 @@ export async function signInWithLink(
     );
     if (spent.rowCount === 0) throw expired();
   }
-  const result = await enter(pool, staffUserId, input.workspace);
+  const result = await enter(pool, staffUserId, input.workspace, kind);
   if (!result) throw expired();
   // Coming in by a link sent to their email proves who they are: for a while they may choose a new password without the old one.
   if ("session" in result) await pool.query("UPDATE staff_sessions SET by_link = true WHERE token_hash = $1", [hashToken(result.session.token)]);
@@ -234,7 +246,16 @@ async function loadStaffContext(pool: Pool, token: string): Promise<StaffContext
     demoVisitor: member.demo_visitor,
     supportVisitor: member.support_visitor,
     suspended: member.suspended,
+    sessionTokenHash: hashToken(token),
   };
+}
+
+/** The session a request carries: the browser's cookie, or an app's bearer token. */
+export function sessionToken(request: FastifyRequest): string | null {
+  const cookie = request.cookies[STAFF_COOKIE];
+  if (cookie) return cookie;
+  const header = request.headers.authorization;
+  return header?.startsWith(`Bearer ${APP_TOKEN_PREFIX}`) ? header.slice("Bearer ".length).trim() : null;
 }
 
 /** The writes a demo visitor's browser makes on its own, which change nothing anyone else sees. */
@@ -247,7 +268,8 @@ export function requireStaff(pool: Pool, config: Config) {
     if (request.method !== "GET" && origin && origin !== config.webOrigin) {
       throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
     }
-    const token = request.cookies[STAFF_COOKIE];
+    // A browser sends its cookie; a native app sends its token as a bearer header, which no other site can make it send.
+    const token = sessionToken(request);
     const staff = token ? await loadStaffContext(pool, token) : null;
     if (!staff) throw unauthorized();
     request.staff = staff;
