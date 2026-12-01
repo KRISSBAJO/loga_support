@@ -5,6 +5,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter @logaxp/web
 COPY apps/web apps/web
+# The docs at /docs show the agent API contract as it is written.
+COPY docs/api docs/api
 RUN pnpm --filter @logaxp/web build && chmod -R a+rX apps/web/dist
 
 

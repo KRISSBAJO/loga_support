@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { navLinks, site } from '../../content/site';
 import { useDeskSession } from '../../hooks/useDeskSession';
 import { useScrollSpy } from '../../hooks/useScrollSpy';
+import { docsUrl } from '../../lib/docsUrl';
 import type { Theme } from '../../hooks/useTheme';
 import { cn } from '../../lib/cn';
 import { Container } from '../ui/Container';
@@ -71,7 +72,7 @@ export function Nav({ theme, onToggleTheme }: NavProps) {
       <div className="landing-container">
         <div className="hidden h-9 items-center justify-end gap-5 text-xs font-medium text-ink-2 lg:flex">
           <a href={enterUrl} className={session ? 'font-semibold text-ink hover:underline' : 'hover:text-ink'} title={session ? `Signed in to ${session.workspace}` : undefined}>{enter}</a>
-          <a href="#integrate" className="hover:text-ink">Developers</a>
+          <a href={docsUrl} className="hover:text-ink">Developers</a>
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
         <div className="flex h-16 items-center justify-between gap-3 lg:h-[4.5rem]">
@@ -95,7 +96,7 @@ export function Nav({ theme, onToggleTheme }: NavProps) {
                   {group.title}<ChevronDown size={14} className="transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="absolute left-0 top-full z-10 w-52 rounded-xl border border-line bg-surface p-2 shadow-card">
-                  {group.links.map(link => <a key={link.id} href={'#' + link.id}
+                  {group.links.map(link => <a key={link.id} href={link.id === 'integrate' ? docsUrl : '#' + link.id}
                     onClick={event => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}
                     className="block rounded-lg px-3 py-3 text-sm font-medium text-ink hover:bg-subtle">{link.label}</a>)}
                 </div>
@@ -133,7 +134,7 @@ export function Nav({ theme, onToggleTheme }: NavProps) {
                 return (
                   <li key={link.id}>
                     <a
-                      href={`#${link.id}`}
+                      href={link.id === 'integrate' ? docsUrl : `#${link.id}`}
                       onClick={() => setOpen(false)}
                       aria-current={active ? 'location' : undefined}
                       className={cn(
