@@ -1,6 +1,7 @@
 import { withWorkspace, type NotifyStaffPayload, type Pool } from "@logaxp/db";
 import { BRAND_NAME } from "./brand.ts";
 import type { EmailTransport, OutboundEmail } from "./email.ts";
+import { actionEmail } from "./emailLayout.ts";
 
 /**
  * Emails an agent about their own work: a ticket was assigned to them, or the
@@ -26,11 +27,12 @@ export async function notifyStaff(
       status: string;
       assignee_id: string | null;
       workspace_name: string;
+      brand_color: string | null;
       desk: string;
       can_see: boolean;
     }>(
       `SELECT m.notify_assigned, m.notify_customer_reply, m.notify_due_soon, m.notify_mentions, t.waiting_on, staff_email_for_membership(m.id) AS email,
-              t.reference, t.subject, t.status, t.assignee_id, w.name AS workspace_name, t.desk,
+              t.reference, t.subject, t.status, t.assignee_id, w.name AS workspace_name, w.brand_color, t.desk,
               staff_can_see(m.id, t.desk, t.service_id, t.confidential) AS can_see
          FROM staff_memberships m
          JOIN tickets t ON t.workspace_id = m.workspace_id AND t.id = $2
@@ -60,18 +62,39 @@ export async function notifyStaff(
           : payload.kind === "mention"
             ? "A teammate mentioned you on a ticket"
           : "The customer replied on your ticket";
+    const heading =
+      payload.kind === "assigned"
+        ? "A request is yours"
+        : payload.kind === "due_soon"
+          ? "A reply is due soon"
+          : payload.kind === "mention"
+            ? "You were mentioned on a request"
+            : "The customer replied";
+    const laidOut = actionEmail({
+      brand: { name: row.workspace_name, color: row.brand_color },
+      preview: `${row.reference}: ${row.subject}`,
+      heading,
+      body: [
+        payload.kind === "assigned"
+          ? "It was handed to you, and it's waiting in your inbox."
+          : payload.kind === "due_soon"
+            ? "The customer is waiting on your team, and the reply target is close."
+            : payload.kind === "mention"
+              ? "A teammate asked for you in a team-only note."
+              : "There is a new message from the customer on a request of yours.",
+      ],
+      facts: [
+        { label: "Request", value: row.reference },
+        { label: "Subject", value: row.subject },
+      ],
+      action: { label: "Open the request", url: link },
+      note: "You can change which emails you get under Preferences in the agent desk.",
+    });
     return {
       to: row.email,
       fromName: `${row.workspace_name} on ${BRAND_NAME}`,
       subject: `${what}: ${row.subject} [${row.reference}]`,
-      text: [
-        `${what}.`,
-        "",
-        `${row.reference}: ${row.subject}`,
-        `Open it: ${link}`,
-        "",
-        "You can change which emails you get under Preferences in the agent desk.",
-      ].join("\n"),
+      ...laidOut,
     };
   });
 
