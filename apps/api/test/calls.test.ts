@@ -181,3 +181,24 @@ describe("starting a call", () => {
     assert.equal((await as("tunde").get(`/v1/agent/channels/${channel.id}/posts`)).json().posts.length, 0, "no card for a call that never was");
   });
 });
+
+describe("finding people and customers from the search box", () => {
+  test("teammates by name, customers by name or email with their newest request, and nothing from another workspace", async () => {
+    const find = async (q: string, who: Who = "tunde", fixture = a) => { const r = await as(who, fixture).get(`/v1/agent/quick-find?q=${encodeURIComponent(q)}`); assert.equal(r.statusCode, 200, r.body); return r.json(); };
+    assert.deepEqual((await find("kem")).people.map((p: { name: string }) => p.name), ["kemi"]);
+    assert.deepEqual((await find("tun")).people.map((p: { name: string; you: boolean }) => [p.name, p.you]), [["tunde", true]]);
+    const email = `zainab-${unique()}@example.com`;
+    const ticket = await app.inject({
+      method: "POST",
+      url: "/v1/tickets",
+      headers: { authorization: `Bearer ${a.apiKey}`, "idempotency-key": unique() },
+      payload: { customer: { external_user_id: `u-${unique()}`, email, name: "Zainab Okafor" }, subject: "Where is my refund", body: "Hello." },
+    });
+    const byEmail = (await find(email.slice(0, 12))).customers;
+    assert.deepEqual(byEmail.map((c: { name: string; ticket_id: string }) => [c.name, c.ticket_id]), [["Zainab Okafor", ticket.json().id]]);
+    assert.equal((await find("Zainab")).customers.length, 1);
+    assert.deepEqual((await find("Zainab", "admin", b)).customers, [], "another workspace's customers are not found");
+    assert.deepEqual((await find("%")).people, [], "a % is looked for as itself, not as a wildcard");
+    assert.equal((await as("tunde").get("/v1/agent/quick-find?q=")).statusCode, 400);
+  });
+});
