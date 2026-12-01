@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title description">
+  <title id="title">Patvero</title>
+  <desc id="description">Patvero light brand mark</desc>
+  <defs>
+    <linearGradient id="surface" x1="30" y1="20" x2="226" y2="236" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F2F7FF"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="50" y1="72" x2="166" y2="134" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#345BFF"/>
+      <stop offset="1" stop-color="#5067FF"/>
+    </linearGradient>
+    <linearGradient id="check" x1="75" y1="126" x2="198" y2="191" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4FD5D1"/>
+      <stop offset="0.48" stop-color="#4ACED1"/>
+      <stop offset="0.5" stop-color="#C5FF3C"/>
+      <stop offset="1" stop-color="#A9EF31"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#102A4B" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+  <rect x="18" y="18" width="220" height="220" rx="52" fill="url(#surface)" stroke="#D9E4F2" stroke-width="3" filter="url(#shadow)"/>
+  <path d="M54 77h70c23 0 39 13 39 33s-16 33-39 33H91" fill="none" stroke="url(#blue)" stroke-width="21" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m86 135 42 57c5 7 14 8 20 1l55-71" fill="none" stroke="url(#check)" stroke-width="23" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M177 91c13 8 21 21 21 36" fill="none" stroke="#B9F43A" stroke-width="10" stroke-linecap="round"/>
+  <path d="M187 70c24 13 39 37 39 64" fill="none" stroke="#4564FF" stroke-width="10" stroke-linecap="round"/>
+  <path d="M166 109c7 4 11 11 11 19" fill="none" stroke="#54D0CE" stroke-width="10" stroke-linecap="round"/>
+</svg>

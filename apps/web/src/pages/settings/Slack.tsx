@@ -60,8 +60,7 @@ export function SlackSettings({ me, onError }: { me: Me; onError: (caught: unkno
         <div className="space-y-6">
           <section className={SETTINGS_CARD}>
             <CardHeader
-              icon={Hash}
-              tone={connection ? "ink" : "muted"}
+              logo={{ src: "/integrations/slack.svg", alt: "Slack" }}
               title={connection ? `Connected to ${connection.team_name || "Slack"}` : "Not connected"}
               description={
                 connection ? (

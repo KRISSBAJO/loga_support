@@ -1,4 +1,4 @@
-import { Archive, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Inbox, Link2Off, Lock, MessageSquare, MessagesSquare, Pencil, Pin, PinOff, Plus, Siren, SmilePlus, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Archive, ArrowLeft, ArrowUp, AtSign, Video, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Inbox, Link2Off, Lock, MessageSquare, MessagesSquare, Pencil, Pin, PinOff, Plus, Siren, SmilePlus, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
@@ -9,6 +9,8 @@ import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelNotif
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
 import { discovery } from "../lib/discovery.ts";
 import { useLive } from "../lib/live.ts";
+import { startCallAndJoin, useCallsEnabled } from "../lib/calls.ts";
+import { PATVERO_LOGO } from "./settings/VideoCalls.tsx";
 import { clockTime, dayLabel, hourTime, sameDay, timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, initialsOf, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
@@ -175,6 +177,26 @@ function DayDivider({ iso }: { iso: string }) {
       <span className="h-px flex-1 bg-line" />
       <span className="rounded-full border border-line bg-surface px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted shadow-sm">{dayLabel(iso)}</span>
       <span className="h-px flex-1 bg-line" />
+    </div>
+  );
+}
+
+/** A call started here: who and when, and the way in. The call itself is in Patvero. */
+function CallCard({ call }: { call: NonNullable<ChannelPost["call"]> }) {
+  return (
+    <div className="mt-2 flex max-w-md flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-3 shadow-card">
+      <img src={PATVERO_LOGO} alt="" className="size-10 shrink-0 rounded-xl border border-line p-0.5" />
+      <div className="min-w-0 flex-1 basis-40">
+        <p className="truncate text-[14px] font-semibold">{call.title}</p>
+        <p className="text-xs text-muted">
+          Call on Patvero · started {timeAgo(call.started_at)}
+          {call.invited > 0 ? ` · ${call.invited} invited` : ""}
+        </p>
+      </div>
+      <a href={call.join_url} target="_blank" rel="noreferrer" className={primaryPill}>
+        <Video size={14} aria-hidden="true" />
+        Join call
+      </a>
     </div>
   );
 }
@@ -367,6 +389,7 @@ function Post(props: {
             <MentionText text={post.body ?? ""} me={me.membership_id} />
           </p>
         )}
+        {post.call && <CallCard call={post.call} />}
         {post.record && (
           <div className="flex items-start gap-1.5">
             <div className="min-w-0 flex-1">
@@ -471,6 +494,8 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
   const [people, setPeople] = useState<Mentionable[]>([]);
   const end = useRef<HTMLDivElement>(null);
   const canWrite = can(me, "requests.work");
+  const callsOn = useCallsEnabled();
+  const [calling, setCalling] = useState(false);
 
   const fail = useCallback(
     (error: unknown) => {
@@ -739,6 +764,24 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                     <option value="none">Muted</option>
                   </select>
                 </label>
+              )}
+              {callsOn && canWrite && detail?.my_role && !detail.archived_at && (
+                <button
+                  type="button"
+                  className={pillButton}
+                  disabled={calling}
+                  title="Start a call on Patvero with everyone here"
+                  onClick={() => {
+                    setCalling(true);
+                    void startCallAndJoin({ channel_id: detail.id }, fail).then(() => {
+                      setCalling(false);
+                      void loadPosts(detail.id, true);
+                    });
+                  }}
+                >
+                  <Video size={14} aria-hidden="true" />
+                  <span className="max-sm:sr-only">{calling ? "Starting…" : "Start a call"}</span>
+                </button>
               )}
               {detail && !isDirect && (
                 <button type="button" onClick={() => setShowMembers(!showMembers)} className={`${pillButton} tabular-nums ${showMembers ? "border-ink/40 bg-canvas" : ""}`} aria-expanded={showMembers}>

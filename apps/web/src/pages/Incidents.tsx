@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, Hash, Link2, ListOrdered, Plus, Siren, Sparkles, Unlink, UserRound } from "lucide-react";
+import { ArrowLeft, Bell, Hash, Link2, ListOrdered, Plus, Siren, Sparkles, Unlink, Video, UserRound } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { SeverityTag, SeverityTile, StatusTag } from "../components/AlertCard.tsx";
@@ -13,6 +13,7 @@ import { toast } from "../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
 import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
+import { startCallAndJoin, useCallsEnabled } from "../lib/calls.ts";
 
 // Incidents: one fault, many requests. Link the requests about it, write an
 // update once, and everyone affected is told in their own conversation.
@@ -266,6 +267,8 @@ function IncidentPage(props: {
   const [audience, setAudience] = useState<"customers" | "team" | "decision">(mayPublish ? "customers" : "team");
   const [staff, setStaff] = useState<DirectoryPerson[]>([]);
   const [catchingUp, setCatchingUp] = useState(false);
+  const callsOn = useCallsEnabled();
+  const [calling, setCalling] = useState(false);
   useEffect(() => {
     void api.directory().then((result) => setStaff(result.people.filter((person) => person.desks.includes(me.desk))), () => undefined);
   }, [me.desk]);
@@ -530,10 +533,27 @@ function IncidentPage(props: {
           icon={ListOrdered}
           title="Timeline"
           aside={
-            <button onClick={() => setWriting(true)} disabled={!props.canManage} title={props.canManage ? undefined : "Your role does not allow this"} className={primaryPill}>
-              <Plus size={16} aria-hidden="true" />
-              Post an update
-            </button>
+            <span className="flex flex-wrap gap-2">
+              {callsOn && incident.status !== "resolved" && (
+                <button
+                  type="button"
+                  className={pillButton}
+                  disabled={calling}
+                  title="Start a call on Patvero with the lead and everyone in the incident's channel"
+                  onClick={() => {
+                    setCalling(true);
+                    void startCallAndJoin({ incident_id: incident.id }, (caught) => toast.error(caught instanceof Error && caught.message ? caught.message : "The call could not be started.")).then(() => setCalling(false));
+                  }}
+                >
+                  <Video size={15} aria-hidden="true" />
+                  {calling ? "Starting…" : "Start a call"}
+                </button>
+              )}
+              <button onClick={() => setWriting(true)} disabled={!props.canManage} title={props.canManage ? undefined : "Your role does not allow this"} className={primaryPill}>
+                <Plus size={16} aria-hidden="true" />
+                Post an update
+              </button>
+            </span>
           }
         />
         {incident.updates.length === 0 ? (

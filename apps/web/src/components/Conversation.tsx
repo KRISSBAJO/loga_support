@@ -1,5 +1,5 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
-import { Route } from "lucide-react";
+import { Route, Video } from "lucide-react";
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
 import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
@@ -13,6 +13,7 @@ import { Avatar, darkPill, fieldClass, IconButton, initialsOf, pillButton, prima
 import { IncidentTag } from "../pages/Incidents.tsx";
 import { ConfirmButton } from "../pages/Settings.tsx";
 import { StatusPill } from "./SettingsKit.tsx";
+import { startCallAndJoin, useCallsEnabled } from "../lib/calls.ts";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -147,6 +148,8 @@ export function Conversation(props: Props) {
   const [drafting, setDrafting] = useState(false);
   const [aiDraft, setAiDraft] = useState<{ answer: AiAnswer; replaced: string } | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const callsOn = useCallsEnabled();
+  const [calling, setCalling] = useState(false);
 
   const aiFailure = (caught: unknown) =>
     setAiError(caught instanceof ApiError && caught.message ? caught.message : "The AI service could not answer. Please try again.");
@@ -264,6 +267,20 @@ export function Conversation(props: Props) {
                 <button onClick={() => void props.onClaim()} className={pillButton}>
                   <UserPlus size={15} aria-hidden="true" />
                   Assign to me
+                </button>
+              )}
+              {callsOn && open && !props.paused && can(me, "requests.work") && (
+                <button
+                  onClick={() => {
+                    setCalling(true);
+                    void startCallAndJoin({ ticket_id: ticket.id }, (caught) => setAiError(caught instanceof Error ? caught.message : "The call could not be started.")).then(() => setCalling(false));
+                  }}
+                  disabled={calling}
+                  className={pillButton}
+                  title="Start a call on Patvero with whoever owns this request. A team-only note keeps the link."
+                >
+                  <Video size={15} aria-hidden="true" />
+                  <span className="max-sm:sr-only">{calling ? "Starting…" : "Call"}</span>
                 </button>
               )}
               {aiOn && !props.paused && (
