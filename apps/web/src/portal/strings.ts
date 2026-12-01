@@ -53,6 +53,7 @@ const en = {
   "rate.invalid": "This link is not valid. Please use the buttons in the email we sent.",
   "rate.saving": "Saving…",
   "rate.open": "Open your request",
+  "request.ai": "AI",
   "request.back": "All requests",
   "request.you": "You",
   "request.team": "Support team",

@@ -1,4 +1,4 @@
-import { AppWindow, Video, Smile, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
+import { AppWindow, Video, Smile, Bot, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -24,6 +24,7 @@ import { RetentionSettings } from "./settings/Retention.tsx";
 import { RolesSettings } from "./settings/Roles.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
 import { CustomerRatingsSettings } from "./settings/CustomerRatings.tsx";
+import { AiAgentSettingsPage } from "./settings/AiAgent.tsx";
 import { SingleSignOnSettings } from "./settings/SingleSignOn.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
@@ -79,6 +80,7 @@ const ALL_SECTIONS = [
   { id: "domain", group: "Desk", needs: "settings.manage", label: "Custom domain", icon: Globe },
   { id: "sending", group: "Desk", needs: "settings.manage", label: "Email sending", icon: Mail },
   { id: "ai", group: "Desk", needs: "settings.manage", label: "AI assistance", icon: Sparkles },
+  { id: "ai-agent", group: "Desk", needs: "settings.manage", label: "AI agent", icon: Bot },
   { id: "applications", group: "Integrations", needs: "developer.manage", label: "Applications", icon: Plug },
   { id: "webhooks", group: "Integrations", needs: "developer.manage", label: "Webhooks", icon: Webhook },
   { id: "channel-apps", group: "Integrations", needs: "developer.manage", label: "Apps and alerts", icon: BellRing },
@@ -227,6 +229,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <SupportAccessSettings me={me} onError={fail} />
           ) : section === "automation" ? (
             <AutomationSettings key={me.desk} me={me} onError={fail} />
+          ) : section === "ai-agent" ? (
+            <AiAgentSettingsPage me={me} onError={fail} onOpenSection={setSection} />
           ) : section === "ratings" ? (
             <CustomerRatingsSettings me={me} onError={fail} />
           ) : section === "targets" ? (

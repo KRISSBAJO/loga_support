@@ -31,7 +31,8 @@ It is updated in the same change as the routes it describes. If a route here beh
 21. [Administration](#21-administration)
 22. [Calls](#22-calls)
 23. [Customer ratings](#23-customer-ratings)
-24. [Not available yet](#24-not-available-yet)
+24. [The AI agent](#24-the-ai-agent)
+25. [Not available yet](#25-not-available-yet)
 
 ## 1. Conventions
 
@@ -1267,7 +1268,64 @@ Show it on a resolved request: a face for the score, the label, the comment if t
 - `POST /v1/portal/requests/:reference/rating { "score": 1-5, "comment"?: string | null }` sets the score. Leave `comment` out to keep it, or send `null` or `""` to remove it.
 - The email links open `https://<help center>/rate#rating=<token>&score=<n>`. That page calls `GET` / `POST /v1/portal/ratings/:token` with no sign-in. `409 rating_closed` after 30 days.
 
-## 24. Not available yet
+## 24. The AI agent
+
+A workspace can switch on an AI agent (Settings, **AI agent**). It answers customers straight away from the workspace's **published help articles** and hands everything else to the team. It runs on the server; the apps only show what it did.
+
+What it does with each new customer message (help center, widget, email, API), a few seconds after it arrives:
+
+| Outcome | What happens |
+|---|---|
+| **Answered** | A public reply, grounded in at least one article. The request now waits on the customer, and the reply counts as the first response. |
+| **Resolved** | The customer said it is sorted: a short closing reply, and the request is resolved with reason `Answered by the AI agent`. A reply reopens it as usual. |
+| **Handed over** | A short public note telling the customer a person will reply, plus a **team-only note** with the reason and a summary. The request waits on the team and its targets still run. The agent never answers that request again. |
+
+It stays out of a request when a person has replied publicly, someone has taken it (`assignee_id` set), it is outside the queues the agent is given, or it has already sent its maximum number of replies (then it hands over). It never acts on an account; refunds, changes and complaints are always handed over.
+
+### Its messages
+
+Its messages are in the request's `messages` like any other, with `"author_type": "system"` and **`"channel": "ai_agent"`**:
+
+- a public one is a reply to the customer. Draw it as a reply, labelled **AI agent** (with an "AI" badge), not as a grey system line. Its body ends with a line such as `— Ada, AI assistant. Not what you needed? Reply and ask for a person.`
+- an internal one is its hand-over note for the team.
+
+`author_name` is `null`: show "AI agent". The history gets `message.created` (with `data.ai_agent: true`), `ai_agent.answered`, `ai_agent.handed_over` (`data.reason`) and, when it resolves, `ticket.resolved` with `actor_type: "system"` and `data.ai_agent: true`. The stream's `changed` event covers all of them.
+
+```http
+GET /v1/agent/tickets/:id/ai-agent
+```
+
+```json
+{
+  "handed_over_at": "2026-12-01T19:07:12.000Z",
+  "turns": [
+    { "status": "answered", "reason": "Article covers it", "sources": [{ "title": "How do I get my ticket email again?", "url": "https://…/articles/…" }], "finished_at": "…", "reply_message_id": "…" },
+    { "status": "handed_over", "reason": "Refund needs a person", "sources": [], "finished_at": "…", "reply_message_id": "…" }
+  ]
+}
+```
+
+`status` is `pending`, `working`, `answered`, `resolved`, `handed_over` or `failed`. Show this on a request where the agent took part: what it did, why it handed over, and the articles it used.
+
+### In reports
+
+`GET /v1/agent/reports` carries `ai_agent` for the period: `{ requests, resolved, handed_over, answered_only, replies, rated, good, resolution_rate, rating_score }`. `resolution_rate` is the share of the requests it took part in that it resolved without a person. `rating_score` is the customer rating score (share Good or Great) on the requests it resolved. Both are `null` when there is nothing to divide by.
+
+### Administration (web only)
+
+`settings.manage`:
+
+- `GET /v1/admin/ai-agent` returns `{ agent: { enabled, name, instructions, team_ids, max_replies }, ai_available, ai_enabled }`.
+- `PUT /v1/admin/ai-agent` takes any of those fields.
+- `POST /v1/admin/ai-agent/try { "question" }` returns what it would do (`action`, `reply`, `signature`, `sources`, `reason`, `summary`, `articles_found`), without a customer or a request.
+
+`ai_available` is false when the server has no AI provider key. `ai_enabled` is the workspace's AI assistance switch; the agent needs both.
+
+The server needs an AI provider key (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` with `OPENAI_MODEL`) in the **API** service's environment. The worker does not need one.
+
+For customers (help center): a message in `GET /v1/portal/requests/:reference` has `"ai": true` and `author_name` set to the agent's name when the agent wrote it.
+
+## 25. Not available yet
 
 So nobody builds against something that is not there:
 

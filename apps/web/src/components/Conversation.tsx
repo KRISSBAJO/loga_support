@@ -16,6 +16,7 @@ import { StatusPill } from "./SettingsKit.tsx";
 import { startCallAndJoin, useCallsEnabled } from "../lib/calls.ts";
 import { RATING_FACE, RATING_TONE, RatingDetails, useTicketRating } from "./TicketRating.tsx";
 import { Smile } from "lucide-react";
+import { AiAgentActivity, useAiAgentActivity } from "./AiAgentActivity.tsx";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -189,6 +190,7 @@ export function Conversation(props: Props) {
   const customer = ticket.customer_name ?? ticket.customer_email ?? "the customer";
   const open = ticket.status === "open";
   const rating = useTicketRating(ticket.id, ticket, !open);
+  const agentTurns = useAiAgentActivity(ticket.id, ticket, ticket.messages.some((message) => message.channel === "ai_agent"));
   const owner = props.members.find((member) => member.id === ticket.assignee_id)?.display_name ?? "Unassigned";
   const internal = mode === "internal";
 
@@ -421,8 +423,10 @@ export function Conversation(props: Props) {
             {ticket.messages.map((message) => {
               const note = message.visibility === "internal";
               const fromCustomer = message.author_type === "contact";
-              const system = message.author_type === "system";
-              const author = message.author_name ?? (fromCustomer ? who : message.channel === "automation" ? "Automation" : "System");
+              // The AI agent writes as the system, but its replies read as replies and are marked as its own.
+              const aiAgent = message.channel === "ai_agent";
+              const system = message.author_type === "system" && !aiAgent;
+              const author = message.author_name ?? (fromCustomer ? who : aiAgent ? "AI agent" : message.channel === "automation" ? "Automation" : "System");
               const delivery = deliveryNote(message, ticket.customer_email_undeliverable, ticket.customer_email_notifications);
               const SystemIcon = message.channel === "automation" ? Bot : Info;
               return (
@@ -431,7 +435,11 @@ export function Conversation(props: Props) {
                   id={`note-${message.id}`}
                   className={`flex items-start gap-3 ${message.reply_to_id ? "ml-12" : ""} ${window.location.hash === `#note-${message.id}` ? "rounded-2xl ring-2 ring-primary ring-offset-4" : ""}`}
                 >
-                  {system && !note ? (
+                  {aiAgent ? (
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary-ink" aria-hidden="true">
+                      <Sparkles size={16} />
+                    </span>
+                  ) : system && !note ? (
                     <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-stage text-muted" aria-hidden="true">
                       <SystemIcon size={16} />
                     </span>
@@ -448,6 +456,7 @@ export function Conversation(props: Props) {
                   <div className="min-w-0 flex-1">
                     <header className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                       <span className="text-[14px] font-semibold text-ink">{author}</span>
+                      {aiAgent && <StatusPill tone="primary">AI</StatusPill>}
                       {note ? (
                         <StatusPill tone="warn">
                           <Lock size={10} aria-hidden="true" />
@@ -833,6 +842,11 @@ export function Conversation(props: Props) {
             </>
           )}
         </Panel>
+        {agentTurns && agentTurns.length > 0 && (
+          <Panel title="AI agent" icon={<Sparkles size={13} aria-hidden="true" />}>
+            <AiAgentActivity turns={agentTurns} />
+          </Panel>
+        )}
         {rating && (
           <Panel title="Customer rating" icon={<Smile size={13} aria-hidden="true" />}>
             <RatingDetails rating={rating} />

@@ -104,6 +104,8 @@ export interface RequestDetail {
     id: string;
     from: "you" | "team";
     author_name: string | null;
+    /** Written by the company's AI assistant. */
+    ai?: boolean;
     body: string | null;
     redacted: boolean;
     created_at: string;

@@ -107,7 +107,10 @@ export function RequestView({ reference, onBack, onSessionExpired }: Props) {
                     }`}
                   >
                     <p className="mb-1.5 flex items-baseline justify-between gap-6 text-xs text-muted">
-                      <span className="text-sm font-semibold text-ink">{author}</span>
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                        {author}
+                        {message.ai && <span className="rounded-full bg-primary-soft px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide text-primary-ink">{t("request.ai")}</span>}
+                      </span>
                       <time dateTime={message.created_at} className="tabular-nums">
                         {clockTime(message.created_at)}
                       </time>

@@ -690,6 +690,55 @@ export interface SatisfactionReport {
   recent: { ticket_id: string; reference: string; subject: string; score: RatingScore; label: string; comment: string | null; rated_at: string; agent: string | null }[];
 }
 
+/** The AI agent that answers customers from published articles. */
+export interface AiAgentSettings {
+  enabled: boolean;
+  /** The name customers see beside its replies. */
+  name: string;
+  instructions: string | null;
+  /** The queues it answers in; null for every queue. */
+  team_ids: string[] | null;
+  max_replies: number;
+}
+
+export interface AiAgentSetup {
+  agent: AiAgentSettings;
+  /** Whether this server has an AI provider key at all. */
+  ai_available: boolean;
+  /** Whether the workspace has AI assistance on. */
+  ai_enabled: boolean;
+}
+
+export interface AiAgentTry {
+  action: "answer" | "resolve" | "handover";
+  reply: string;
+  signature: string;
+  sources: { title: string; url: string }[];
+  reason: string | null;
+  summary: string | null;
+  articles_found: number;
+}
+
+export interface AiAgentTurn {
+  status: "pending" | "working" | "answered" | "resolved" | "handed_over" | "failed";
+  reason: string | null;
+  sources: { title: string; url: string }[];
+  finished_at: string | null;
+  reply_message_id: string | null;
+}
+
+export interface AgentReport {
+  requests: number;
+  resolved: number;
+  handed_over: number;
+  answered_only: number;
+  replies: number;
+  rated: number;
+  good: number;
+  resolution_rate: number | null;
+  rating_score: number | null;
+}
+
 export interface Report {
   range: { from: string; to: string; timezone: string };
   working_hours: boolean;
@@ -709,6 +758,8 @@ export interface Report {
   per_thousand: { application: string; environment: string; transactions: number; days_reported: number; requests: number; per_thousand: number }[];
   /** Customer ratings given in the period. */
   satisfaction: SatisfactionReport;
+  /** What the AI agent did with customers in the period. */
+  ai_agent: AgentReport;
 }
 
 export interface ReportRequests {
@@ -1552,6 +1603,10 @@ export const api = {
   redact: (id: string, messageId: string) =>
     request<void>(`/v1/agent/tickets/${id}/messages/${messageId}/redact`, { method: "POST", body: {} }),
 
+  aiAgent: () => request<AiAgentSetup>("/v1/admin/ai-agent"),
+  saveAiAgent: (input: Partial<AiAgentSettings>) => request<AiAgentSetup>("/v1/admin/ai-agent", { method: "PUT", body: input }),
+  tryAiAgent: (question: string) => request<AiAgentTry>("/v1/admin/ai-agent/try", { method: "POST", body: { question } }),
+  ticketAiAgent: (id: string) => request<{ handed_over_at: string | null; turns: AiAgentTurn[] }>(`/v1/agent/tickets/${id}/ai-agent`),
   ticketRating: (id: string) => request<{ rating: TicketRating | null }>(`/v1/agent/tickets/${id}/rating`),
   ratingSettings: () => request<{ ask_for_ratings: boolean }>("/v1/admin/ratings"),
   setRatingSettings: (ask: boolean) => request<{ ask_for_ratings: boolean }>("/v1/admin/ratings", { method: "PUT", body: { ask_for_ratings: ask } }),

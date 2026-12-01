@@ -10,6 +10,7 @@ import {
   ListChecks,
   Receipt,
   Smile,
+  Sparkles,
   Tags,
   Users,
   type LucideIcon,
@@ -20,7 +21,7 @@ import { DeskHeader, Toolbar } from "../components/DeskKit.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { EmptyState, IconTile, Segmented, SETTINGS_CARD } from "../components/SettingsKit.tsx";
-import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice, type SatisfactionReport } from "../lib/api.ts";
+import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice, type SatisfactionReport, type AgentReport } from "../lib/api.ts";
 import { pillButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
 import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
@@ -245,6 +246,8 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
               </ChartCard>
 
               <Satisfaction report={report.satisfaction} people={people} days={days} />
+
+              {me.desk !== "employee" && <AgentWork report={report.ai_agent} />}
 
               {me.desk !== "employee" && (
                 <ChartCard
@@ -679,6 +682,30 @@ function Satisfaction({ report, people, days }: { report: SatisfactionReport; pe
               </ul>
             </div>
           )}
+        </div>
+      )}
+    </ChartCard>
+  );
+}
+
+/** The AI agent: requests it took part in, how many it resolved without a person, and how those were rated. */
+function AgentWork({ report }: { report: AgentReport }) {
+  return (
+    <ChartCard icon={Sparkles} title="AI agent" description="Requests the AI agent answered in this period, and how they ended.">
+      {report.requests === 0 ? (
+        <EmptyState icon={Sparkles} title="Nothing from the AI agent">
+          When it is switched on (Settings, AI agent), it answers customers from your published articles and hands the rest to the team. Its work shows here.
+        </EmptyState>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Tile label="Resolved on its own" value={report.resolution_rate === null ? "–" : `${report.resolution_rate}%`} hint={`${report.resolved} of ${report.requests} requests, with no person needed`} />
+          <Tile label="Handed to the team" value={report.handed_over} hint="With a summary, when a person was needed" />
+          <Tile label="Answered, still open" value={report.answered_only} hint={`${report.replies} ${report.replies === 1 ? "reply" : "replies"} sent in all`} />
+          <Tile
+            label="Rating when it resolved"
+            value={report.rating_score === null ? "–" : `${report.rating_score}%`}
+            hint={report.rated > 0 ? `${report.good} of ${report.rated} rated Good or Great` : "No ratings yet"}
+          />
         </div>
       )}
     </ChartCard>
