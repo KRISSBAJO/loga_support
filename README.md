@@ -138,6 +138,12 @@ Release 4, part two. Everyone on a desk has **Reports** in the sidebar, for the 
 
 API: `GET /v1/agent/reports?days=30` (or `from` and `to` dates, at most a year) and `GET /v1/agent/reports/requests?metric=received`. Missed targets are recorded from the day service targets shipped; earlier requests have none in their history.
 
+## AI agent
+
+Settings, **AI agent**. When it is on, a customer's new message (help center, widget, email or API) is answered a few seconds later, from the workspace's **published articles** only. It **answers** with an article behind it (an answer with no real source becomes a hand-over), **resolves** when the customer says it is sorted, or **hands over**: it tells the customer a person will reply and leaves the team a note with the reason and a summary. Refunds, changes to accounts, complaints and anything unclear always go to a person. It steps back for good once someone on the team replies, takes the request, or it has handed over, and it sends at most a set number of replies on one request. Each reply carries its name and a line saying it is an AI assistant. Questions no article answers go into Knowledge as articles to write, and Reports shows how many requests it resolved on its own and how those were rated.
+
+It runs in the **API** process: a database trigger queues a turn when a customer writes, `pg_notify('ai_agent')` wakes the loop, and a 15-second timer catches anything missed. Turns survive a restart, and a failed AI call is tried again twice before the request is handed over quietly. The server needs an AI provider key in the API's environment (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` with `OPENAI_MODEL`); the workspace's own AI assistance switch must be on. Settings has **Try a question** to see what it would say, with nothing sent. Migration `0059_ai_agent.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.

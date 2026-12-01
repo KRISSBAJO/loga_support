@@ -46,6 +46,7 @@ import { registerPasswordApi } from "./routes/password.ts";
 import { registerAppSessionApi } from "./routes/appSessions.ts";
 import { registerCallsApi } from "./routes/calls.ts";
 import { registerRatingsApi } from "./routes/ratings.ts";
+import { registerAiAgentApi } from "./routes/aiAgent.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
 import { registerSiteAdminApi } from "./routes/siteAdmin.ts";
@@ -139,6 +140,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerSlaApi(app, pool, config);
   registerReportsApi(app, pool, config);
   registerRatingsApi(app, pool, config);
+  registerAiAgentApi(app, pool, config, ai);
   registerKnowledgeApi(app, pool, config);
   registerIncidentsApi(app, pool, config);
   registerOrganizationsApi(app, pool, config);
