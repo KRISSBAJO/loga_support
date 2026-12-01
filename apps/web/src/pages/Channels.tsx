@@ -1,11 +1,11 @@
-import { Archive, ArrowLeft, ArrowUp, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Inbox, Lock, MessageSquare, MessagesSquare, Pin, PinOff, Plus, Siren, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Archive, ArrowLeft, ArrowUp, AtSign, Bell, BellOff, CheckCircle2, ChevronRight, Eye, Hash, Inbox, Link2Off, Lock, MessageSquare, MessagesSquare, Pencil, Pin, PinOff, Plus, Siren, SmilePlus, Trash2, Sparkles, TriangleAlert, UserRound, UsersRound, X, type LucideIcon } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertCard, AppAvatar, AppBadge } from "../components/AlertCard.tsx";
 import { CatchUpPanel, DraftArticle, RemindMe } from "../components/Handoff.tsx";
 import { NavHeading, NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { EmptyState, Field, FIELD_LABEL, FormPage, IconTile, SectionHeading, StatusPill } from "../components/SettingsKit.tsx";
-import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelNotify, type ChannelPost, type Me, type RecordPreview } from "../lib/api.ts";
+import { api, ApiError, can, type Channel, type ChannelDetail, type ChannelNotify, type ChannelPost, type Me, type PostReaction, type RecordPreview } from "../lib/api.ts";
 import { MentionArea, MentionText, plainMentions, withMentions, type Mentionable } from "../lib/mentions.tsx";
 import { discovery } from "../lib/discovery.ts";
 import { useLive } from "../lib/live.ts";
@@ -179,6 +179,78 @@ function DayDivider({ iso }: { iso: string }) {
   );
 }
 
+/** The reactions offered at a click. Any emoji can be sent through the API; these cover nearly everything people say with one. */
+const QUICK_REACTIONS = ["👍", "❤️", "🎉", "👀", "✅", "🙏"];
+
+/** The reactions on a post, as chips: mine are marked, and who reacted shows on hover. */
+function Reactions(props: { reactions: PostReaction[]; onToggle?: (emoji: string, on: boolean) => void }) {
+  if (props.reactions.length === 0) return null;
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      {props.reactions.map((reaction) => (
+        <button
+          key={reaction.emoji}
+          type="button"
+          disabled={!props.onToggle}
+          onClick={() => props.onToggle?.(reaction.emoji, !reaction.mine)}
+          title={reaction.people.join(", ")}
+          aria-label={`${reaction.emoji} ${reaction.count}: ${reaction.people.join(", ")}${reaction.mine ? ". Yours: click to take it back" : ""}`}
+          aria-pressed={reaction.mine}
+          className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[13px] tabular-nums transition-colors disabled:cursor-default ${
+            reaction.mine ? "border-primary bg-primary-soft text-primary-ink" : "border-line bg-surface text-ink hover:border-line-strong"
+          }`}
+        >
+          <span className="text-[15px] leading-none">{reaction.emoji}</span>
+          <span className="text-xs font-semibold">{reaction.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Changing my own post's words, in place. */
+function EditPost(props: { post: ChannelPost; onDone: () => void; onFail: (error: unknown) => void }) {
+  const [body, setBody] = useState(props.post.body ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!body.trim() || body === props.post.body) return props.onDone();
+    setBusy(true);
+    try {
+      await api.editPost(props.post.id, { body: body.trim() });
+      toast.success("Saved");
+      props.onDone();
+    } catch (error) {
+      props.onFail(error);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-1">
+      <textarea
+        className={`${fieldClass} min-h-20 py-2 text-[15px] leading-[1.55]`}
+        value={body}
+        autoFocus
+        maxLength={10_000}
+        aria-label="Edit your post"
+        onChange={(event) => setBody(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") props.onDone();
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void save();
+        }}
+      />
+      <div className="mt-2 flex items-center gap-2 text-xs text-muted">
+        <button type="button" className={primaryPill} disabled={busy || !body.trim()} onClick={() => void save()}>
+          Save
+        </button>
+        <button type="button" className={pillButton} onClick={props.onDone}>
+          Cancel
+        </button>
+        <span className="hidden sm:inline">Ctrl+Enter to save, Esc to cancel</span>
+      </div>
+    </div>
+  );
+}
+
 function Post(props: {
   post: ChannelPost;
   me: Me;
@@ -193,6 +265,8 @@ function Post(props: {
   onFail: (error: unknown) => void;
 }) {
   const { post, me, grouped } = props;
+  const [editing, setEditing] = useState(false);
+  const [picking, setPicking] = useState(false);
   // Sent by a connected app: its own name and picture, and a badge that says so.
   const fromApp = post.app !== null && post.author_id === null;
   const mine = post.author_id === me.membership_id;
@@ -235,6 +309,10 @@ function Post(props: {
   }
 
   const tool = "grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-canvas hover:text-ink";
+  const react = (emoji: string, on: boolean) => {
+    setPicking(false);
+    void api.reactToPost(post.id, emoji, on).then(props.onChanged, props.onFail);
+  };
   return (
     <article id={`post-${post.id}`} className={`group relative flex items-start gap-3.5 rounded-2xl px-3 transition-colors hover:bg-canvas ${grouped ? "py-1" : "mt-1.5 pb-1.5 pt-2.5"}`}>
       {grouped ? (
@@ -275,12 +353,39 @@ function Post(props: {
             onOpen={() => props.onOpenAlert(post.alert!.id)}
             onAcknowledge={can(me, "incidents.manage") ? () => void act(api.acknowledgeAlert(post.alert!.id), "Acknowledged") : undefined}
           />
+        ) : editing ? (
+          <EditPost
+            post={post}
+            onFail={props.onFail}
+            onDone={() => {
+              setEditing(false);
+              props.onChanged();
+            }}
+          />
         ) : (
           <p className="whitespace-pre-wrap break-words text-[15px] leading-[1.55]">
             <MentionText text={post.body ?? ""} me={me.membership_id} />
           </p>
         )}
-        {post.record && <RecordCard record={post.record} onOpenTicket={props.onOpenTicket} />}
+        {post.record && (
+          <div className="flex items-start gap-1.5">
+            <div className="min-w-0 flex-1">
+              <RecordCard record={post.record} onOpenTicket={props.onOpenTicket} />
+            </div>
+            {mine && !fromApp && (
+              <button
+                type="button"
+                className={`${tool} mt-2 shrink-0 opacity-0 focus:opacity-100 group-hover:opacity-100`}
+                aria-label="Take the link off this post"
+                title="Take the link off this post"
+                onClick={() => void act(api.editPost(post.id, post.record!.type === "ticket" ? { ticket_id: null } : { incident_id: null }), "Link removed")}
+              >
+                <Link2Off size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+        {!post.deleted && <Reactions reactions={post.reactions ?? []} onToggle={react} />}
         {!props.inThread && props.onOpenThread && post.reply_count > 0 && (
           <button type="button" onClick={props.onOpenThread} className="group/thread -ml-2 mt-1.5 inline-flex max-w-full items-center gap-2 rounded-xl border border-transparent px-2 py-1.5 text-xs transition-colors hover:border-line hover:bg-surface hover:shadow-card">
             <MessageSquare size={13} className="shrink-0 text-primary-ink" aria-hidden="true" />
@@ -297,19 +402,43 @@ function Post(props: {
       </div>
 
       {/* What can be done with a post, kept out of the way until it is pointed at or reached by keyboard. */}
-      {!post.deleted && (
-        <div className="absolute -top-3.5 right-3 z-10 flex rounded-xl border border-line bg-surface p-0.5 opacity-0 shadow-card transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          {!props.inThread && props.onOpenThread && (
+      {!post.deleted && !editing && (
+        <div className={`absolute -top-3.5 right-3 z-10 flex rounded-xl border border-line bg-surface p-0.5 shadow-card transition-opacity focus-within:opacity-100 group-hover:opacity-100 ${picking ? "opacity-100" : "opacity-0"}`}>
+          {picking ? (
+            <span className="flex items-center" role="group" aria-label="React">
+              {QUICK_REACTIONS.map((emoji) => {
+                const had = post.reactions?.find((reaction) => reaction.emoji === emoji)?.mine ?? false;
+                return (
+                  <button key={emoji} type="button" className={`${tool} text-[17px] ${had ? "bg-primary-soft" : ""}`} aria-label={`React ${emoji}`} onClick={() => react(emoji, !had)}>
+                    {emoji}
+                  </button>
+                );
+              })}
+              <button type="button" className={tool} aria-label="Close" onClick={() => setPicking(false)}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            </span>
+          ) : (
+            <button type="button" className={tool} aria-label="React" title="React" onClick={() => setPicking(true)}>
+              <SmilePlus size={15} aria-hidden="true" />
+            </button>
+          )}
+          {!picking && mine && !fromApp && !post.alert && (
+            <button type="button" className={tool} aria-label="Edit" title="Edit" onClick={() => setEditing(true)}>
+              <Pencil size={15} aria-hidden="true" />
+            </button>
+          )}
+          {!picking && !props.inThread && props.onOpenThread && (
             <button type="button" className={tool} aria-label="Reply in thread" title="Reply in thread" onClick={props.onOpenThread}>
               <MessageSquare size={15} aria-hidden="true" />
             </button>
           )}
-          {can(me, "requests.work") && (
+          {!picking && can(me, "requests.work") && (
             <button type="button" className={tool} aria-label={post.pinned_at ? "Unpin" : "Pin"} title={post.pinned_at ? "Unpin" : "Pin to the channel"} onClick={() => void act(api.pinPost(post.id, !post.pinned_at), post.pinned_at ? "Unpinned" : "Pinned")}>
               {post.pinned_at ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
             </button>
           )}
-          {(mine || props.canModerate) && (
+          {!picking && (mine || props.canModerate) && (
             <button
               type="button"
               className={`${tool} hover:bg-danger-soft hover:text-danger`}
@@ -336,6 +465,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
   const [threadId, setThreadId] = useState<string | null>(opening?.threadId ?? null);
   const [thread, setThread] = useState<{ post: ChannelPost; replies: ChannelPost[] } | null>(null);
   const [creating, setCreating] = useState(false);
+  const [messaging, setMessaging] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
   const [people, setPeople] = useState<Mentionable[]>([]);
@@ -416,8 +546,18 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
     end.current?.scrollIntoView({ block: "end" });
   }, [ordered.length, openId]);
 
-  const mine = channels?.filter((channel) => channel.my_role) ?? [];
+  const mine = channels?.filter((channel) => channel.my_role && channel.kind !== "direct") ?? [];
+  const directs = channels?.filter((channel) => channel.kind === "direct") ?? [];
   const others = channels?.filter((channel) => !channel.my_role) ?? [];
+  const isDirect = detail?.kind === "direct";
+  /** What to call the open channel: #name, or the people in a direct conversation. */
+  const title = detail ? (isDirect ? detail.label : `#${detail.name}`) : "";
+  const openChannel = (id: string) => {
+    setCreating(false);
+    setMessaging(false);
+    setThreadId(null);
+    setOpenId(id);
+  };
   const canModerate = me.role === "admin" || detail?.my_role === "owner";
   const refresh = () => {
     if (openId) void loadPosts(openId, true);
@@ -427,7 +567,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
   return (
     <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
       {/* The list of channels. On a small screen it is the first thing shown, and gives way to the channel that is opened. */}
-      <nav aria-label="Channels" className={`${RAIL} w-full p-4 md:flex md:w-64 ${openId || creating ? "hidden" : "flex"}`}>
+      <nav aria-label="Channels" className={`${RAIL} w-full p-4 md:flex md:w-64 ${openId || creating || messaging ? "hidden" : "flex"}`}>
         <RailBrand title={me.workspace.name} subtitle="Channels" />
         <div className="quiet-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
           <NavHeading action={canWrite ? { label: "New", onClick: () => setCreating(true) } : undefined}>Your channels</NavHeading>
@@ -446,6 +586,34 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                   setThreadId(null);
                   setOpenId(channel.id);
                 }}
+              />
+            ))}
+          </div>
+          <NavHeading
+            action={
+              canWrite
+                ? {
+                    label: "New",
+                    onClick: () => {
+                      setCreating(false);
+                      setMessaging(true);
+                    },
+                  }
+                : undefined
+            }
+          >
+            Direct messages
+          </NavHeading>
+          <div className="space-y-1">
+            {channels !== null && directs.length === 0 && <p className="px-2.5 py-1 text-[13px] leading-relaxed text-muted">Message someone, or a few people, privately.</p>}
+            {directs.map((channel) => (
+              <NavItem
+                key={channel.id}
+                icon={(channel.direct_with?.length ?? 1) > 1 ? UsersRound : UserRound}
+                label={channel.label}
+                count={channel.unread > 0 ? channel.unread : null}
+                active={openId === channel.id}
+                onClick={() => openChannel(channel.id)}
               />
             ))}
           </div>
@@ -476,7 +644,21 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
         </div>
       </nav>
 
-      {creating ? (
+      {messaging ? (
+        <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
+          <div className="mx-auto max-w-2xl px-5 py-8 sm:px-10 sm:py-10">
+            <NewDirect
+              people={people.filter((person) => person.kind === "member")}
+              onBack={() => setMessaging(false)}
+              onFail={fail}
+              onOpened={(found) => {
+                void loadChannels();
+                openChannel(found.id);
+              }}
+            />
+          </div>
+        </div>
+      ) : creating ? (
         <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
           <div className="mx-auto max-w-2xl px-5 py-8 sm:px-10 sm:py-10">
             <NewChannel
@@ -508,18 +690,18 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
         </div>
       ) : (
         <>
-          <section aria-label={detail ? `#${detail.name}` : "Channel"} className={`${PANEL} min-w-0 flex-1 flex-col ${threadId ? "hidden lg:flex" : "flex"}`}>
+          <section aria-label={detail ? title : "Channel"} className={`${PANEL} min-w-0 flex-1 flex-col ${threadId ? "hidden lg:flex" : "flex"}`}>
             <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-4 sm:px-6">
               <button type="button" onClick={() => setOpenId(null)} className={`${quietButton} -ml-2 md:hidden`} aria-label="Back to channels">
                 <ArrowLeft size={16} aria-hidden="true" />
               </button>
               <span className="hidden sm:block">
-                <IconTile icon={detail?.visibility === "private" ? Lock : Hash} tone="primary" />
+                <IconTile icon={isDirect ? ((detail?.direct_with?.length ?? 1) > 1 ? UsersRound : AtSign) : detail?.visibility === "private" ? Lock : Hash} tone="primary" />
               </span>
               <div className="min-w-0 flex-1 basis-48">
                 <h1 className="flex items-center gap-2 text-[17px] font-semibold leading-tight tracking-tight">
-                  <span className="truncate">{detail?.name ?? "…"}</span>
-                  {detail?.visibility === "private" && <StatusPill tone="muted">Private</StatusPill>}
+                  <span className="truncate">{detail ? (isDirect ? detail.label : detail.name) : "…"}</span>
+                  {detail?.visibility === "private" && !isDirect && <StatusPill tone="muted">Private</StatusPill>}
                   {detail?.archived_at && <StatusPill tone="muted">Archived</StatusPill>}
                 </h1>
                 {detail && (
@@ -531,7 +713,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                       </>
                     )}
                     <span className="shrink-0 whitespace-nowrap">
-                      {detail.member_count} {detail.member_count === 1 ? "member" : "members"}
+                      {isDirect ? "Direct message · only the people in it can read it" : `${detail.member_count} ${detail.member_count === 1 ? "member" : "members"}`}
                     </span>
                   </p>
                 )}
@@ -558,7 +740,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                   </select>
                 </label>
               )}
-              {detail && (
+              {detail && !isDirect && (
                 <button type="button" onClick={() => setShowMembers(!showMembers)} className={`${pillButton} tabular-nums ${showMembers ? "border-ink/40 bg-canvas" : ""}`} aria-expanded={showMembers}>
                   <UsersRound size={14} aria-hidden="true" />
                   {detail.member_count}
@@ -617,7 +799,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
               {posts !== null && ordered.length === 0 && (
                 <div className="mx-auto max-w-md px-2 py-10">
                   <EmptyState icon={MessageSquare} title="Nothing here yet">
-                    Say what this channel is for.
+                    {isDirect ? `This is the start of your conversation with ${detail?.label ?? "them"}.` : "Say what this channel is for."}
                   </EmptyState>
                 </div>
               )}
@@ -647,8 +829,8 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 </p>
               ) : (
                 <Composer
-                  label={`Message #${detail?.name ?? "channel"}`}
-                  placeholder={detail && !detail.my_role ? "Posting joins this channel. Type @ to mention someone." : "Write to the channel. Type @ to mention someone."}
+                  label={`Message ${title || "the channel"}`}
+                  placeholder={isDirect ? `Message ${detail?.label ?? ""}` : detail && !detail.my_role ? "Posting joins this channel. Type @ to mention someone." : "Write to the channel. Type @ to mention someone."}
                   people={people}
                   onSend={async (body) => {
                     try {
@@ -674,7 +856,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                 <IconTile icon={MessageSquare} tone="plain" size="sm" />
                 <div className="min-w-0 flex-1">
                   <h2 className="text-[17px] font-semibold leading-tight tracking-tight">Thread</h2>
-                  {detail && <p className="mt-0.5 truncate text-[13px] text-muted">#{detail.name}</p>}
+                  {detail && <p className="mt-0.5 truncate text-[13px] text-muted">{title}</p>}
                 </div>
                 {thread && (
                   <button
@@ -753,6 +935,83 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
         </>
       )}
     </div>
+  );
+}
+
+/** Starting a direct message: choose the people, then the conversation with them opens. A page of its own, with a way back. */
+function NewDirect(props: { people: Mentionable[]; onBack: () => void; onOpened: (found: ChannelDetail) => void; onFail: (error: unknown) => void }) {
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [find, setFind] = useState("");
+  const [busy, setBusy] = useState(false);
+  const needle = find.trim().toLowerCase();
+  const shown = props.people.filter((person) => !needle || person.name.toLowerCase().includes(needle));
+  const nameOf = (id: string) => props.people.find((person) => person.id === id)?.name ?? "Someone";
+  async function open(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      props.onOpened(await api.openDirect(chosen));
+    } catch (error) {
+      props.onFail(error);
+      setBusy(false);
+    }
+  }
+  return (
+    <FormPage
+      back={{ label: "Back to channels", onClick: props.onBack }}
+      icon={AtSign}
+      title="New message"
+      description="A private conversation with one person, or a few. Only the people in it can read it. Messaging the same people again brings you back to the same conversation."
+      onSubmit={open}
+      actions={
+        <>
+          <button type="button" onClick={props.onBack} className={pillButton}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || chosen.length === 0} className={primaryPill}>
+            <MessageSquare size={14} aria-hidden="true" />
+            {chosen.length > 1 ? `Message ${chosen.length} people` : "Message"}
+          </button>
+        </>
+      }
+    >
+      {chosen.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {chosen.map((id) => (
+            <span key={id} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink pl-3 pr-1.5 text-[13px] font-medium text-white">
+              {nameOf(id)}
+              <button type="button" aria-label={`Take ${nameOf(id)} out`} className="grid size-5 place-items-center rounded-full hover:bg-white/20" onClick={() => setChosen(chosen.filter((entry) => entry !== id))}>
+                <X size={12} aria-hidden="true" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <Field label="To" hint={chosen.length >= 7 ? "Up to seven people. For more, make a channel." : undefined}>
+        <input className={fieldClass} value={find} onChange={(event) => setFind(event.target.value)} placeholder="Find someone on the team" autoFocus />
+      </Field>
+      <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
+        {shown.length === 0 && <li className="px-4 py-3 text-[13px] text-muted">Nobody on the team matches "{find}".</li>}
+        {shown.map((person) => {
+          const on = chosen.includes(person.id);
+          return (
+            <li key={person.id}>
+              <button
+                type="button"
+                aria-pressed={on}
+                disabled={!on && chosen.length >= 7}
+                onClick={() => setChosen(on ? chosen.filter((entry) => entry !== person.id) : [...chosen, person.id])}
+                className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors disabled:opacity-50 ${on ? "bg-primary-soft" : "hover:bg-canvas"}`}
+              >
+                <PersonAvatar name={person.name} small />
+                <span className="min-w-0 flex-1 truncate font-medium">{person.name}</span>
+                {on && <CheckCircle2 size={16} className="shrink-0 text-primary-ink" aria-hidden="true" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </FormPage>
   );
 }
 
