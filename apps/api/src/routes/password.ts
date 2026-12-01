@@ -21,7 +21,7 @@ const body = z.object({
 
 export function registerPasswordApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const mine = { preHandler: [requireStaff(pool, config)] };
-  const session = (request: FastifyRequest) => hashToken(request.cookies[STAFF_COOKIE] ?? "");
+  const session = (request: FastifyRequest) => request.staff?.sessionTokenHash ?? hashToken(request.cookies[STAFF_COOKIE] ?? "");
   /** Whether this session began, recently enough, with a link sent to the person's email. */
   const provedByLink = async (request: FastifyRequest) =>
     (await pool.query(`SELECT 1 FROM staff_sessions WHERE token_hash = $1 AND by_link AND created_at > now() - make_interval(mins => $2)`, [session(request), LINK_PROOF_MINUTES])).rowCount === 1;

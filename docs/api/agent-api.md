@@ -1,10 +1,10 @@
-# LogaSupport agent API: contract for clients
+# LogaRelay agent API: contract for clients
 
 The contract the web desk and the mobile agent app (`apps/mobile`) both build against. It covers what an agent's client needs: signing in, working requests, and the collaboration features of phase 1 (channels, threads, mentions, Activity, directory).
 
 It is updated in the same change as the routes it describes. If a route here behaves differently from what is written, the document is wrong: say so and it will be fixed.
 
-**Status of this version:** everything below is built and covered by automated tests (`apps/api/test`). The web desk uses all of it. Nothing here has been exercised from a native app yet.
+**Status of this version:** everything below is built and covered by automated tests (`apps/api/test`). The web desk uses all of it. The parts for a native app (bearer tokens, single sign-on hand-back, the push badge and the alert category) are tested at the API; they have not yet been exercised from the app itself.
 
 ## Contents
 
@@ -21,7 +21,15 @@ It is updated in the same change as the routes it describes. If a route here beh
 11. [Incidents: lead, channel, timeline](#11-incidents-lead-channel-timeline)
 12. [Search, views, reminders, catch-up](#12-search-views-reminders-catch-up)
 13. [Keeping up to date](#13-keeping-up-to-date)
-14. [Not available yet](#14-not-available-yet)
+14. [Notifications on a device](#14-notifications-on-a-device)
+15. [Home summary](#15-home-summary)
+16. [Choosing a new password](#16-choosing-a-new-password)
+17. [Queue colours](#17-queue-colours)
+18. [Calendar](#18-calendar)
+19. [Each person's own time zone](#19-each-persons-own-time-zone)
+20. [Follow the sun](#20-follow-the-sun)
+21. [Administration](#21-administration)
+22. [Not available yet](#22-not-available-yet)
 
 ## 1. Conventions
 
@@ -34,7 +42,7 @@ It is updated in the same change as the routes it describes. If a route here beh
 
 ## 2. Signing in
 
-Agents sign in to a session held in a cookie. There is no API key or bearer token for staff.
+A browser signs in to a session held in a cookie. **A native app signs in for a token** instead, and sends it as a bearer header: see [For a native app: a token](#for-a-native-app-a-token). Every staff route accepts either.
 
 | | |
 |---|---|
@@ -42,10 +50,19 @@ Agents sign in to a session held in a cookie. There is no API key or bearer toke
 | Lifetime | 12 hours from sign-in. There is no refresh: after that the next call is `401` and the person signs in again. |
 | Sending it | Every `/v1/staff/*`, `/v1/agent/*` and `/v1/admin/*` call must carry the cookie. |
 
-**For a native app:** use the platform's cookie store (`credentials: "include"` with React Native's `fetch` keeps and sends it). Two rules the server enforces:
+A request that changes something (anything but `GET`) is refused with `403 forbidden_origin` if it carries an `Origin` header that is not the product's own origin. A native request sends no `Origin`, which is accepted. Do not add one.
 
-- A request that changes something (anything but `GET`) is refused with `403 forbidden_origin` if it carries an `Origin` header that is not the product's own origin. A native request sends no `Origin`, which is accepted. Do not add one.
-- Treat the cookie as a credential: store it only in the platform's secure cookie store, never in app storage you manage.
+### For a native app: a token
+
+| | |
+|---|---|
+| Sign in | `POST /v1/staff/app-sessions` with the same body as the password sign-in below; `POST /v1/staff/app-sessions/link` with the emailed link's token; `POST /v1/staff/app-sessions/sso` after single sign-on |
+| Answer | `200 { "token": "lxp_st_…", "expires_at": "…", "token_type": "Bearer" }`, or `200 { "workspaces": [...] }` to choose from, as below |
+| Sending it | `Authorization: Bearer lxp_st_…` on every `/v1/staff/*`, `/v1/agent/*` and `/v1/admin/*` call, the event stream (section 13) included |
+| Lifetime | 30 days. After that, or if the person is removed from the team, the next call is `401` and the person signs in again. |
+| Sign out | `DELETE /v1/staff/app-sessions` with the header: `204`, and the token stops working everywhere |
+
+Keep the token in the platform's secure storage (Keychain, Keystore; `expo-secure-store`), never in plain app storage or logs. The errors are the password sign-in's: `401`, `403 sso_required`, `429`.
 
 ### Sign in with email and password
 
@@ -85,7 +102,23 @@ Same answers as the password sign-in (`204` with the cookie, or `200` with works
 
 ### Single sign-on
 
-`GET /v1/staff/sso/start?workspace=<slug>` (or `?email=<address>`) redirects to the workspace's identity provider and comes back to the product's origin with the cookie set. It is a browser flow. A native app needs a system browser session (for example `ASWebAuthenticationSession` or Custom Tabs) that shares cookies with the app's requests, or a server-side hand-off that does not exist yet. **Not verified from a native app.**
+`GET /v1/staff/sso/start?workspace=<slug>` (or `?email=<address>`) redirects to the workspace's identity provider and comes back to the product's origin with the cookie set. That is the browser's flow.
+
+**From a native app**, the sign-in runs in the phone's browser and comes back to the app with a one-time code, never a token:
+
+1. Make a random secret of 43 to 128 characters (`A–Z a–z 0–9 - . _ ~`) and keep it in memory. Its challenge is `base64url(sha256(secret))`, 43 characters.
+2. Open, in an authentication browser session (`expo-web-browser`'s `openAuthSessionAsync`, `ASWebAuthenticationSession`, Custom Tabs):
+   `/v1/staff/sso/start?workspace=<slug>&app_return=logarelay%3A%2F%2Fsso&app_challenge=<challenge>`
+   `app_return` must be one of the app's own `logarelay://` addresses (and, outside production, Expo's `exp://`); anything else is `400 bad_app_return`.
+3. The person signs in at their provider. The browser is sent to `logarelay://sso?code=<code>`, or `logarelay://sso?error=<reason>` (the same reasons the sign-in page shows: `cancelled`, `expired`, `not_set_up`, `not_on_team`, …).
+4. Trade the code and the secret for a token within two minutes:
+
+```http
+POST /v1/staff/app-sessions/sso
+{ "code": "<code>", "verifier": "<the secret>" }
+```
+
+`200` with the token, as above. A code works once; tried with the wrong secret it is spent. `401 sso_code_expired` means start again. The app must declare the URL scheme `logarelay`.
 
 ### Sign out
 
@@ -93,7 +126,7 @@ Same answers as the password sign-in (`204` with the cookie, or `200` with works
 DELETE /v1/staff/sessions
 ```
 
-`204`. The session is revoked on the server and the cookie cleared.
+`204`. The session is revoked on the server and the cookie cleared. An app signs out with `DELETE /v1/staff/app-sessions`.
 
 ## 3. Errors
 
@@ -381,13 +414,14 @@ GET /v1/agent/channels
 ```json
 {
   "channels": [
-    { "id": "77ab…", "name": "fulfilment", "topic": "Orders that are stuck", "kind": "team", "visibility": "workspace",
-      "team_id": null, "incident_id": null, "archived_at": null, "created_at": "…", "my_role": "member", "member_count": 6, "unread": 2 }
+    { "id": "77ab…", "name": "fulfilment", "label": "fulfilment", "topic": "Orders that are stuck", "kind": "team", "visibility": "workspace",
+      "team_id": null, "incident_id": null, "archived_at": null, "created_at": "…", "my_role": "member", "member_count": 6, "unread": 2,
+      "direct_with": null }
   ]
 }
 ```
 
-`my_role` is `owner`, `member`, or `null` (readable, not joined). Channels the person is in come first. `unread` counts posts since they last read it.
+`my_role` is `owner`, `member`, or `null` (readable, not joined). Channels the person is in come first. `unread` counts posts since they last read it. **Show `label`, not `name`:** for a channel they are the same; for a direct conversation (`"kind": "direct"`) `label` is the other people's names and `name` is an internal `dm-…`.
 
 | Call | Body | Answer |
 |---|---|---|
@@ -398,6 +432,21 @@ GET /v1/agent/channels
 | `POST /v1/agent/channels/:id/leave` | `{}` | `204`. If the owner leaves, the longest-standing member becomes owner. |
 | `POST /v1/agent/channels/:id/members` | `{ "membership_id": "…" }`, or with `"role"`, or with `"remove": true` | The updated channel. |
 | `POST /v1/agent/channels/:id/read` | `{}` or `{ "post_id": "1203" }` | `204`. Call when the channel is on screen. |
+
+### Direct messages
+
+A direct conversation is a private channel of `"kind": "direct"` between two people, or up to eight. Posts, threads, unread counts, pins, reading and muting work as in any channel.
+
+```http
+POST /v1/agent/direct
+{ "member_ids": ["<the other person's membership id>"] }
+```
+
+`201` with the channel when it is new, `200` with the one there already is: the same people always come back to the same conversation, whoever starts it. `direct_with` lists the other people (`[{ "id", "name" }]`). `422 unknown_member` for someone not on the team, `422 direct_too_many` past eight.
+
+- Nobody else can read it, administrators included: for them it is `404` and absent from lists.
+- It keeps its people: adding or removing members, renaming and leaving are `409 direct_message`. Start a new one to include someone else; set `notify: "none"` (section 14) to mute it.
+- Each message tells everyone else in it, as one Activity line per conversation that counts them (`"kind": "mention"`, `events` = how many). In Activity its `where` has `"direct": true` and `channel_name` is the sender's name; a push says "Tunde sent you a message" or "Tunde sent you 3 messages".
 
 ### Posts
 
@@ -414,6 +463,7 @@ GET /v1/agent/channels/77ab…/posts?before=1198&limit=40
       "body": "Can someone in finance look at this one?",
       "created_at": "…", "edited_at": null, "deleted": false, "pinned_at": null,
       "reply_count": 2, "last_reply_at": "…", "following": true,
+      "reactions": [{ "emoji": "👍", "count": 2, "mine": true, "people": ["Kemi", "Tunde"] }],
       "record": { "type": "ticket", "id": "0b7e…", "visible": true, "reference": "ACM-K2E6Q", "subject": "Export fails on 4.2.1", "status": "open", "desk": "customer" }
     }
   ],
@@ -446,7 +496,8 @@ Posting in a workspace channel joins it. Posting in a private channel one is not
 | Call | Body | |
 |---|---|---|
 | `GET /v1/agent/posts/:id` | | `{ "post": <the thread's first post>, "replies": [oldest first] }`. Works with the id of any post in the thread. |
-| `PATCH /v1/agent/posts/:id` | `{ "body": "…" }` | Its author only. |
+| `PATCH /v1/agent/posts/:id` | any of `{ "body": "…" }`, `{ "ticket_id": "…" }`, `{ "incident_id": "…" }`, `{ "ticket_id": null }` | Its author only. Changes the words, points the post at another request or incident the author can see (`404` otherwise), or with `null` takes the link away. `204`. |
+| `POST /v1/agent/posts/:id/reactions` | `{ "emoji": "👍" }`, or `{ "emoji": "👍", "on": false }` to take it back | Anyone who can read the post. One of each emoji per person; at most 20 different emoji on a post. Answers `{ "reactions": [...] }` as they now stand. `422 not_an_emoji`. |
 | `DELETE /v1/agent/posts/:id` | | Its author, the channel's owner, or an administrator. The words are removed for good. |
 | `POST /v1/agent/posts/:id/pin` | `{ "pinned": true }` | Any member. |
 | `POST /v1/agent/posts/:id/follow` | `{ "following": false }` | Stop, or start, being told about replies. Taking part follows a thread automatically. |
@@ -786,9 +837,13 @@ The server sends this to Expo for each notification:
   "data": { "url": "https://desk.example.com/?channel=<uuid>&thread=<post id>", "tag": "activity-128" },
   "sound": "default",
   "priority": "default",
-  "channelId": "default"
+  "channelId": "default",
+  "badge": 4
 }
 ```
+
+- **`badge`** is the person's unread count in Activity, this line included: iOS sets the app icon's badge from it; on Android set it yourself from the same number.
+- **An alert nobody is on yet** (an escalation, or an alert handed to the person) also carries `"categoryId": "alert"` and `data.alert_id`. Register a notification category named `alert` with an action `acknowledge` (title "Acknowledge"; on iOS it need not open the app). When it is chosen, call `POST /v1/agent/alerts/<data.alert_id>/acknowledge` with the token, and do not open the alert. Without the category registered the button simply does not appear. The browser desk shows the same button.
 
 - **`title` is all there is to show.** There is no body, on purpose: a notification says what happened and where, never what someone wrote, because it passes through Apple's or Google's servers. Do not fetch the message to fill in a preview on the lock screen.
 - **`data.tag`** is `activity-<id>` for anything from Activity, `test` for a test. Use it as the notification's identifier so that a second push about the same thing (three more replies in the same thread) replaces the first instead of stacking.
@@ -816,7 +871,7 @@ POST /v1/staff/notifications/opened
 
 That marks the line in Activity read, so it is read on the web and on every other device too, and records that the notification was seen. Being delivered to the phone is not being seen; only this call is. It is safe to send twice, and safe to send for something already read. Reading the thing some other way (section 7's `POST /v1/agent/activity/read`) does the same for Activity.
 
-After it, refresh the unread count and set the app's badge from `GET /v1/agent/activity/unread`. The server does not send a badge number.
+After it, refresh the unread count and set the app's badge from `GET /v1/agent/activity/unread`: the push's `badge` was right when it was sent, and reading anything anywhere lowers it.
 
 ### The person's own settings
 
@@ -1052,15 +1107,46 @@ For a team spread across continents, so nobody is woken at 3 a.m. while a collea
 
 Rotas and chains are kept in the web desk (Settings, **On call**). Migration `0053_follow_the_sun.sql`.
 
-## 21. Not available yet
+## 21. Administration
+
+The calls behind the desk's Settings pages, for a client that offers administration. They need an administrator, or a custom role with the permission named; for anyone else they are `403`. Bodies are as the web desk sends them; the fields are checked by the server, and a wrong one is `400` with the field named.
+
+**On call** (`developer.manage`): rotas, cover, chains, follow-the-sun hours (section 20).
+
+| Call | |
+|---|---|
+| `GET /v1/agent/oncall` | Every rota with who is on now (anyone on the team). |
+| `POST /v1/admin/oncall/schedules`, `PUT …/:id`, `DELETE …/:id` | `{ "name", "shift_days", "starts_at"?, "member_ids": [...], "hours"?: { "from", "to", "timezone" } \| null }`. A rota a chain uses cannot be removed (`409 in_use`). |
+| `POST /v1/admin/oncall/schedules/:id/overrides`, `DELETE …/overrides/:override` | Cover: `{ "membership_id", "starts_at", "ends_at", "reason"? }`. |
+| `GET /v1/admin/escalation-policies`, `POST`, `PUT …/:id`, `DELETE …/:id` | Chains: `{ "name", "steps": [{ "after_minutes", "schedule_id" \| "schedule_ids" \| "membership_id" }] }`, each step later than the one before. |
+| `GET /v1/admin/notification-policy`, `PUT` | What the workspace insists on: `mandatory_kinds`, `urgent_always_breaks`, `text_allowed`, and the Microsoft Teams webhook (`teams_webhook_url`, write-only; `null` removes it). |
+| `POST /v1/admin/notification-policy/teams-test` | Posts a test to Teams: `{ "ok", "error" }`. |
+| `GET /v1/admin/notifications/deliveries` | The workspace's delivery record, filtered by `status`, `route`, `member_id`, a page at a time with `before`. |
+
+**Connected apps, alert rules, planned work, Slack** (`developer.manage`):
+
+| Call | |
+|---|---|
+| `GET /v1/admin/integrations`, `POST`, `GET …/:id`, `PATCH …/:id`, `DELETE …/:id` | Monitoring apps that send alerts: name, channels, chain (`escalation_policy_id`). The secret is shown once, on creation and on `POST …/:id/rotate`. |
+| `POST /v1/admin/integrations/:id/test` | Sends a test alert. |
+| `POST /v1/admin/integrations/:id/rules`, `PUT …/rules/:rule`, `DELETE …/rules/:rule` | Alert rules: what to silence, raise or route. |
+| `POST /v1/admin/integrations/:id/maintenance`, `DELETE …/maintenance/:window` | Planned work: a window when alerts are held. |
+| `GET /v1/admin/integrations/:id/deliveries`, `GET …/deliveries/:delivery`, `POST …/deliveries/:delivery/replay` | What arrived from the app, and sending one through again. |
+| `GET /v1/admin/slack`, `PUT`, `DELETE` | The Slack connection. |
+| `POST /v1/admin/slack/routes`, `PUT …/routes/:id`, `DELETE …/routes/:id`, `POST …/routes/:id/test` | Which alerts go to which Slack channel. |
+| `POST /v1/admin/slack/messages/:id/retry` | Sends a failed Slack message again. |
+
+**Automation** (`settings.manage`), for the desk the request is working in (`x-desk`):
+
+| Call | |
+|---|---|
+| `GET /v1/admin/automations`, `POST`, `PUT …/:id`, `DELETE …/:id` | `{ "name", "enabled", "mode": "test" \| "live", "trigger", "wait_hours"?, "conditions", "actions" }`. Each save makes a new `version`. |
+| `GET /v1/admin/automations/:id/runs` | What each rule did, or in `test` mode would have done, and with which version. `test` mode is the dry run: it records its decisions and changes nothing. |
+
+## 22. Not available yet
 
 So nobody builds against something that is not there:
 
-- **Keeping rotas, chains, the workspace's notification policy and Microsoft Teams** is administration, done in the web desk under Settings (`/v1/admin/oncall/...`, `/v1/admin/escalation-policies`, `/v1/admin/notification-policy`). Not part of this contract; ask if the mobile app needs them.
-- **A badge count in the push itself.** Set it from the unread count.
-- **Rich or actionable notifications** (reply or acknowledge from the lock screen) are not built.
-- **A bearer token for staff.** Sign-in is the cookie described above.
-- **Single sign-on from a native app** has not been tried.
-- **Connecting apps, alert rules, planned work and Slack** are administration, done in the web desk under Settings (`/v1/admin/integrations`, `/v1/admin/slack`). They are not part of this contract; ask if the mobile app needs them.
-- **Editing a channel post's record link, reactions, direct messages** are not built.
-- **Automation rules, their dry run and their versions** are administration, done in the web desk (`/v1/admin/automations`).
+- **Replying from the lock screen.** Acknowledging an alert from a notification is built (section 14); writing a reply from one is not.
+- **Voice and video calls.** Nothing here starts a call.
+- **Email for channel mentions.** A mention in a channel reaches Activity and push, not email.

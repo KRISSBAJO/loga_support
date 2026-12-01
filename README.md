@@ -234,6 +234,8 @@ Release 5, part four. Under Settings, **Single sign-on**, an administrator conne
 - **Adding people.** Someone the provider vouches for who is not on the team yet is added as an agent when they first sign in, with the role the connection names, or turned away if that is switched off. Someone removed from the team stays removed.
 - **Requiring it.** Agents then cannot use a password or an emailed link. Administrators still can, so a problem at the provider cannot lock a workspace out of its own settings.
 - The provider's addresses must be public https, by the same rule as webhooks. `WEB_ORIGIN` must be the address people reach the desk at, since the redirect address is built from it.
+- **From the native app.** The app opens the same sign-in in the phone's browser with `app_return=logarelay://…` and the hash of a secret it keeps (PKCE). It is sent back with a one-time code, good for two minutes and once, which it trades with its secret for a token (`POST /v1/staff/app-sessions/sso`). A session token never travels in an address. Only the app's own `logarelay://` addresses are accepted (and Expo's `exp://` outside production). Migration `0056_app_sign_in.sql`.
+- **Tokens for the app.** The app signs in with `POST /v1/staff/app-sessions` (password), `/link` (emailed link) or `/sso`, and gets a token to send as `Authorization: Bearer lxp_st_…` instead of a cookie. It lasts thirty days; `DELETE /v1/staff/app-sessions` ends it.
 
 Tested against a stand-in provider (`apps/api/test/sso.test.ts`); not yet tried against a real one.
 
@@ -297,7 +299,11 @@ Collaboration, phase 1. Staff can talk to each other outside a single request, a
 
 **Asking for help does not move the request.** Mentioning a colleague, being answered, or sharing in a channel leaves the owner and queue as they were. Tests assert it.
 
-Updates are polled (a channel every six seconds while open, the Activity count every twenty), not pushed. Tested in `apps/api/test/collaboration.test.ts`. Not built yet: reactions, direct messages, editing a post in the desk, email for channel mentions, and push to a phone.
+- **Reactions.** Anyone who can read a post can react with an emoji: one of each per person, with who reacted shown on hover. Open desks see them as they happen.
+- **Direct messages.** A private conversation between two people, or up to eight, outside any channel (`POST /v1/agent/direct`). The same people always come back to the same conversation; it is shown by the other people's names; nobody else can read it, administrators included. Everyone else in it is told of each message, as one Activity line that counts them ("Tunde sent you 3 messages"). It keeps its people: start a new one to include someone else, and mute it rather than leave.
+- **Changing what a post points to.** Its author can point a post at another request or incident, or take the link away.
+
+Open desks hear of new posts, reactions and Activity over one server-sent event stream (`GET /v1/agent/stream`); there is no WebSocket. Tested in `apps/api/test/collaboration.test.ts`. Not built yet: email for channel mentions.
 
 ## Connected apps, alerts and incident work
 
@@ -348,6 +354,7 @@ Phase 1 of two. One thing that happens to a person is one line in their Activity
 - **Quiet when asked.** A pause for a while, quiet hours every day by the workspace's clock (past midnight too), and a choice of which kinds are worth a notification. An escalation still gets through unless the person says it should not. A channel can be set to everything, mentions only, or muted, from the channel's own header.
 - **A record of every decision.** Sent, failed, held for quiet, or skipped and why, per route. `GET /v1/staff/notifications` is the person's own; nobody reads another's.
 - **Opened is not delivered.** Opening a notification on any device marks the line in Activity read everywhere.
+- **The badge and an Acknowledge button.** Every push carries the person's unread count, for the app icon's badge. A page about an alert nobody is on yet has an **Acknowledge** button, in the browser and (once the app registers it) on the phone, that stops the escalation without opening anything.
 - **A digest by email**: counts of what is still unread and a link, at eight each morning or each Monday, never when nothing is waiting.
 - **The open desk is told at once.** The server signals the desk when a person's Activity, a channel or an alert changes, over the one connection the inbox already held, so those screens no longer ask every few seconds. A signal carries no content; each desk then reads what it may see. Slow timers remain for a connection that has quietly gone.
 

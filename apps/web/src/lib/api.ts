@@ -1019,9 +1019,14 @@ export interface Channel {
   id: string;
   name: string;
   topic: string | null;
-  kind: "team" | "cross" | "incident";
+  /** "direct" is a private conversation between two people or a few. */
+  kind: "team" | "cross" | "incident" | "direct";
   visibility: "workspace" | "private";
   archived_at: string | null;
+  /** What to show: the name, or for a direct conversation the other people in it. */
+  label: string;
+  /** For a direct conversation, the other people in it. */
+  direct_with: { id: string; name: string }[] | null;
   /** Null when this person can read the channel and has not joined it. */
   my_role: "owner" | "member" | null;
   /** How much of this channel I am notified about. Null when I have not joined it. */
@@ -1170,6 +1175,14 @@ export interface ChannelPost {
   via_slack: boolean;
   /** The alert this post is the conversation about, as it stands now. */
   alert: AlertCardData | null;
+  /** Each emoji once: how many, whether I am one of them, and who. */
+  reactions: PostReaction[];
+}
+export interface PostReaction {
+  emoji: string;
+  count: number;
+  mine: boolean;
+  people: string[];
 }
 export interface Discussion {
   id: string;
@@ -1197,7 +1210,7 @@ export interface ActivityItem {
   accessible: boolean;
   where:
     | { type: "ticket"; ticket_id: string; reference: string; subject: string; desk: string; message_id: string | null }
-    | { type: "channel"; channel_id: string; channel_name: string; post_id: string | null; thread_id: string | null }
+    | { type: "channel"; channel_id: string; channel_name: string; post_id: string | null; thread_id: string | null; /** A direct message: channel_name is the people in it. */ direct?: boolean }
     | { type: "alert"; alert_id: string; title: string; status: "firing" | "resolved"; severity: Severity }
     | { type: "incident"; incident_id: string; title: string; status: IncidentStatus; desk: string }
     | null;
@@ -1450,6 +1463,13 @@ export const api = {
     request<{ id: string }>(`/v1/agent/channels/${channelId}/posts`, { method: "POST", body: post }),
   thread: (postId: string) => request<{ post: ChannelPost; replies: ChannelPost[] }>(`/v1/agent/posts/${postId}`),
   deletePost: (postId: string) => request<void>(`/v1/agent/posts/${postId}`, { method: "DELETE" }),
+  /** Change a post's words, or what it points to (null takes the link away). Its author only. */
+  editPost: (postId: string, change: { body?: string; ticket_id?: string | null; incident_id?: string | null }) =>
+    request<void>(`/v1/agent/posts/${postId}`, { method: "PATCH", body: change }),
+  reactToPost: (postId: string, emoji: string, on: boolean) =>
+    request<{ reactions: PostReaction[] }>(`/v1/agent/posts/${postId}/reactions`, { method: "POST", body: { emoji, on } }),
+  /** The direct conversation with these people: the one there is, or a new one. */
+  openDirect: (memberIds: string[]) => request<ChannelDetail>("/v1/agent/direct", { method: "POST", body: { member_ids: memberIds } }),
   pinPost: (postId: string, pinned: boolean) => request<void>(`/v1/agent/posts/${postId}/pin`, { method: "POST", body: { pinned } }),
   followThread: (postId: string, following: boolean) => request<void>(`/v1/agent/posts/${postId}/follow`, { method: "POST", body: { following } }),
   discussions: (ticketId: string) => request<{ discussions: Discussion[] }>(`/v1/agent/tickets/${ticketId}/discussions`),

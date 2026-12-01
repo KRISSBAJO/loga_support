@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { withWorkspace, type Pool, type Tx } from "@logaxp/db";
 import { DomainError } from "../lib/errors.ts";
 import { alertCards } from "./alerts.ts";
@@ -131,10 +131,17 @@ interface ChannelRow {
   my_notify: "all" | "mentions" | "none" | null;
   member_count: number;
   unread: number;
+  /** What to call it: its name, or for a direct conversation the other people in it. */
+  label: string;
+  /** For a direct conversation, the other people in it. */
+  direct_with: { id: string; name: string }[] | null;
 }
 
 const CHANNEL = `c.id, c.name, c.topic, c.kind, c.visibility, c.team_id, c.incident_id, c.archived_at, c.created_at,
-  me.role AS my_role, me.notify AS my_notify,
+  me.role AS my_role, me.notify AS my_notify, channel_label(c.id, $1) AS label,
+  CASE WHEN c.kind = 'direct' THEN COALESCE((SELECT json_agg(json_build_object('id', m.id, 'name', m.display_name) ORDER BY lower(m.display_name))
+                                               FROM channel_members n JOIN staff_memberships m ON m.id = n.membership_id
+                                              WHERE n.channel_id = c.id AND n.membership_id <> $1), '[]') END AS direct_with,
   (SELECT count(*)::int FROM channel_members n WHERE n.channel_id = c.id) AS member_count,
   CASE WHEN me.membership_id IS NULL THEN 0 ELSE
     (SELECT count(*)::int FROM channel_posts p
@@ -237,8 +244,11 @@ export async function createChannel(tx: Tx, viewer: Viewer, input: ChannelInput 
   return getChannel(tx, viewer, id);
 }
 
+const directKept = () => new DomainError(409, "direct_message", "A direct conversation keeps the people it was started with. Start a new one to include someone else.");
+
 export async function updateChannel(tx: Tx, viewer: Viewer, id: string, input: ChannelInput & { archived?: boolean | undefined }) {
   const found = await channel(tx, viewer, id, true);
+  if (found.kind === "direct") throw directKept();
   if (!mayManage(viewer, found)) throw forbidden("Only a channel's owner or a workspace administrator can change it.");
   if (input.name !== undefined) {
     const name = cleanName(input.name);
@@ -254,6 +264,41 @@ export async function updateChannel(tx: Tx, viewer: Viewer, id: string, input: C
   return getChannel(tx, viewer, id);
 }
 
+export const MAX_DIRECT_PEOPLE = 8;
+
+/**
+ * The direct conversation between this person and others: the one they already
+ * have, or a new one. The same people always come back to the same
+ * conversation, because its name is made from who is in it.
+ */
+export async function openDirect(tx: Tx, viewer: Viewer, others: string[]) {
+  const people = [...new Set([viewer.membershipId, ...others])].sort();
+  if (people.length < 2) throw new DomainError(422, "direct_needs_someone", "Choose who to message.");
+  if (people.length > MAX_DIRECT_PEOPLE) throw new DomainError(422, "direct_too_many", `A direct conversation is for at most ${MAX_DIRECT_PEOPLE} people. Make a channel for more.`);
+  const found = await tx.query("SELECT 1 FROM staff_memberships WHERE id = ANY ($1::uuid[]) AND deactivated_at IS NULL AND NOT support_visitor AND NOT demo_visitor", [people]);
+  if (found.rowCount !== people.length) throw new DomainError(422, "unknown_member", "One of those people is not on the team.");
+  const name = `dm-${createHash("sha256").update(people.join(",")).digest("hex").slice(0, 16)}`;
+  const existing = await tx.query<{ id: string }>("SELECT id FROM channels WHERE kind = 'direct' AND name = $1 AND archived_at IS NULL", [name]);
+  if (existing.rows[0]) return { ...(await getChannel(tx, viewer, existing.rows[0].id)), created: false };
+  const id = randomUUID();
+  await tx.query("SAVEPOINT direct");
+  try {
+    await tx.query(
+      `INSERT INTO channels (id, workspace_id, name, kind, visibility, created_by) VALUES ($1, $2, $3, 'direct', 'private', $4)`,
+      [id, viewer.workspaceId, name, viewer.membershipId],
+    );
+    await tx.query("RELEASE SAVEPOINT direct");
+  } catch (error) {
+    // Two people started it at the same moment: there is one, and it is theirs.
+    if ((error as { code?: string }).code !== "23505") throw error;
+    await tx.query("ROLLBACK TO SAVEPOINT direct");
+    const raced = await tx.query<{ id: string }>("SELECT id FROM channels WHERE kind = 'direct' AND name = $1 AND archived_at IS NULL", [name]);
+    return { ...(await getChannel(tx, viewer, raced.rows[0]!.id)), created: false };
+  }
+  await addPeople(tx, viewer, id, people);
+  return { ...(await getChannel(tx, viewer, id)), created: true };
+}
+
 /** Joins a channel anyone on the team may read. A private one is joined by being added. */
 export async function joinChannel(tx: Tx, viewer: Viewer, id: string): Promise<void> {
   const found = await channel(tx, viewer, id, true);
@@ -262,7 +307,9 @@ export async function joinChannel(tx: Tx, viewer: Viewer, id: string): Promise<v
 }
 
 export async function leaveChannel(tx: Tx, viewer: Viewer, id: string): Promise<void> {
-  await channel(tx, viewer, id, true);
+  const found = await channel(tx, viewer, id, true);
+  // Leaving would only bring it back the next time the same people talk: mute it instead.
+  if (found.kind === "direct") throw new DomainError(409, "direct_message", "A direct conversation cannot be left. Mute it to stop being told about it.");
   await removeFrom(tx, id, viewer.membershipId);
 }
 
@@ -280,6 +327,7 @@ async function removeFrom(tx: Tx, channelId: string, membershipId: string): Prom
 
 export async function setMember(tx: Tx, viewer: Viewer, id: string, input: { membershipId: string; role?: "owner" | "member" | undefined; remove?: boolean | undefined }) {
   const found = await channel(tx, viewer, id, true);
+  if (found.kind === "direct") throw directKept();
   // Anyone in a channel the whole team can read may bring a colleague in. Everything else is the owner's.
   const adding = !input.remove && input.role === undefined;
   if (!(mayManage(viewer, found) || (adding && found.visibility === "workspace" && found.my_role))) {
@@ -323,6 +371,8 @@ interface PostRow {
   alert_id: string | null;
   /** The alert this post is the conversation about, as it stands now. */
   alert?: Record<string, unknown> | null;
+  /** Each emoji once, with how many, whether I am one of them and who. */
+  reactions: { emoji: string; count: number; mine: boolean; people: string[] }[];
 }
 
 const POST = `p.id::text AS id, p.channel_id, p.parent_id::text AS parent_id, p.author_membership_id AS author_id, a.display_name AS author_name,
@@ -333,7 +383,12 @@ const POST = `p.id::text AS id, p.channel_id, p.parent_id::text AS parent_id, p.
   (SELECT max(r.created_at) FROM channel_posts r WHERE r.parent_id = p.id AND r.deleted_at IS NULL) AS last_reply_at,
   follows_thread($1, COALESCE(p.parent_id, p.id)) AS following,
   CASE WHEN g.id IS NOT NULL THEN json_build_object('id', g.id, 'name', g.name, 'icon', g.icon) END AS app,
-  p.app_event, p.via_slack, CASE WHEN p.deleted_at IS NULL THEN p.alert_id END AS alert_id`;
+  p.app_event, p.via_slack, CASE WHEN p.deleted_at IS NULL THEN p.alert_id END AS alert_id,
+  COALESCE((SELECT json_agg(json_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine, 'people', x.people) ORDER BY x.first)
+              FROM (SELECT r.emoji, count(*)::int AS n, bool_or(r.membership_id = $1) AS mine,
+                           array_agg(m.display_name ORDER BY r.created_at) AS people, min(r.created_at) AS first
+                      FROM post_reactions r JOIN staff_memberships m ON m.id = r.membership_id
+                     WHERE r.post_id = p.id AND p.deleted_at IS NULL GROUP BY r.emoji) x), '[]') AS reactions`;
 const FROM_POSTS = `FROM channel_posts p LEFT JOIN staff_memberships a ON a.id = p.author_membership_id LEFT JOIN integrations g ON g.id = p.integration_id`;
 
 /** Puts each alert's card on the post that is its conversation. Read as this person, in their transaction. */
@@ -431,6 +486,15 @@ export async function createPost(pool: Pool, viewer: Viewer, channelId: string, 
     // The author has read their own words.
     await tx.query("UPDATE channel_members SET last_read_post_id = GREATEST(last_read_post_id, $3) WHERE channel_id = $1 AND membership_id = $2", [channelId, viewer.membershipId, id]);
 
+    // A direct conversation: everyone else in it is told, as one line that counts the messages.
+    if (found.kind === "direct") {
+      await tx.query(
+        `SELECT add_activity(n.membership_id, 'mention', $2, $3, NULL, NULL, $1, $4, NULL)
+           FROM channel_members n WHERE n.channel_id = $1 AND n.membership_id <> $2 AND n.notify <> 'none'`,
+        [channelId, viewer.membershipId, `direct:${channelId}`, id],
+      );
+      return { id };
+    }
     // Who is told. Mentioned people, if the channel is one they can read; then, for a reply, everyone following the thread.
     const mentioned = await mentionedPeople(tx, input.body);
     // Being mentioned in a thread follows it, so the answers that come after reach them too.
@@ -468,11 +532,68 @@ async function ownPost(tx: Tx, viewer: Viewer, postId: string) {
   return { post: rows[0], channel: await channel(tx, viewer, rows[0].channel_id) };
 }
 
-export async function editPost(tx: Tx, viewer: Viewer, postId: string, body: string): Promise<void> {
+/**
+ * Changes a post: its words, the request or incident it points to, or both.
+ * `record` null takes the link away. Only its author may. Check the record can
+ * be shared with `mayShareRecord` first: that reads outside this transaction.
+ */
+export async function editPost(
+  tx: Tx,
+  viewer: Viewer,
+  postId: string,
+  change: { body?: string | undefined; record?: { ticketId: string | null; incidentId: string | null } | null | undefined },
+): Promise<void> {
   const { post } = await ownPost(tx, viewer, postId);
   if (post.author_membership_id !== viewer.membershipId) throw forbidden("Only its author can change a post.");
-  await tx.query("UPDATE channel_posts SET body = $2, edited_at = now() WHERE id = $1", [postId, body]);
+  if (change.body !== undefined) await tx.query("UPDATE channel_posts SET body = $2, edited_at = now() WHERE id = $1", [postId, change.body]);
+  if (change.record !== undefined) {
+    try {
+      await tx.query("SAVEPOINT record_link");
+      await tx.query("UPDATE channel_posts SET ticket_id = $2, incident_id = $3, edited_at = now() WHERE id = $1", [
+        postId,
+        change.record?.ticketId ?? null,
+        change.record?.incidentId ?? null,
+      ]);
+      await tx.query("RELEASE SAVEPOINT record_link");
+    } catch (error) {
+      // A record from another workspace, or one that no longer exists.
+      if ((error as { code?: string }).code !== "23503") throw error;
+      await tx.query("ROLLBACK TO SAVEPOINT record_link");
+      throw notFound(change.record?.ticketId ? "Request" : "Incident");
+    }
+  }
 }
+
+/** Emoji only: one picture, with the joiners and skin tones that make it. */
+const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f)+$/u;
+export const MAX_REACTION_KINDS = 20;
+
+/** Adds or takes away this person's reaction to a post. Returns the post's reactions as they now stand. */
+export async function reactToPost(tx: Tx, viewer: Viewer, postId: string, emoji: string, on: boolean) {
+  const clean = emoji.trim();
+  if (!EMOJI.test(clean) || /^[0-9#*]+$/.test(clean) || clean.length > 16) throw new DomainError(422, "not_an_emoji", "React with an emoji.");
+  const { channel: found } = await ownPost(tx, viewer, postId);
+  if (found.archived_at) throw new DomainError(409, "archived", "This channel is archived.");
+  if (on) {
+    const kinds = await tx.query<{ n: number; has: boolean }>("SELECT count(DISTINCT emoji)::int AS n, bool_or(emoji = $2) AS has FROM post_reactions WHERE post_id = $1", [postId, clean]);
+    if (!kinds.rows[0]!.has && kinds.rows[0]!.n >= MAX_REACTION_KINDS) throw new DomainError(422, "too_many_reactions", "This post already has as many different reactions as it can take.");
+    await tx.query("INSERT INTO post_reactions (workspace_id, post_id, membership_id, emoji) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", [
+      viewer.workspaceId, postId, viewer.membershipId, clean,
+    ]);
+  } else {
+    await tx.query("DELETE FROM post_reactions WHERE post_id = $1 AND membership_id = $2 AND emoji = $3", [postId, viewer.membershipId, clean]);
+  }
+  const reactions = await tx.query<{ emoji: string; count: number; mine: boolean; people: string[] }>(
+    `SELECT r.emoji, count(*)::int AS count, bool_or(r.membership_id = $2) AS mine, array_agg(m.display_name ORDER BY r.created_at) AS people
+       FROM post_reactions r JOIN staff_memberships m ON m.id = r.membership_id
+      WHERE r.post_id = $1 GROUP BY r.emoji ORDER BY min(r.created_at)`,
+    [postId, viewer.membershipId],
+  );
+  return { reactions: reactions.rows };
+}
+
+/** Whether this person may point a post at a request or incident: one they can open. */
+export const mayShareRecord = (pool: Pool, viewer: Viewer, ticketId: string | null, incidentId: string | null) => mayShare(pool, viewer, ticketId, incidentId);
 
 /** Removes a post's words. Its author may, and so may the channel's owner or an administrator, as moderation. */
 export async function deletePost(tx: Tx, viewer: Viewer, postId: string): Promise<void> {

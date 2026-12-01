@@ -1,8 +1,9 @@
 // Shows notifications from the desk when its tab is closed or in the background.
 //
-// A message says what happened and where: { title, url, tag }. It never
-// carries what someone wrote. Opening one says so to the server, which marks
-// it read everywhere, and brings the desk forward at the right place.
+// A message says what happened and where: { title, url, tag, badge, alertId }.
+// It never carries what someone wrote. Opening one says so to the server,
+// which marks it read everywhere, and brings the desk forward at the right
+// place. An alert can be acknowledged from the notification itself.
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -15,15 +16,23 @@ self.addEventListener("push", (event) => {
     // Something this desk did not send: shown as a plain nudge.
   }
   const title = typeof message.title === "string" && message.title ? message.title : "Something is waiting for you";
+  const alertId = typeof message.alertId === "string" && /^[0-9a-f-]{36}$/.test(message.alertId) ? message.alertId : null;
   event.waitUntil(
-    self.registration.showNotification(title, {
-      // The same thing told twice replaces itself instead of piling up.
-      tag: typeof message.tag === "string" ? message.tag : undefined,
-      renotify: typeof message.tag === "string",
-      icon: "/logasupport.svg",
-      requireInteraction: message.urgent === true,
-      data: { url: message.url, tag: message.tag },
-    }),
+    Promise.all([
+      self.registration.showNotification(title, {
+        // The same thing told twice replaces itself instead of piling up.
+        tag: typeof message.tag === "string" ? message.tag : undefined,
+        renotify: typeof message.tag === "string",
+        icon: "/logasupport.svg",
+        requireInteraction: message.urgent === true,
+        actions: alertId ? [{ action: "acknowledge", title: "Acknowledge" }, { action: "open", title: "Open" }] : [],
+        data: { url: message.url, tag: message.tag, alertId },
+      }),
+      // The unread count on the installed app's icon, where the browser shows one.
+      typeof message.badge === "number" && self.navigator.setAppBadge
+        ? (message.badge > 0 ? self.navigator.setAppBadge(message.badge) : self.navigator.clearAppBadge()).catch(() => undefined)
+        : Promise.resolve(),
+    ]),
   );
 });
 
@@ -41,6 +50,16 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const target = destination(data.url);
+  // Acknowledged from the notification: the alert stops escalating, and nothing opens.
+  if (event.action === "acknowledge" && typeof data.alertId === "string") {
+    event.waitUntil(
+      fetch(`/v1/agent/alerts/${data.alertId}/acknowledge`, { method: "POST", credentials: "same-origin" }).then(
+        (answer) => (answer.ok ? undefined : self.clients.openWindow(target)),
+        () => self.clients.openWindow(target),
+      ),
+    );
+    return;
+  }
   event.waitUntil(
     (async () => {
       const activity = /^activity-(\d+)$/.exec(typeof data.tag === "string" ? data.tag : "");

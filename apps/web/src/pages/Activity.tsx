@@ -33,8 +33,12 @@ function who(actors: string[]): string {
 function headline(item: ActivityItem): string {
   const place = item.where?.type === "channel" ? `in #${item.where.channel_name}` : item.where?.type === "ticket" ? `on ${item.where.reference}` : "";
   const many = item.events > 1;
+  // A direct message: who wrote, and how many times.
+  if (item.where?.type === "channel" && item.where.direct && item.kind !== "reminder") {
+    return many ? `${who(item.actors)} sent you ${item.events} messages` : `${who(item.actors)} sent you a message`;
+  }
   if (item.kind === "reminder") {
-    const about = item.where?.type === "ticket" ? item.where.reference : item.where?.type === "alert" || item.where?.type === "incident" ? item.where.title : item.where?.type === "channel" ? `a thread in #${item.where.channel_name}` : "something";
+    const about = item.where?.type === "ticket" ? item.where.reference : item.where?.type === "alert" || item.where?.type === "incident" ? item.where.title : item.where?.type === "channel" ? (item.where.direct ? `your conversation with ${item.where.channel_name}` : `a thread in #${item.where.channel_name}`) : "something";
     return `You asked to be reminded of ${about}`;
   }
   if (item.where?.type === "alert") {
