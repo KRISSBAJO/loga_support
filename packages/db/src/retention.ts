@@ -69,7 +69,7 @@ async function sweep(tx: Tx, workspaceId: string, months: number): Promise<Swept
     }
     await tx.query("UPDATE notifications SET status = 'suppressed' WHERE contact_id = ANY ($1) AND status = 'pending'", [contacts]);
     await tx.query(
-      `UPDATE contacts SET email = NULL, display_name = NULL, email_undeliverable_at = NULL, email_undeliverable_reason = NULL, erased_at = now()
+      `UPDATE contacts SET email = NULL, display_name = NULL, phone = NULL, email_undeliverable_at = NULL, email_undeliverable_reason = NULL, erased_at = now()
         WHERE id = ANY ($1)`,
       [contacts],
     );
