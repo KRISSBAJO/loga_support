@@ -181,3 +181,15 @@ describe("starting a call", () => {
     assert.equal((await as("tunde").get(`/v1/agent/channels/${channel.id}/posts`)).json().posts.length, 0, "no card for a call that never was");
   });
 });
+
+describe("the same desk at more than one address", () => {
+  test("a change is accepted from the address the request was sent to, and refused from another site", async () => {
+    const make = (headers: Record<string, string>) =>
+      app.inject({ method: "POST", url: "/v1/agent/channels", headers: { cookie: a.cookie.tunde, ...headers }, payload: { name: `addr-${unique()}` } });
+    assert.equal((await make({ origin: config.webOrigin })).statusCode, 201, "the configured address");
+    assert.equal((await make({ origin: "https://desk.product.example", host: "desk.product.example" })).statusCode, 201, "the product's own domain, in front of the same desk");
+    assert.equal((await make({ origin: "https://desk.product.example", host: "api.internal", "x-forwarded-host": "desk.product.example" })).statusCode, 201, "behind a proxy that says where it was sent");
+    const refused = await make({ origin: "https://evil.example", host: "desk.product.example" });
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [403, "forbidden_origin"], "another site's page");
+  });
+});
