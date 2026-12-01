@@ -844,6 +844,14 @@ The server sends this to Expo for each notification:
 
 - **`badge`** is the person's unread count in Activity, this line included: iOS sets the app icon's badge from it; on Android set it yourself from the same number.
 - **An alert nobody is on yet** (an escalation, or an alert handed to the person) also carries `"categoryId": "alert"` and `data.alert_id`. Register a notification category named `alert` with an action `acknowledge` (title "Acknowledge"; on iOS it need not open the app). When it is chosen, call `POST /v1/agent/alerts/<data.alert_id>/acknowledge` with the token, and do not open the alert. Without the category registered the button simply does not appear. The browser desk shows the same button.
+- **A teammate's words that can be answered** (a mention, a reply in a thread you follow, a direct message, a mention in a team-only note) carry `"categoryId": "reply"` and `data.activity_id`. Register a category named `reply` with an action `reply` that takes text (`textInput: { submitButtonTitle: "Send", placeholder: "Reply…" }`; it need not open the app). When it is used, send what was typed:
+
+```http
+POST /v1/agent/activity/<data.activity_id>/reply
+{ "body": "On it" }
+```
+
+`201 { "type": "post" | "note", "id": "…" }`. The server knows where the line points and answers there: in the post's thread, in a direct conversation as a message of its own, or as a team-only note answering the note on the request. The line is then read, on every device. Never to a customer: lines about a customer, or something handed over, are `409 reply_in_desk`; open those in the app. Someone else's line is `404`. The notification shows only its title, by design, so this is for short answers.
 
 - **`title` is all there is to show.** There is no body, on purpose: a notification says what happened and where, never what someone wrote, because it passes through Apple's or Google's servers. Do not fetch the message to fill in a preview on the lock screen.
 - **`data.tag`** is `activity-<id>` for anything from Activity, `test` for a test. Use it as the notification's identifier so that a second push about the same thing (three more replies in the same thread) replaces the first instead of stacking.
@@ -1147,5 +1155,4 @@ The calls behind the desk's Settings pages, for a client that offers administrat
 
 So nobody builds against something that is not there:
 
-- **Replying from the lock screen.** Acknowledging an alert from a notification is built (section 14); writing a reply from one is not.
 - **Voice and video calls.** Nothing here starts a call.

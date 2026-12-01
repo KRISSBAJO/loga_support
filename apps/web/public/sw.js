@@ -17,6 +17,13 @@ self.addEventListener("push", (event) => {
   }
   const title = typeof message.title === "string" && message.title ? message.title : "Something is waiting for you";
   const alertId = typeof message.alertId === "string" && /^[0-9a-f-]{36}$/.test(message.alertId) ? message.alertId : null;
+  const replyTo = typeof message.replyTo === "string" && /^\d{1,18}$/.test(message.replyTo) ? message.replyTo : null;
+  // A teammate's words can be answered from the notification, where the browser offers a text box (Chrome).
+  const actions = alertId
+    ? [{ action: "acknowledge", title: "Acknowledge" }, { action: "open", title: "Open" }]
+    : replyTo
+      ? [{ action: "reply", type: "text", title: "Reply", placeholder: "Reply to your team" }, { action: "open", title: "Open" }]
+      : [];
   event.waitUntil(
     Promise.all([
       self.registration.showNotification(title, {
@@ -25,8 +32,8 @@ self.addEventListener("push", (event) => {
         renotify: typeof message.tag === "string",
         icon: "/logasupport.svg",
         requireInteraction: message.urgent === true,
-        actions: alertId ? [{ action: "acknowledge", title: "Acknowledge" }, { action: "open", title: "Open" }] : [],
-        data: { url: message.url, tag: message.tag, alertId },
+        actions,
+        data: { url: message.url, tag: message.tag, alertId, replyTo },
       }),
       // The unread count on the installed app's icon, where the browser shows one.
       typeof message.badge === "number" && self.navigator.setAppBadge
@@ -54,6 +61,21 @@ self.addEventListener("notificationclick", (event) => {
   if (event.action === "acknowledge" && typeof data.alertId === "string") {
     event.waitUntil(
       fetch(`/v1/agent/alerts/${data.alertId}/acknowledge`, { method: "POST", credentials: "same-origin" }).then(
+        (answer) => (answer.ok ? undefined : self.clients.openWindow(target)),
+        () => self.clients.openWindow(target),
+      ),
+    );
+    return;
+  }
+  // Answered from the notification: sent where it belongs, and nothing opens. Without a text box, it opens instead.
+  if (event.action === "reply" && typeof data.replyTo === "string" && typeof event.reply === "string" && event.reply.trim()) {
+    event.waitUntil(
+      fetch(`/v1/agent/activity/${data.replyTo}/reply`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: event.reply.trim() }),
+      }).then(
         (answer) => (answer.ok ? undefined : self.clients.openWindow(target)),
         () => self.clients.openWindow(target),
       ),

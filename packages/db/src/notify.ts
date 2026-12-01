@@ -69,6 +69,8 @@ interface Item {
   channel_name: string | null;
   channel_kind: string | null;
   channel_readable: boolean;
+  post_id: string | null;
+  message_id: string | null;
   channel_notify: "all" | "mentions" | "none" | null;
   thread_id: string | null;
   alert_id: string | null;
@@ -181,7 +183,7 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
               (t.id IS NOT NULL AND staff_can_see(m.id, t.desk, t.service_id, t.confidential)) AS ticket_visible,
               a.channel_id, channel_label(c.id, a.membership_id) AS channel_name, c.kind AS channel_kind,
               (c.id IS NOT NULL AND (c.visibility = 'workspace' OR cm.membership_id IS NOT NULL)) AS channel_readable,
-              cm.notify AS channel_notify, COALESCE(p.parent_id, p.id)::text AS thread_id,
+              cm.notify AS channel_notify, COALESCE(p.parent_id, p.id)::text AS thread_id, a.post_id::text AS post_id, a.message_id,
               a.alert_id, al.title AS alert_title, a.incident_id, i.title AS incident_title,
               staff_email_for_membership(m.id) AS email, w.name AS workspace_name, w.brand_color,
               m.push_kinds, m.notify_mentions, m.urgent_breaks_quiet,
@@ -251,6 +253,8 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
         urgent,
         // An alert nobody is on yet can be acknowledged from the notification.
         ...(item.alert_id && (item.kind === "escalation" || item.kind === "assigned") ? { alertId: item.alert_id } : {}),
+        // A teammate's words can be answered from it: in the thread or conversation, or as a team-only note. Never to a customer.
+        ...((item.kind === "mention" || item.kind === "reply") && !item.alert_id && (item.post_id || (item.ticket_id && item.message_id)) ? { replyTo: item.id } : {}),
       });
       outcome = sent > 0 ? "sent" : "skipped";
     }
@@ -286,7 +290,8 @@ export async function notifyPerson(pool: Pool, options: NotifyOptions, payload: 
     }
 
     // ---- Email, for a mention in a channel. (Mentions on a request, and the other emails, have their own job.) ----
-    if (item.kind === "mention" && item.channel_id && !item.ticket_id && options.sendEmail) {
+    // Once for each unread line: the next message in the same conversation updates the line, and the push, not the inbox.
+    if (item.kind === "mention" && item.channel_id && !item.ticket_id && item.events === 1 && options.sendEmail) {
       if (!item.notify_mentions) await record(tx, payload.workspaceId, id, "email", "skipped", "You have turned off email for mentions.");
       else if (item.channel_notify === "none") await record(tx, payload.workspaceId, id, "email", "skipped", `You have muted #${item.channel_name}.`);
       else if (!item.email) await record(tx, payload.workspaceId, id, "email", "skipped", "No email address is on file.");

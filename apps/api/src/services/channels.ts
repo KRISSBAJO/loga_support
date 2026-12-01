@@ -564,6 +564,28 @@ export async function editPost(
   }
 }
 
+/** Where an Activity line can be answered from a notification: a channel post, or a team-only note on a request. */
+export async function replyTarget(tx: Tx, viewer: Viewer, activityId: string) {
+  const { rows } = await tx.query<{ kind: string; ticket_id: string | null; message_id: string | null; channel_id: string | null; post_id: string | null; thread_id: string | null; top_level: boolean; channel_kind: string | null }>(
+    `SELECT a.kind, a.ticket_id, a.message_id, a.channel_id, a.post_id::text AS post_id, COALESCE(p.parent_id, p.id)::text AS thread_id,
+            p.parent_id IS NULL AS top_level, c.kind AS channel_kind
+       FROM activity_items a LEFT JOIN channel_posts p ON p.id = a.post_id LEFT JOIN channels c ON c.id = a.channel_id
+      WHERE a.id = $1 AND a.membership_id = $2`,
+    [activityId, viewer.membershipId],
+  );
+  const line = rows[0];
+  if (!line) throw notFound("Activity line");
+  const cannot = () => new DomainError(409, "reply_in_desk", "This one is answered in the desk, not from a notification.");
+  if (line.kind !== "mention" && line.kind !== "reply") throw cannot();
+  if (line.channel_id && line.post_id) {
+    // In a direct conversation, a message is answered in the conversation; anywhere else, in its thread.
+    const parentId = line.channel_kind === "direct" && line.top_level ? undefined : (line.thread_id ?? undefined);
+    return { type: "post" as const, channelId: line.channel_id, parentId };
+  }
+  if (line.ticket_id && line.message_id) return { type: "note" as const, ticketId: line.ticket_id, noteId: line.message_id };
+  throw cannot();
+}
+
 /** Emoji only: one picture, with the joiners and skin tones that make it. */
 const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\u200d|\ufe0f)+$/u;
 export const MAX_REACTION_KINDS = 20;
