@@ -46,6 +46,7 @@ import { registerPasswordApi } from "./routes/password.ts";
 import { registerAppSessionApi } from "./routes/appSessions.ts";
 import { registerCallsApi } from "./routes/calls.ts";
 import { registerRatingsApi } from "./routes/ratings.ts";
+import { registerWhatsAppApi } from "./routes/whatsapp.ts";
 import { registerAiAgentApi } from "./routes/aiAgent.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
@@ -70,6 +71,8 @@ export interface AppOptions {
   pushFetch?: typeof fetch;
   /** Stands in for Slack. */
   slackFetch?: typeof fetch;
+  /** Stands in for WhatsApp (Meta). */
+  whatsappFetch?: typeof fetch;
   /** Stands in for Patvero, which hosts calls. */
   videoFetch?: typeof fetch;
   /** Stands in for DNS when a custom domain or a sending address is checked. */
@@ -140,6 +143,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerSlaApi(app, pool, config);
   registerReportsApi(app, pool, config);
   registerRatingsApi(app, pool, config);
+  registerWhatsAppApi(app, pool, config, store, options.whatsappFetch);
   registerAiAgentApi(app, pool, config, ai);
   registerKnowledgeApi(app, pool, config);
   registerIncidentsApi(app, pool, config);
