@@ -8,6 +8,9 @@
 !apps/web/**
 !docker/
 !docker/web.conf.template
+!docs/
+!docs/api/
+!docs/api/**
 !landing/
 !landing/**
 **/node_modules

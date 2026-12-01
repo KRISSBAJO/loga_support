@@ -230,3 +230,42 @@ select:focus-visible:not(.bare) {
     display: none;
   }
 }
+
+/* The docs (/docs): a drawer, a search dialog and a fine grid behind the first page's title. */
+@keyframes docs-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes docs-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes docs-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+}
+.docs-fade {
+  animation: docs-fade-in 160ms ease-out;
+}
+.docs-drawer {
+  animation: docs-drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.docs-pop {
+  animation: docs-pop-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.docs-grid {
+  background-image: linear-gradient(to right, white 1px, transparent 1px), linear-gradient(to bottom, white 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse at 70% 20%, black, transparent 70%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .docs-fade,
+  .docs-drawer,
+  .docs-pop {
+    animation: none;
+  }
+}

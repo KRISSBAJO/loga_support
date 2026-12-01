@@ -157,6 +157,7 @@ export const integrate = {
   title: 'Your backend stays in charge',
   lede: 'Context reaches us only from your server: in a token it signed, or in a call it made.',
   disclaimer: 'The example uses illustrative endpoint paths, hostnames and claim names.',
+  docsLink: 'Read the developer docs',
   copy: 'Copy',
   copied: 'Copied',
   copyFailed: 'Copy failed',

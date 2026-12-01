@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { codeSamples } from '../../content/codeSamples';
+import { docsUrl } from '../../lib/docsUrl';
 import { integrate } from '../../content/site';
 import { tokenize, type TokenKind } from '../../lib/highlight';
 import { Container } from '../ui/Container';
@@ -100,6 +101,9 @@ export function Integrate() {
             </pre>
           </div>
           <p className="mt-3 text-center text-xs text-ink-3">{integrate.disclaimer}</p>
+          <p className="mt-5 text-center">
+            <a href={docsUrl} className="text-sm font-semibold text-primary-ink underline underline-offset-4 hover:text-ink">{integrate.docsLink}</a>
+          </p>
 
           <div key={sample.id} className="mt-10 animate-fade">
             <h3 className="text-center text-lg font-semibold tracking-[-0.01em] text-ink">{sample.title}</h3>

@@ -3,7 +3,6 @@ import "@fontsource-variable/geist-mono";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import { Docs } from "./docs/Docs.tsx";
 import "./index.css";
 import { OpsApp } from "./ops/OpsApp.tsx";
 import { Toaster } from "./lib/toast.tsx";
@@ -21,6 +20,9 @@ const where = await decideSurface();
 const isPortal = where !== "desk";
 if (isPortal) document.title = where === "team" ? "Employee portal" : "Help center";
 const PortalApp = isPortal ? (await import("./portal/PortalApp.tsx")).PortalApp : null;
+// The docs carry every page's words, so they are loaded only when someone opens them.
+const onDocs = !isPortal && /^\/docs(\/|$)/.test(window.location.pathname);
+const Docs = onDocs ? (await import("./docs/Docs.tsx")).Docs : null;
 
 // Registration lives on the app's own host, beside the agent desk.
 function screen() {
@@ -31,7 +33,7 @@ function screen() {
   if (window.location.pathname === "/sign-in") return <SignInLink />;
   if (window.location.pathname === "/invite") return <Invite />;
   if (window.location.pathname === "/ops") return <OpsApp />;
-  if (window.location.pathname === "/docs") return <Docs />;
+  if (Docs) return <Docs />;
   return <App />;
 }
 
