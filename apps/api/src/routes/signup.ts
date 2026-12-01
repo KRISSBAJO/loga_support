@@ -15,6 +15,7 @@ import {
   USE_CASES,
   verifySignup,
 } from "../services/signup.ts";
+import { fromOurOrigin } from "../lib/origin.ts";
 
 // Public registration endpoints. Each is rate limited, and none reveals
 // whether an email address already has an account.
@@ -72,8 +73,7 @@ const slugQuery = z.object({ slug: z.string().trim().toLowerCase().min(1).max(60
 export function registerSignupApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const limited = { config: { rateLimit: { max: config.rateLimits.signup, timeWindow: "1 minute" } } };
   const sameOrigin = (request: FastifyRequest) => {
-    const origin = request.headers.origin;
-    if (origin && origin !== config.webOrigin) {
+    if (!fromOurOrigin(request, config)) {
       throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
     }
   };
