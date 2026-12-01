@@ -1058,6 +1058,49 @@ export interface AppDelivery {
   replay_of: string | null;
   replayed_by: string | null;
 }
+export interface WhatsAppOverview {
+  connection: {
+    phone_number_id: string;
+    display_phone: string | null;
+    verified_name: string | null;
+    verify_token: string;
+    application_id: string;
+    application_name: string;
+    template_name: string | null;
+    template_language: string;
+    connected_at: string;
+    connected_by: string | null;
+    last_inbound_at: string | null;
+    last_ok_at: string | null;
+    last_error: string | null;
+    last_error_at: string | null;
+  } | null;
+  applications: { id: string; name: string }[];
+  last_30_days: { received: number; sent: number; failed: number };
+  webhook_url: string;
+}
+
+export interface WhatsAppSetup {
+  phone_number_id?: string;
+  access_token?: string;
+  app_secret?: string;
+  application_id?: string;
+  template_name?: string | null;
+  template_language?: string;
+}
+
+export type TicketWhatsApp =
+  | { whatsapp: false }
+  | {
+      whatsapp: true;
+      phone: string;
+      connected: boolean;
+      window_ends_at: string | null;
+      window_open: boolean;
+      template_set: boolean;
+      replies: { message_id: string | null; kind: "text" | "template"; status: "sent" | "delivered" | "read" | "failed"; error: string | null; updated_at: string }[];
+    };
+
 export interface SlackOverview {
   connection: { team_name: string | null; connected_at: string; connected_by: string | null; last_ok_at: string | null; last_error: string | null; last_error_at: string | null } | null;
   routes: { id: string; event: "alert" | "incident"; integration_id: string | null; integration_name: string | null; min_severity: Severity | null; slack_channel_id: string; slack_channel_name: string | null; enabled: boolean }[];
@@ -1544,6 +1587,10 @@ export const api = {
   replayDelivery: (integrationId: string, deliveryId: string) => request<{ outcome: string; detail: string | null }>(`/v1/admin/integrations/${integrationId}/deliveries/${deliveryId}/replay`, { method: "POST", body: {} }),
 
   slack: () => request<SlackOverview>("/v1/admin/slack"),
+  whatsapp: () => request<WhatsAppOverview>("/v1/admin/whatsapp"),
+  saveWhatsApp: (input: WhatsAppSetup) => request<WhatsAppOverview>("/v1/admin/whatsapp", { method: "PUT", body: input }),
+  disconnectWhatsApp: () => request<void>("/v1/admin/whatsapp", { method: "DELETE" }),
+  ticketWhatsApp: (id: string) => request<TicketWhatsApp>(`/v1/agent/tickets/${id}/whatsapp`),
   connectSlack: (input: { bot_token: string; signing_secret: string }) => request<void>("/v1/admin/slack", { method: "PUT", body: input }),
   disconnectSlack: () => request<void>("/v1/admin/slack", { method: "DELETE" }),
   saveSlackRoute: (routeId: string | null, route: SlackRouteInput) => request<void>(`/v1/admin/slack/routes${routeId ? `/${routeId}` : ""}`, { method: routeId ? "PUT" : "POST", body: route }),

@@ -150,7 +150,7 @@ export interface CreateTicketInput {
   contextSource: "server_api" | "identity_token";
   /** When the context was captured, if earlier than now (a token exchanged before the request was written). */
   contextCapturedAt?: Date | undefined;
-  channel: "api" | "portal" | "widget";
+  channel: "api" | "portal" | "widget" | "whatsapp";
   actor: Actor;
   /** Files the customer uploaded to send with the request. */
   attachments?: { ids: string[]; uploader: Uploader } | undefined;

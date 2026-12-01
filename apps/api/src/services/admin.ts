@@ -263,7 +263,7 @@ export async function eraseContact(tx: Tx, actor: Actor, contactId: string) {
   await tx.query("DELETE FROM organization_memberships WHERE contact_id = $1", [contactId]);
   await tx.query(
     `UPDATE contacts
-        SET email = NULL, display_name = NULL, email_undeliverable_at = NULL, email_undeliverable_reason = NULL,
+        SET email = NULL, display_name = NULL, phone = NULL, email_undeliverable_at = NULL, email_undeliverable_reason = NULL,
             erased_at = now()
       WHERE id = $1`,
     [contactId],
