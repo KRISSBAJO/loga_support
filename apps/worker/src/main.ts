@@ -35,6 +35,7 @@ import { scanAttachment, standInScanner, type Scanner } from "./scanAttachment.t
 import { sendSignInLink } from "./sendSignInLink.ts";
 import { sendSignupEmail } from "./sendSignupEmail.ts";
 import { sendStaffInvitation } from "./sendStaffInvitation.ts";
+import { actionEmail } from "./emailLayout.ts";
 import { sendStaffSignInLink } from "./sendStaffSignInLink.ts";
 
 // The background worker. The queue library manages its own tables with the
@@ -100,7 +101,8 @@ const notifyOptions: NotifyOptions = {
   secretsKey: requireEnv("SECRETS_KEY"),
   expoAccessToken: process.env.EXPO_ACCESS_TOKEN || null,
   ...(process.env.EXPO_PUSH_URL ? { expoUrl: process.env.EXPO_PUSH_URL } : {}),
-  sendEmail: (email) => transport.send(email),
+  // Laid out in the product's one email design when the sender describes how it should look.
+  sendEmail: ({ layout, ...email }) => transport.send(layout ? { ...email, ...actionEmail(layout) } : email),
 };
 
 const runner = await run({
