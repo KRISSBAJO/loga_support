@@ -28,7 +28,7 @@ const ownedByCustomer = (contactParam: number, emailParam: number) =>
   `(t.contact_id = $${contactParam}
     OR ($${emailParam}::citext IS NOT NULL AND c.email = $${emailParam}::citext AND c.erased_at IS NULL))`;
 
-interface TicketState {
+export interface TicketState {
   status: TicketStatus;
   waiting_on: WaitingOn;
   first_response_at: Date | null;
@@ -36,7 +36,7 @@ interface TicketState {
 }
 
 /** A resolved request can be reopened by replying, until its reopen window ends. */
-function replyState(ticket: TicketState): { can_reply: boolean; reply_reopens: boolean } {
+export function replyState(ticket: TicketState): { can_reply: boolean; reply_reopens: boolean } {
   if (ticket.status === "open") return { can_reply: true, reply_reopens: false };
   const reopenable =
     ticket.status === "resolved" && ticket.reopen_until !== null && ticket.reopen_until.getTime() > Date.now();
@@ -135,7 +135,7 @@ export interface CustomerReplyInput {
   ticket: TicketState & { id: string };
   contactId: string;
   body: string;
-  channel: "portal" | "widget" | "email";
+  channel: "portal" | "widget" | "email" | "whatsapp";
   attachmentIds?: string[] | undefined;
 }
 

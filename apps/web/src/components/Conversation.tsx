@@ -1,5 +1,5 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
-import { Route, Video } from "lucide-react";
+import { MessageCircle, Route, Video } from "lucide-react";
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
 import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
@@ -17,6 +17,7 @@ import { startCallAndJoin, useCallsEnabled } from "../lib/calls.ts";
 import { RATING_FACE, RATING_TONE, RatingDetails, useTicketRating } from "./TicketRating.tsx";
 import { Smile } from "lucide-react";
 import { AiAgentActivity, useAiAgentActivity } from "./AiAgentActivity.tsx";
+import { useTicketWhatsApp, WhatsAppPanel } from "./WhatsAppPanel.tsx";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -191,6 +192,7 @@ export function Conversation(props: Props) {
   const open = ticket.status === "open";
   const rating = useTicketRating(ticket.id, ticket, !open);
   const agentTurns = useAiAgentActivity(ticket.id, ticket, ticket.messages.some((message) => message.channel === "ai_agent"));
+  const onWhatsApp = useTicketWhatsApp(ticket.id, ticket, ticket.messages.some((message) => message.channel === "whatsapp"));
   const owner = props.members.find((member) => member.id === ticket.assignee_id)?.display_name ?? "Unassigned";
   const internal = mode === "internal";
 
@@ -464,6 +466,12 @@ export function Conversation(props: Props) {
                         </StatusPill>
                       ) : (
                         <span>{fromCustomer ? who : `Reply to ${who.toLowerCase()}`}</span>
+                      )}
+                      {message.channel === "whatsapp" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-stage px-2 py-0.5 text-[11px] font-medium">
+                          <MessageCircle size={10} aria-hidden="true" />
+                          on WhatsApp
+                        </span>
                       )}
                       {message.channel === "email" && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-stage px-2 py-0.5 text-[11px] font-medium">
@@ -842,6 +850,11 @@ export function Conversation(props: Props) {
             </>
           )}
         </Panel>
+        {onWhatsApp && (
+          <Panel title="WhatsApp" icon={<MessageCircle size={13} aria-hidden="true" />}>
+            <WhatsAppPanel state={onWhatsApp} />
+          </Panel>
+        )}
         {agentTurns && agentTurns.length > 0 && (
           <Panel title="AI agent" icon={<Sparkles size={13} aria-hidden="true" />}>
             <AiAgentActivity turns={agentTurns} />

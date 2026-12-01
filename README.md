@@ -144,6 +144,12 @@ Settings, **AI agent**. When it is on, a customer's new message (help center, wi
 
 It runs in the **API** process: a database trigger queues a turn when a customer writes, `pg_notify('ai_agent')` wakes the loop, and a 15-second timer catches anything missed. Turns survive a restart, and a failed AI call is tried again twice before the request is handed over quietly. The server needs an AI provider key in the API's environment (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` with `OPENAI_MODEL`); the workspace's own AI assistance switch must be on. Settings has **Try a question** to see what it would say, with nothing sent. Migration `0059_ai_agent.sql`.
 
+## WhatsApp with customers
+
+Settings, **WhatsApp**. The company connects its own WhatsApp Business number from Meta's WhatsApp Cloud API: the phone number ID, a permanent access token (a system user's) and the app secret. These are checked with WhatsApp before they are saved, and kept encrypted. Settings then shows the callback URL and verify token to enter in the Meta app, which is subscribed to the `messages` field.
+
+A message from a number not seen before makes a customer with that number and their WhatsApp name. Each message joins the customer's latest WhatsApp request while it can still be answered, or the request they swiped to reply to; otherwise it starts a new request. Photos and PDFs come in as files. Replies from the desk, the AI agent and automations go back on WhatsApp (in the worker, with the same notification as an email). For 24 hours after the customer last wrote, a reply goes as written. After that WhatsApp accepts only a template Meta has approved; the workspace names one with a single variable, which carries the reply. With no template, the reply is emailed if there is an address, and otherwise marked as not delivered on the request. On a request, the **WhatsApp** panel shows the number, how long replies can go as written, and whether the latest reply was delivered or read. Migration `0060_whatsapp_customers.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.

@@ -1325,7 +1325,42 @@ The server needs an AI provider key (`ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` wi
 
 For customers (help center): a message in `GET /v1/portal/requests/:reference` has `"ai": true` and `author_name` set to the agent's name when the agent wrote it.
 
-## 25. Not available yet
+## 25. WhatsApp with customers
+
+A workspace connects its own WhatsApp Business number (Meta's WhatsApp Cloud API). A customer's WhatsApp message becomes a request, or joins their latest WhatsApp request while it can still be answered (open, or resolved and inside its reopen window). A swipe-reply to one of our messages joins that message's request. Replies written on the desk, by the AI agent or by an automation go back on WhatsApp. Nothing changes in how a reply is written: `POST /v1/agent/tickets/:id/messages` as for any request.
+
+**Messages.** A customer's WhatsApp message has `channel: "whatsapp"` and `author_type: "contact"`. Show it with a WhatsApp label, as email messages show theirs. Photos, stickers and PDFs arrive as the message's attachments. Voice messages, videos, locations and contact cards arrive as a line of text that says what was sent. A customer who came by WhatsApp may have no email address; their number is in the panel below.
+
+**On a request.** `GET /v1/agent/tickets/:id/whatsapp` (any member of staff who can see the request):
+
+```json
+{
+  "whatsapp": true,
+  "phone": "+2348012345678",
+  "connected": true,
+  "window_ends_at": "2026-12-02T14:32:00.000Z",
+  "window_open": true,
+  "template_set": false,
+  "replies": [
+    { "message_id": "uuid", "kind": "text", "status": "read", "error": null, "updated_at": "2026-12-01T15:01:00.000Z" }
+  ]
+}
+```
+
+`{ "whatsapp": false }` for a request that did not come by WhatsApp; 404 for a request the caller cannot see.
+
+- `window_open`: WhatsApp accepts a reply as written until `window_ends_at`, 24 hours after the customer last wrote. After that it accepts only the workspace's approved template (`template_set`), which carries the reply on one line. With no template, the reply is emailed if the customer has an address, and otherwise it is not delivered. Tell the agent before they write, for example "Replies go as written until 14:32".
+- `replies`: the latest 20 replies sent on WhatsApp, newest first. `status` is `sent`, `delivered`, `read` or `failed`, and `kind` is `text` or `template`. A reply that could not be delivered also shows on the message as a failed delivery, as for email.
+
+**Settings** (`settings.manage`):
+
+- `GET /v1/admin/whatsapp` returns `{ connection | null, applications, last_30_days: { received, sent, failed }, webhook_url }`. The connection includes `display_phone`, `verified_name`, `verify_token`, `application_id`, `template_name`, `template_language`, `last_inbound_at`, `last_ok_at` and `last_error`. It never includes the access token or the app secret.
+- `PUT /v1/admin/whatsapp` connects a number or changes its setup. It takes any of `phone_number_id`, `access_token`, `app_secret`, `application_id`, `template_name` (`null` stops using a template) and `template_language`. A new number or token is tried against WhatsApp before it is saved; a refusal is `422 whatsapp_refused` with the reason in words. It returns the overview.
+- `DELETE /v1/admin/whatsapp` disconnects it (204). Customers and requests are kept.
+
+Meta calls `GET` and `POST /v1/whatsapp/:workspace/webhook` (the `webhook_url` above). The POST is signed with the app secret (`X-Hub-Signature-256`), and an unsigned one is refused.
+
+## 26. Not available yet
 
 So nobody builds against something that is not there:
 
