@@ -313,8 +313,10 @@ describe("a chain", () => {
 });
 
 describe("follow the sun", () => {
-  // Lagos keeps one clock all year, so hours there are simple to place around now.
-  const lagosHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  // Lagos keeps one clock all year, so hours there are simple to place around now. The hour is read when the
+  // rotas are made, and the windows leave two hours either side, so a run that crosses the hour still holds.
+  let lagosHour = 0;
+  const readHour = () => (lagosHour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", hourCycle: "h23" }).format(new Date())));
   const at = (shift: number) => `${String((((lagosHour + shift) % 24) + 24) % 24).padStart(2, "0")}:00`;
   let lagos: string;
   let us: string;
@@ -325,20 +327,21 @@ describe("follow the sun", () => {
     assert.equal((await bad({ from: "08:00", to: "20:00", timezone: "Mars/Olympus" })).statusCode, 400);
     assert.equal((await bad({ from: "8am", to: "20:00", timezone: "Africa/Lagos" })).statusCode, 400);
 
-    // In its hours now: from an hour ago to an hour from now, Lagos time.
-    const day = await as("admin").post("/v1/admin/oncall/schedules", { name: "Lagos days", shift_days: 7, member_ids: [a.id.tunde], hours: { from: at(-1), to: at(1), timezone: "Africa/Lagos" } });
+    readHour();
+    // In its hours now: from two hours ago to two hours from now, Lagos time.
+    const day = await as("admin").post("/v1/admin/oncall/schedules", { name: "Lagos days", shift_days: 7, member_ids: [a.id.tunde], hours: { from: at(-2), to: at(2), timezone: "Africa/Lagos" } });
     assert.equal(day.statusCode, 201, day.body);
     lagos = day.json().id;
-    assert.deepEqual([day.json().on_call?.name, day.json().in_hours, day.json().hours], ["tunde", true, { from: at(-1), to: at(1), timezone: "Africa/Lagos" }]);
+    assert.deepEqual([day.json().on_call?.name, day.json().in_hours, day.json().hours], ["tunde", true, { from: at(-2), to: at(2), timezone: "Africa/Lagos" }]);
     const hourEnds = new Date(day.json().until).getTime();
-    assert.ok(hourEnds > Date.now() && hourEnds <= Date.now() + 3_600_000, "hands over when today's hours end, not at the end of the week");
+    assert.ok(hourEnds > Date.now() + 3_600_000 - 60_000 && hourEnds <= Date.now() + 2 * 3_600_000, "hands over when today's hours end, not at the end of the week");
 
-    // Out of its hours now: they begin in two hours.
-    const night = await as("admin").post("/v1/admin/oncall/schedules", { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: { from: at(2), to: at(4), timezone: "Africa/Lagos" } });
+    // Out of its hours now: they begin in three hours, at the top of the hour.
+    const night = await as("admin").post("/v1/admin/oncall/schedules", { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: { from: at(3), to: at(5), timezone: "Africa/Lagos" } });
     us = night.json().id;
     assert.deepEqual([night.json().on_call, night.json().in_hours, night.json().back_on.name], [null, false, "eng"]);
     const opens = new Date(night.json().opens_at).getTime() - Date.now();
-    assert.ok(opens > 3_600_000 && opens <= 2 * 3_600_000, "opens in a little under two hours");
+    assert.ok(opens > 2 * 3_600_000 - 60_000 && opens <= 3 * 3_600_000, "opens in a little under three hours");
 
     const cover = await as("admin").post(`/v1/admin/oncall/schedules/${us}/overrides`, { membership_id: a.id.kemi, starts_at: minutesAgo(1), ends_at: hoursFromNow(1) });
     assert.equal((await as("eng").get("/v1/agent/oncall")).json().schedules.find((s: { id: string }) => s.id === us).on_call.name, "kemi", "cover outside the hours still counts");
@@ -346,10 +349,10 @@ describe("follow the sun", () => {
 
     // Left out, the hours stay. null makes it the whole day again.
     const kept = await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng] });
-    assert.equal(kept.json().hours.from, at(2));
+    assert.equal(kept.json().hours.from, at(3));
     const whole = await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: null });
     assert.deepEqual([whole.json().hours, whole.json().on_call.name], [null, "eng"]);
-    await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: { from: at(2), to: at(4), timezone: "Africa/Lagos" } });
+    await as("admin").put(`/v1/admin/oncall/schedules/${us}`, { name: "US days", shift_days: 7, member_ids: [a.id.eng], hours: { from: at(3), to: at(5), timezone: "Africa/Lagos" } });
   });
 
   test("the calendar shows only each day's hours", async () => {
