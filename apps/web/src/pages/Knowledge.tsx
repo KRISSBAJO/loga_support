@@ -11,6 +11,7 @@ import { timeAgo } from "../lib/time.ts";
 import { toast } from "../lib/toast.tsx";
 import { darkPill, fieldClass, pillButton, primaryPill, quietButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // The knowledge base for the desk the person is working in: write an article
 // once, publish it to that desk's portal, and see whether it is read and helps.
@@ -103,9 +104,11 @@ export function Knowledge({ me, onBack, onSessionExpired }: Props) {
   const where = me.desk === "employee" ? "employee portal" : "help center";
   const publishedCount = articles?.filter((article) => article.status === "published").length ?? 0;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Knowledge" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Knowledge" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Knowledge" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle={me.desk === "employee" ? "Employee support" : "Knowledge"} />
         <div className="mt-6 space-y-1">
           <NavItem icon={BookOpen} label="Articles" count={articles && !search ? articles.length : null} active onClick={() => setOpen(null)} />
@@ -391,7 +394,7 @@ function ArticlePage(props: {
                 <Meta>{[`Edited ${timeAgo(article.updated_at)}${article.updated_by ? ` by ${article.updated_by}` : ""}`]}</Meta>
               </div>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">
               {openInPortal}
               <button type="button" onClick={() => setEditing(true)} disabled={!canWrite} className={pillButton}>
                 <Pencil size={14} aria-hidden="true" />

@@ -22,6 +22,7 @@ import { EmptyState, IconTile, Segmented, SETTINGS_CARD } from "../components/Se
 import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice } from "../lib/api.ts";
 import { pillButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // How support is going, for the desk the person is working in. Every count is
 // taken from the request history, and the ones drawn as buttons open to the
@@ -100,9 +101,11 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
   const totals = report?.totals;
   const onTime = totals && totals.first_replies > 0 ? Math.round((totals.first_replies_on_time / totals.first_replies) * 100) : null;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Reports" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Reports" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Reports" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle={me.desk === "employee" ? "Employee support" : "Reports"} />
         <div className="mt-6 space-y-1">
           <NavItem icon={ChartColumn} label="Overview" count={null} active onClick={() => undefined} />

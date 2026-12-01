@@ -718,7 +718,7 @@ export function Channels({ me, opening, onBack, onOpenTicket, onOpenAlert, onSes
                   </p>
                 )}
               </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">
               {detail?.my_role && !detail.archived_at && (
                 <label className={`${pillButton} cursor-pointer gap-1.5 pr-2 text-muted hover:text-ink`} title="How much of this channel you are notified about">
                   {detail.my_notify === "none" ? <BellOff size={14} aria-hidden="true" /> : <Bell size={14} aria-hidden="true" />}

@@ -31,6 +31,7 @@ import { SlackSettings } from "./settings/Slack.tsx";
 import { SupportAccessSettings } from "./settings/SupportAccess.tsx";
 import { OnCallSettings } from "./settings/OnCall.tsx";
 import { ReachSettings } from "./settings/Reach.tsx";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 const KIND_LABEL: Record<string, string> = { api_key: "API key", signing_secret: "Signing secret" };
 type CredentialKind = "api_key" | "signing_secret";
@@ -150,9 +151,11 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
     }
   }
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Settings sections" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title={SECTIONS.find((item) => item.id === section)?.label ?? "Settings"} subtitle="Settings" />
+      <nav onClick={phone.onRailClick} aria-label="Settings sections" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Settings" />
         {/* The sections scroll inside the panel; the way back stays in sight below them. */}
         <div className="quiet-scroll -mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-2">
@@ -180,26 +183,7 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
       </nav>
 
       <div className={`${PANEL} quiet-scroll min-w-0 flex-1 overflow-y-auto`}>
-        <div className={`mx-auto px-6 py-8 sm:px-10 sm:py-12 ${section === "branding" || section === "usage" ? "max-w-5xl" : "max-w-4xl"}`}>
-          {/* Small screens have no sidebar, so the same choices sit above the page. */}
-          <div className="mb-8 flex flex-wrap items-center gap-2 md:hidden">
-            <button onClick={onBack} className={pillButton}>
-              <ArrowLeft size={15} aria-hidden="true" />
-              Inbox
-            </button>
-            <div className="inline-flex flex-wrap rounded-xl bg-sunken p-1">
-              {SECTIONS.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => setSection(item.id)}
-                  aria-current={section === item.id ? "page" : undefined}
-                  className={`rounded-lg px-3 py-1.5 font-medium ${section === item.id ? "bg-surface shadow-sm" : "text-muted"}`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className={`mx-auto px-4 py-6 sm:px-10 sm:py-12 ${section === "branding" || section === "usage" ? "max-w-5xl" : "max-w-4xl"}`}>
 
           {me.billing.paused && !["billing", "data", "people", "usage"].includes(section) && (
             <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-note px-5 py-4 text-note-ink">

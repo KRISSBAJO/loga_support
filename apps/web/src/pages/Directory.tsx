@@ -8,6 +8,7 @@ import { api, ApiError, can, type DirectoryPerson, type DirectoryTeam, type Me }
 import { DESK_LABEL } from "../lib/desk.ts";
 import { toast } from "../lib/toast.tsx";
 import { Avatar, fieldClass, pillButton, primaryPill, QUEUE_COLORS, QueueTag, type QueueColor } from "../lib/ui.tsx";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // The directory: who is on the team, what each person looks after, who works
 // each queue and who to go to when its work is stuck.
@@ -69,9 +70,11 @@ export function Directory({ me, onBack, onOpenChannel, onSessionExpired }: Props
   const mine = people?.find((person) => person.id === me.membership_id) ?? null;
   const awayCount = (people ?? []).filter((person) => person.away_until).length;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Directory" className={`${RAIL} hidden w-60 p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Directory" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Directory" className={`${RAIL} ${phone.rail} w-60 p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Directory" />
         <div className="mt-6 space-y-1">
           <NavItem icon={Contact} label="People" count={people?.length ?? null} active={view === "people"} onClick={() => setView("people")} />

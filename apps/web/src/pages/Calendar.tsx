@@ -13,6 +13,7 @@ import { api, ApiError, can, type CalendarHistoryDay, type CalendarItem, type Ca
 import { useLive } from "../lib/live.ts";
 import { toast } from "../lib/toast.tsx";
 import { IconButton, pillButton, QueueDot } from "../lib/ui.tsx";
+import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
 // Calendar: the desk's own time. Replies and resolutions coming due,
 // reminders, who is on call and who is away, closed days, planned work,
@@ -324,9 +325,11 @@ export function Calendar({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, 
   const handing = dragging?.type === "request";
   const myDay = timed && myDayOpen && <MyDay data={todayData} timeZone={zone} today={today} now={now} onOpen={(item) => setSheet({ type: "item", item })} onClose={() => setMyDayOpen(false)} overlay={!wide} />;
 
+  const phone = usePhoneNav();
   return (
-    <div className="flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm">
-      <nav aria-label="Calendar" className={`${RAIL} quiet-scroll hidden w-60 overflow-y-auto p-4 md:flex`}>
+    <div className={`flex h-full gap-3 overflow-hidden bg-surface p-3 text-sm ${phone.page}`}>
+      <PhoneBar nav={phone} title="Calendar" subtitle={me.workspace.name} />
+      <nav onClick={phone.onRailClick} aria-label="Calendar" className={`${RAIL} ${phone.rail} quiet-scroll w-60 overflow-y-auto p-4`}>
         <RailBrand title={me.workspace.name} subtitle="Calendar" />
         <NavHeading>View</NavHeading>
         <div className="space-y-0.5">
