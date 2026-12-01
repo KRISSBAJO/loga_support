@@ -5,7 +5,7 @@ import { createStaffSession, STAFF_COOKIE } from "../lib/auth.ts";
 import { hashToken } from "../lib/secrets.ts";
 import { DomainError } from "../lib/errors.ts";
 import { exchangeLoginToken, markSessionEmbedded, PORTAL_COOKIE, requirePortal } from "../lib/portalAuth.ts";
-import { fromOurOrigin } from "../lib/origin.ts";
+import { trustedDeskOrigin } from "../lib/deskOrigin.ts";
 
 // The way into the public demo: no account, no email. A visitor is signed in
 // as the demo workspace's visitor, on the desk or in its help center. Those
@@ -78,7 +78,7 @@ export function registerDemoApi(app: FastifyInstance, pool: Pool, config: Config
   /** Signs the visitor in to the demo's desk. */
   app.post("/v1/demo/session", limited, async (request, reply) => {
     const origin = request.headers.origin;
-    if (origin && !fromOurOrigin(request, config)) throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
+    if (origin && !trustedDeskOrigin(origin, config.webOrigin)) throw new DomainError(403, "forbidden_origin", "Requests from this origin are not allowed.");
     const found = await entry(pool);
     if (!found) throw noDemo();
     const session = await createStaffSession(
