@@ -63,6 +63,7 @@ import type { SettingsSection } from "./Settings.tsx";
 import { DESK_HOME } from "../lib/deskHome.ts";
 import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 import { SearchButton } from "../components/Rail.tsx";
+import { TeamQueues } from "../components/TeamQueues.tsx";
 
 const VIEWS: {
   view: "all" | "mine" | "unassigned" | "waiting_on_customer";
@@ -298,19 +299,12 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
               >
                 Team queues
               </NavHeading>
-              <div className="space-y-0.5">
-                {counts.teams.map((team) => (
-                  <NavItem
-                    key={team.id}
-                    collapsed={collapsed}
-                    icon={UsersRound}
-                    label={team.name}
-                    count={team.open_count}
-                    active={filter.kind === "team" && filter.teamId === team.id}
-                    onClick={() => choose({ kind: "team", teamId: team.id })}
-                  />
-                ))}
-              </div>
+              <TeamQueues
+                queues={counts.teams}
+                activeId={filter.kind === "team" ? filter.teamId : null}
+                collapsed={collapsed}
+                onChoose={(teamId) => choose({ kind: "team", teamId })}
+              />
             </>
           )}
 
