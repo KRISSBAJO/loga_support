@@ -1149,4 +1149,3 @@ So nobody builds against something that is not there:
 
 - **Replying from the lock screen.** Acknowledging an alert from a notification is built (section 14); writing a reply from one is not.
 - **Voice and video calls.** Nothing here starts a call.
-- **Email for channel mentions.** A mention in a channel reaches Activity and push, not email.

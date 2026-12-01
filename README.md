@@ -303,7 +303,7 @@ Collaboration, phase 1. Staff can talk to each other outside a single request, a
 - **Direct messages.** A private conversation between two people, or up to eight, outside any channel (`POST /v1/agent/direct`). The same people always come back to the same conversation; it is shown by the other people's names; nobody else can read it, administrators included. Everyone else in it is told of each message, as one Activity line that counts them ("Tunde sent you 3 messages"). It keeps its people: start a new one to include someone else, and mute it rather than leave.
 - **Changing what a post points to.** Its author can point a post at another request or incident, or take the link away.
 
-Open desks hear of new posts, reactions and Activity over one server-sent event stream (`GET /v1/agent/stream`); there is no WebSocket. Tested in `apps/api/test/collaboration.test.ts`. Not built yet: email for channel mentions.
+Open desks hear of new posts, reactions and Activity over one server-sent event stream (`GET /v1/agent/stream`); there is no WebSocket. A mention in a channel also sends an email, unless the person has turned mention emails off, muted the channel, or has no address on file. Tested in `apps/api/test/collaboration.test.ts`.
 
 ## Connected apps, alerts and incident work
 
