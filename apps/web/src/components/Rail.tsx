@@ -1,6 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { BRAND_NAME, BrandMark, siteUrl } from "../lib/brand.tsx";
+import { Search } from "lucide-react";
+import { openGlobalSearch, SEARCH_SHORTCUT } from "./GlobalSearch.tsx";
 
 // The frame every signed-in screen shares: a warm grey sidebar beside rounded
 // white panels, as on the home page.
@@ -10,8 +12,31 @@ export const PANEL = "overflow-hidden rounded-[1.75rem] border border-line bg-su
 export const railIcon = "size-8 text-muted hover:bg-ink/5 hover:text-ink";
 
 /** The mark with two lines beside it: whose space this is, and which part of it. */
+/** The way into the global search, as a field-shaped button: the same in every rail. */
+export function SearchButton({ collapsed }: { collapsed?: boolean }) {
+  if (collapsed) {
+    return (
+      <button type="button" onClick={openGlobalSearch} aria-label={`Search (${SEARCH_SHORTCUT})`} title={`Search (${SEARCH_SHORTCUT})`} className="mx-auto mb-1 grid size-10 place-items-center rounded-xl text-muted transition-colors hover:bg-ink/5 hover:text-ink">
+        <Search size={17} aria-hidden="true" />
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={openGlobalSearch}
+      className="mb-1 flex h-9 w-full items-center gap-2 rounded-xl border border-line bg-surface px-3 text-left text-[13px] text-muted shadow-sm transition-colors hover:border-line-strong hover:text-ink"
+    >
+      <Search size={14} aria-hidden="true" />
+      <span className="flex-1">Search</span>
+      <kbd className="rounded-md border border-line px-1.5 font-sans text-[10px] font-semibold">{SEARCH_SHORTCUT}</kbd>
+    </button>
+  );
+}
+
 export function RailBrand({ title, subtitle }: { title: string; subtitle: string }) {
   return (
+    <>
     <div className="flex items-center gap-3 px-1 pb-2 pt-1">
       <a href={siteUrl()} target="_top" aria-label={`${BRAND_NAME} home page`} title={`${BRAND_NAME} home page`} className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-white transition-opacity hover:opacity-80">
         <BrandMark className="h-5 w-5" />
@@ -21,6 +46,8 @@ export function RailBrand({ title, subtitle }: { title: string; subtitle: string
         <p className="mt-0.5 text-xs text-muted">{subtitle}</p>
       </div>
     </div>
+    <SearchButton />
+    </>
   );
 }
 

@@ -93,6 +93,40 @@ export function registerDiscoveryApi(app: FastifyInstance, pool: Pool, config: C
   const as = <T>(request: FastifyRequest, fn: Parameters<typeof withWorkspace<T>>[2]) => withWorkspace(pool, request.staff!.workspaceId, fn);
 
   // ---- Search ----
+  /**
+   * What the global search box finds beside the workspace search: teammates, customers and
+   * organizations, by name (and a customer by email). A customer is offered only with a request
+   * this person can open, and opens at the newest one. Read as the person asking.
+   */
+  app.get("/v1/agent/quick-find", read, async (request) => {
+    const q = z.object({ q: z.string().trim().min(1).max(100) }).parse(request.query).q;
+    // What was typed, matched as typed: % and _ are not wildcards here.
+    const like = `%${q.replace(/[\\%_]/g, (char) => "\\" + char)}%`;
+    return as(request, async (tx) => ({
+      people: (
+        await tx.query<{ id: string; name: string; you: boolean }>(
+          `SELECT m.id, m.display_name AS name, m.id = $2 AS you FROM staff_memberships m
+            WHERE m.deactivated_at IS NULL AND NOT m.support_visitor AND NOT m.demo_visitor AND m.display_name ILIKE $1
+            ORDER BY lower(m.display_name) LIMIT 6`,
+          [like, request.staff!.membershipId],
+        )
+      ).rows,
+      customers: (
+        await tx.query<{ id: string; name: string | null; email: string | null; ticket_id: string; desk: string; reference: string }>(
+          `SELECT c.id, c.display_name AS name, c.email::text AS email, t.id AS ticket_id, t.desk, t.reference
+             FROM contacts c
+             CROSS JOIN LATERAL (SELECT t.id, t.desk, t.reference FROM tickets t WHERE t.contact_id = c.id ORDER BY t.updated_at DESC LIMIT 1) t
+            WHERE c.erased_at IS NULL AND (c.display_name ILIKE $1 OR c.email::text ILIKE $1)
+            ORDER BY lower(COALESCE(c.display_name, c.email::text)) LIMIT 6`,
+          [like],
+        )
+      ).rows,
+      organizations: (
+        await tx.query<{ id: string; name: string }>("SELECT o.id, o.name FROM customer_organizations o WHERE o.name ILIKE $1 ORDER BY lower(o.name) LIMIT 4", [like])
+      ).rows,
+    }));
+  });
+
   app.get("/v1/agent/workspace-search", read, async (request) => {
     const query = searchQuery.parse(request.query);
     return as(request, (tx) => searchWorkspace(tx, viewer(request), query));

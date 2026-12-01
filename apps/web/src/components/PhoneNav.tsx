@@ -1,4 +1,5 @@
-import { Menu } from "lucide-react";
+import { Menu, Search } from "lucide-react";
+import { openGlobalSearch } from "./GlobalSearch.tsx";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 // On a phone the side rail does not fit beside a page. Each page then gets a
@@ -81,6 +82,14 @@ export function PhoneBar({ nav, title, subtitle, children }: { nav: PhoneNav; ti
           {subtitle && <p className="truncate text-xs text-muted">{subtitle}</p>}
         </div>
         {children}
+        <button
+          type="button"
+          onClick={openGlobalSearch}
+          aria-label="Search"
+          className="grid size-10 shrink-0 place-items-center rounded-xl bg-stage text-ink transition-colors hover:bg-ink/10"
+        >
+          <Search size={18} aria-hidden="true" />
+        </button>
       </div>
       {nav.open && <div className={`${styles.backdrop} fixed inset-0 z-40 bg-ink/30 backdrop-blur-[2px]`} onClick={nav.hide} aria-hidden="true" />}
     </>

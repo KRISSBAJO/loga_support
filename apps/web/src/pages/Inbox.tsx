@@ -62,6 +62,7 @@ import { Preferences } from "./Preferences.tsx";
 import type { SettingsSection } from "./Settings.tsx";
 import { DESK_HOME } from "../lib/deskHome.ts";
 import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
+import { SearchButton } from "../components/Rail.tsx";
 
 const VIEWS: {
   view: "all" | "mine" | "unassigned" | "waiting_on_customer";
@@ -270,6 +271,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
           </IconButton>
         </div>
 
+        <SearchButton collapsed={collapsed} />
         {me.desks.length > 1 && <DeskSwitch desk={me.desk} collapsed={collapsed} />}
 
         <div className={`quiet-scroll min-h-0 flex-1 overflow-y-auto ${collapsed ? "w-full" : "-mx-1 px-1"}`}>

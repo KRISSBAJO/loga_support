@@ -696,6 +696,20 @@ GET /v1/agent/workspace-search?q=export+fails&type=channels&team_id=…&author_i
 - `open` says what to open and where: `{ "kind": "request", ticket_id, desk, message_id? }`, `{ "kind": "thread", channel_id, thread_id, post_id }`, `{ "kind": "incident", incident_id }`, `{ "kind": "alert", alert_id }`, `{ "kind": "article", article_id }`.
 - **Results, snippets and counts hold only what this person can open.** Requests, incidents and articles are searched on the desk being worked in (`X-Desk`); channels and alerts across the workspace. Never cache results across users.
 
+### Quick find: people, customers, organizations
+
+```http
+GET /v1/agent/quick-find?q=zain
+```
+
+```json
+{ "people": [{ "id": "…", "name": "Zainab", "you": false }],
+  "customers": [{ "id": "…", "name": "Zainab Okafor", "email": "zainab@example.com", "ticket_id": "…", "desk": "customer", "reference": "ACM-K2E6Q" }],
+  "organizations": [{ "id": "…", "name": "Okafor Logistics" }] }
+```
+
+What the desk's global search box (Ctrl+K or ⌘K, and a search button in every sidebar and phone bar) finds beside workspace search: teammates by name, customers by name or email, and organizations, matched as typed (`%` and `_` are not wildcards). A customer is listed only with a request this person can open, and `ticket_id` is the newest one. Open a teammate as a direct message (section 8), a customer at that request.
+
 ### Saved views
 
 A view is a saved filter over `requests`, `alerts` or `incidents`. It holds no copy: opening it runs the filter again as the person opening it.

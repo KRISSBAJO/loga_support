@@ -52,10 +52,12 @@ interface Props {
   onOpenIncident: (incidentId: string) => void;
   onOpenKnowledge: () => void;
   onSessionExpired: () => void;
+  /** What to search for on arrival, from the global search box. */
+  initialQuery?: string;
 }
 
-export function Search({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onOpenIncident, onOpenKnowledge, onSessionExpired }: Props) {
-  const [text, setText] = useState("");
+export function Search({ me, onBack, onOpenTicket, onOpenThread, onOpenAlert, onOpenIncident, onOpenKnowledge, onSessionExpired, initialQuery }: Props) {
+  const [text, setText] = useState(initialQuery ?? "");
   const [filters, setFilters] = useState<SearchFilters>({});
   const [showFilters, setShowFilters] = useState(false);
   const [found, setFound] = useState<SearchResult | null>(null);
