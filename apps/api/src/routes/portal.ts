@@ -16,6 +16,7 @@ import {
 import { brandFor } from "../services/branding.ts";
 import { createRequest, getRequest, listRequests, pendingContext, postCustomerMessage } from "../services/portal.ts";
 import { incidentForRequest } from "../services/incidents.ts";
+import { ratingForRequest } from "../services/ratings.ts";
 import { PORTAL_LOGO_PATH } from "./branding.ts";
 
 // The customer portal API. Served on <workspace>.<portal base domain>; the
@@ -194,6 +195,8 @@ export function registerPortalApi(app: FastifyInstance, pool: Pool, config: Conf
       // getRequest refuses a request that is not this person's, so what follows is theirs.
       ...(await getRequest(tx, customer, reference)),
       incident: await incidentForRequest(tx, reference),
+      // Once resolved: how they rated it, or the chance to.
+      rating: await ratingForRequest(tx, customer.contactId, reference),
     }));
   });
 

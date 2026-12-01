@@ -1,4 +1,4 @@
-import { AppWindow, Video, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
+import { AppWindow, Video, Smile, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -23,6 +23,7 @@ import { WidgetSitesSettings } from "./settings/WidgetSites.tsx";
 import { RetentionSettings } from "./settings/Retention.tsx";
 import { RolesSettings } from "./settings/Roles.tsx";
 import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
+import { CustomerRatingsSettings } from "./settings/CustomerRatings.tsx";
 import { SingleSignOnSettings } from "./settings/SingleSignOn.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
@@ -71,6 +72,7 @@ const ALL_SECTIONS = [
   { id: "services", group: "Desk", needs: "settings.manage", label: "Services", icon: ClipboardList },
   { id: "employees", group: "Desk", needs: "settings.manage", label: "Employees", icon: IdCard },
   { id: "targets", group: "Desk", needs: "settings.manage", label: "Service targets", icon: Timer },
+  { id: "ratings", group: "Desk", needs: "settings.manage", label: "Customer ratings", icon: Smile },
   { id: "automation", group: "Desk", needs: "settings.manage", label: "Automation", icon: Zap },
   { id: "fields", group: "Desk", needs: "settings.manage", label: "Fields", icon: SlidersHorizontal },
   { id: "branding", group: "Desk", needs: "settings.manage", label: "Branding", icon: Palette },
@@ -225,6 +227,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <SupportAccessSettings me={me} onError={fail} />
           ) : section === "automation" ? (
             <AutomationSettings key={me.desk} me={me} onError={fail} />
+          ) : section === "ratings" ? (
+            <CustomerRatingsSettings me={me} onError={fail} />
           ) : section === "targets" ? (
             <ServiceTargetsSettings me={me} onError={fail} />
           ) : section === "services" ? (

@@ -1,5 +1,6 @@
 import type { Tx } from "@logaxp/db";
 import { DomainError } from "../lib/errors.ts";
+import { satisfactionReport } from "./ratings.ts";
 
 // Reports. Counts come from ticket_events, the append-only history, and times
 // are counted in the workspace's working hours, by the same functions that set
@@ -223,6 +224,8 @@ export async function report(tx: Tx, desk: "customer" | "employee", input: Range
     resolution_reasons: reasons.rows,
     people: people.rows,
     per_thousand: perThousand,
+    // Customer ratings given in the period ("How did we do?").
+    satisfaction: await satisfactionReport(tx, range),
   };
 }
 

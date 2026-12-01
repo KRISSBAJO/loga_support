@@ -12,6 +12,7 @@ import { Home } from "./Home.tsx";
 import { NewRequest } from "./NewRequest.tsx";
 import { portalApi, type PortalMe } from "./portalApi.ts";
 import { RequestView } from "./RequestView.tsx";
+import { RatePage } from "./Rating.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { t, type StringKey } from "./strings.ts";
 
@@ -88,7 +89,14 @@ async function start(): Promise<{ state: State; path: string }> {
   }
 }
 
+/** The rating page from an email needs no sign-in, so it stands apart from the rest. */
+const ratePage = window.location.pathname === "/rate";
+
 export function PortalApp() {
+  return ratePage ? <RatePage /> : <HelpCenter />;
+}
+
+function HelpCenter() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [path, setPath] = useState(window.location.pathname);
 

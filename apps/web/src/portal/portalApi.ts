@@ -76,6 +76,19 @@ export interface RequestSummary {
   updated_at: string;
 }
 
+export type Score = 1 | 2 | 3 | 4 | 5;
+
+/** "How did we do?" for one resolved request. */
+export interface CustomerRating {
+  reference: string;
+  subject: string;
+  score: Score | null;
+  comment: string | null;
+  rated_at: string | null;
+  /** Whether a score can still be given or changed (30 days after being asked). */
+  open: boolean;
+}
+
 export interface RequestDetail {
   reference: string;
   subject: string;
@@ -85,6 +98,8 @@ export interface RequestDetail {
   reply_reopens: boolean;
   /** Set when the team has linked this request to a wider problem it is handling. */
   incident: { title: string; status: "investigating" | "identified" | "monitoring" | "resolved"; updated_at: string } | null;
+  /** Once resolved: the customer's rating, or the chance to give one. Null when it is not asked for. */
+  rating: CustomerRating | null;
   messages: {
     id: string;
     from: "you" | "team";
@@ -162,6 +177,12 @@ export const portalApi = {
   // The knowledge base.
   articles: (search = "") => request<{ articles: PortalArticleSummary[] }>(`/v1/portal/articles${search ? `?q=${encodeURIComponent(search)}` : ""}`),
   article: (slug: string) => request<PortalArticle>(`/v1/portal/articles/${slug}`),
+  /** The rating page from the email's link: no sign-in, the token is the key. */
+  ratingByLink: (token: string) => request<CustomerRating>(`/v1/portal/ratings/${encodeURIComponent(token)}`),
+  rateByLink: (token: string, input: { score: Score; comment?: string | null }) =>
+    request<CustomerRating>(`/v1/portal/ratings/${encodeURIComponent(token)}`, { method: "POST", body: input }),
+  rateRequest: (reference: string, input: { score: Score; comment?: string | null }) =>
+    request<CustomerRating>(`/v1/portal/requests/${reference}/rating`, { method: "POST", body: input }),
   rateArticle: (slug: string, helpful: boolean) => request<void>(`/v1/portal/articles/${slug}/feedback`, { method: "POST", body: { helpful } }),
 
   // The employee portal.
