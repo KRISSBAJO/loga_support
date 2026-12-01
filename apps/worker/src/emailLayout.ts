@@ -27,7 +27,10 @@ export interface ActionEmail {
   body: string[];
   /** Short facts in a panel, such as the workspace and the role. */
   facts?: { label: string; value: string }[];
-  action: { label: string; url: string };
+  /** The one button. */
+  action?: { label: string; url: string };
+  /** Instead of one button, a row of choices, each its own link: a rating scale. */
+  choices?: { label: string; url: string }[];
   /** The small print under the button: how long the link lasts, what to do if it was not expected. */
   note: string;
 }
@@ -67,6 +70,28 @@ export function actionEmail(email: ActionEmail): { html: string; text: string } 
       </td></tr>`
     : "";
 
+  const buttons = email.choices?.length
+    ? `<tr><td style="padding:20px 40px 8px 40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+              ${email.choices
+                .map(
+                  (choice, index) => `<td style="padding:0 ${index === email.choices!.length - 1 ? 0 : 6}px 0 0;" width="${Math.floor(100 / email.choices!.length)}%">
+                <a href="${escape(choice.url)}" target="_blank" style="display:block;padding:12px 4px;border:1px solid ${LINE};border-radius:14px;background:${CANVAS};font:600 13px/18px ${font};color:${INK};text-align:center;text-decoration:none;">${escape(choice.label)}</a>
+              </td>`,
+                )
+                .join("")}
+            </tr></table>
+          </td></tr>`
+    : email.action
+      ? `<tr><td style="padding:20px 40px 8px 40px;">
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              <td style="border-radius:999px;background:${color};">
+                <a href="${escape(email.action.url)}" target="_blank" style="display:inline-block;padding:14px 30px;font:600 15px/20px ${font};color:${onColor};text-decoration:none;border-radius:999px;">${escape(email.action.label)}&nbsp;&rarr;</a>
+              </td>
+            </tr></table>
+          </td></tr>`
+      : "";
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -93,13 +118,7 @@ export function actionEmail(email: ActionEmail): { html: string; text: string } 
           <tr><td style="padding:36px 40px 8px 40px;font:700 24px/31px ${font};color:${INK};letter-spacing:-0.01em;">${escape(email.heading)}</td></tr>
           ${email.body.map((paragraph) => `<tr><td style="padding:8px 40px;font:400 15px/24px ${font};color:#3d3747;">${escape(paragraph)}</td></tr>`).join("")}
           ${facts}
-          <tr><td style="padding:20px 40px 8px 40px;">
-            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-              <td style="border-radius:999px;background:${color};">
-                <a href="${escape(email.action.url)}" target="_blank" style="display:inline-block;padding:14px 30px;font:600 15px/20px ${font};color:${onColor};text-decoration:none;border-radius:999px;">${escape(email.action.label)}&nbsp;&rarr;</a>
-              </td>
-            </tr></table>
-          </td></tr>
+${buttons}
           <tr><td style="padding:16px 40px 36px 40px;font:400 13px/20px ${font};color:${MUTED};">${escape(email.note)}</td></tr>
         </table>
       </td></tr>
@@ -117,9 +136,8 @@ export function actionEmail(email: ActionEmail): { html: string; text: string } 
     "",
     ...email.body.flatMap((paragraph) => [paragraph, ""]),
     ...(email.facts?.length ? [...email.facts.map((fact) => `${fact.label}: ${fact.value}`), ""] : []),
-    `${email.action.label}:`,
-    email.action.url,
-    "",
+    ...(email.choices?.length ? email.choices.flatMap((choice) => [`${choice.label}:`, choice.url, ""]) : []),
+    ...(email.action ? [`${email.action.label}:`, email.action.url, ""] : []),
     email.note,
     "",
     `Sent by ${BRAND_NAME}${email.brand.name === BRAND_NAME ? "" : ` for ${email.brand.name}`}.`,

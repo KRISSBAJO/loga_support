@@ -45,6 +45,7 @@ import { registerHomeApi } from "./routes/home.ts";
 import { registerPasswordApi } from "./routes/password.ts";
 import { registerAppSessionApi } from "./routes/appSessions.ts";
 import { registerCallsApi } from "./routes/calls.ts";
+import { registerRatingsApi } from "./routes/ratings.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
 import { registerSiteAdminApi } from "./routes/siteAdmin.ts";
@@ -137,6 +138,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerEmployeeDeskApi(app, pool, config);
   registerSlaApi(app, pool, config);
   registerReportsApi(app, pool, config);
+  registerRatingsApi(app, pool, config);
   registerKnowledgeApi(app, pool, config);
   registerIncidentsApi(app, pool, config);
   registerOrganizationsApi(app, pool, config);

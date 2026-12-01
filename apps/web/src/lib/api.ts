@@ -650,6 +650,46 @@ export interface ReportSlice {
   requests: number;
 }
 
+export type RatingScore = 1 | 2 | 3 | 4 | 5;
+
+/** A request's customer rating ("How did we do?"), as the desk sees it. */
+export interface TicketRating {
+  score: RatingScore | null;
+  label: string | null;
+  comment: string | null;
+  rated_at: string | null;
+  asked_at: string;
+  /** When the email asking went; null while it waits (half an hour after resolving) or when it could not be sent. */
+  sent_at: string | null;
+  agent: { id: string; name: string } | null;
+  queue: { id: string; name: string } | null;
+}
+
+export interface SatisfactionSplit {
+  id: string;
+  name: string;
+  ratings: number;
+  good: number;
+  /** Share Good or Great, in whole percent. */
+  score: number | null;
+}
+
+export interface SatisfactionReport {
+  asked: number;
+  answered: number;
+  /** Share of answers that were Good or Great, in whole percent; null without answers. */
+  score: number | null;
+  previous_score: number | null;
+  response_rate: number | null;
+  average: number | null;
+  good: number;
+  bad: number;
+  by_score: { score: RatingScore; label: string; ratings: number }[];
+  by_person: SatisfactionSplit[];
+  by_queue: SatisfactionSplit[];
+  recent: { ticket_id: string; reference: string; subject: string; score: RatingScore; label: string; comment: string | null; rated_at: string; agent: string | null }[];
+}
+
 export interface Report {
   range: { from: string; to: string; timezone: string };
   working_hours: boolean;
@@ -667,6 +707,8 @@ export interface Report {
   resolution_reasons: ReportSlice[];
   people: { id: string; name: string; replies: number; resolved: number }[];
   per_thousand: { application: string; environment: string; transactions: number; days_reported: number; requests: number; per_thousand: number }[];
+  /** Customer ratings given in the period. */
+  satisfaction: SatisfactionReport;
 }
 
 export interface ReportRequests {
@@ -1510,6 +1552,9 @@ export const api = {
   redact: (id: string, messageId: string) =>
     request<void>(`/v1/agent/tickets/${id}/messages/${messageId}/redact`, { method: "POST", body: {} }),
 
+  ticketRating: (id: string) => request<{ rating: TicketRating | null }>(`/v1/agent/tickets/${id}/rating`),
+  ratingSettings: () => request<{ ask_for_ratings: boolean }>("/v1/admin/ratings"),
+  setRatingSettings: (ask: boolean) => request<{ ask_for_ratings: boolean }>("/v1/admin/ratings", { method: "PUT", body: { ask_for_ratings: ask } }),
   aiSummary: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/summary`, { method: "POST", body: {} }),
   aiDraft: (id: string) => request<AiAnswer>(`/v1/agent/tickets/${id}/ai/draft`, { method: "POST", body: {} }),
   notificationSettings: () => request<NotificationSettings>("/v1/staff/notifications/settings"),

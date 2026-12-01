@@ -134,6 +134,8 @@ Release 4, part two. Everyone on a desk has **Reports** in the sidebar, for the 
 - Breakdowns: by application (or service, on the employee desk), topic, queue, resolution reason and person.
 - **Requests per 1,000 transactions.** A connected application can say how busy it was with `PUT /v1/transactions` and a body of `{ "day": "2026-11-29", "count": 18240 }`, using its API key. Sending a day again replaces it. Only days it reported are counted, on both sides, and sandbox and production are kept apart.
 
+- **Customer ratings.** Half an hour after a request is resolved (if it still is), its customer gets one email: *How did we do?*, with a link for each of Very bad, Bad, Okay, Good and Great. One click records the answer on a help center page that needs no sign-in, which then offers a comment box. A signed-in customer can also rate from the request itself, and can change their answer for 30 days. The rating shows on the request ("Counts for Tunde in Payments": whoever had it, in its queue, when it was resolved). In Reports, the score is the share of answers that were Good or Great, with the spread of answers, results by person and queue, and what customers wrote. Settings, **Customer ratings**, turns the emails off. Only a hash of each link's token is kept. Retention and erasure remove the comment and keep the score. Migration `0058_customer_ratings.sql`.
+
 API: `GET /v1/agent/reports?days=30` (or `from` and `to` dates, at most a year) and `GET /v1/agent/reports/requests?metric=received`. Missed targets are recorded from the day service targets shipped; earlier requests have none in their history.
 
 ## Knowledge base

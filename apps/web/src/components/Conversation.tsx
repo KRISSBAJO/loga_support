@@ -14,6 +14,8 @@ import { IncidentTag } from "../pages/Incidents.tsx";
 import { ConfirmButton } from "../pages/Settings.tsx";
 import { StatusPill } from "./SettingsKit.tsx";
 import { startCallAndJoin, useCallsEnabled } from "../lib/calls.ts";
+import { RATING_FACE, RATING_TONE, RatingDetails, useTicketRating } from "./TicketRating.tsx";
+import { Smile } from "lucide-react";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -186,6 +188,7 @@ export function Conversation(props: Props) {
 
   const customer = ticket.customer_name ?? ticket.customer_email ?? "the customer";
   const open = ticket.status === "open";
+  const rating = useTicketRating(ticket.id, ticket, !open);
   const owner = props.members.find((member) => member.id === ticket.assignee_id)?.display_name ?? "Unassigned";
   const internal = mode === "internal";
 
@@ -333,6 +336,13 @@ export function Conversation(props: Props) {
               </HeaderFact>
             ) : (
               ticket.resolution_reason && <HeaderFact label="Reason">{ticket.resolution_reason}</HeaderFact>
+            )}
+            {rating?.score && (
+              <span className={`inline-flex h-8 items-center gap-2 rounded-full px-3.5 text-[13px] leading-none ${RATING_TONE[rating.score]}`} title={rating.comment ?? undefined}>
+                <span className="opacity-75">Rated</span>
+                {(() => { const Face = RATING_FACE[rating.score]; return <Face size={14} aria-hidden="true" />; })()}
+                <span className="font-semibold">{rating.label}</span>
+              </span>
             )}
           </div>
         </header>
@@ -823,6 +833,11 @@ export function Conversation(props: Props) {
             </>
           )}
         </Panel>
+        {rating && (
+          <Panel title="Customer rating" icon={<Smile size={13} aria-hidden="true" />}>
+            <RatingDetails rating={rating} />
+          </Panel>
+        )}
 
         {ticket.employee ? (
           <EmployeePanels ticketId={ticket.id} request={ticket.employee} members={props.members} editable={!props.paused} onChange={props.onTask} />

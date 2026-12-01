@@ -30,7 +30,8 @@ It is updated in the same change as the routes it describes. If a route here beh
 20. [Follow the sun](#20-follow-the-sun)
 21. [Administration](#21-administration)
 22. [Calls](#22-calls)
-23. [Not available yet](#23-not-available-yet)
+23. [Customer ratings](#23-customer-ratings)
+24. [Not available yet](#24-not-available-yet)
 
 ## 1. Conventions
 
@@ -1193,7 +1194,80 @@ A request's room is named by its reference only: nothing a customer wrote is sen
 
 Administration (`developer.manage`): `GET /v1/admin/video` (the connection, never the key), `PUT /v1/admin/video { "api_key", "api_url"? }` (Patvero is asked before it is saved; `422 video_key_refused` says why), `POST /v1/admin/video/test`, `DELETE /v1/admin/video`.
 
-## 23. Not available yet
+## 23. Customer ratings
+
+After a request is resolved, its customer is asked once: **How did we do?** Half an hour after it is resolved (if it is still resolved then), they get an email with five links, one per score. They can also rate from the request in the help center. The customer can change their answer for 30 days. Nobody is asked about a demo request, nor when the workspace has rating emails switched off.
+
+| `score` | `label` | Counts as |
+|---|---|---|
+| 5 | Great | good |
+| 4 | Good | good |
+| 3 | Okay | neither |
+| 2 | Bad | bad |
+| 1 | Very bad | bad |
+
+The **score** a team is judged on is the share of answers that were Good or Great, as a whole percent.
+
+### On a request
+
+```http
+GET /v1/agent/tickets/:id/rating
+```
+
+`{ "rating": null }` while the request has never been resolved (or the workspace does not ask). Otherwise:
+
+```json
+{
+  "rating": {
+    "score": 4, "label": "Good",
+    "comment": "Quick answer, thank you.",
+    "rated_at": "2026-12-01T18:40:00.000Z",
+    "asked_at": "2026-12-01T17:55:00.000Z",
+    "sent_at": "2026-12-01T18:25:00.000Z",
+    "agent": { "id": "…", "name": "Tunde" },
+    "queue": { "id": "…", "name": "Payments" }
+  }
+}
+```
+
+- `score`, `label`, `comment` and `rated_at` are `null` until the customer answers. `comment` may be `null` with a score.
+- `sent_at` is `null` while the email waits, or when it could not be sent (no address, email turned off).
+- `agent` and `queue` are who had the request, and in which queue, **when it was resolved**. The rating counts for them, whoever has the request later.
+- Anyone who can open the request can read its rating. Staff cannot set or change one.
+- When a rating is given or changed, the request's history gets a `ticket.rated` event (`data: { score, previous_score, has_comment }`), and the stream (section 13) tells open desks the request changed. Fetch the rating again then.
+
+Show it on a resolved request: a face for the score, the label, the comment if there is one, and "Counts for Tunde in Payments".
+
+### In reports
+
+`GET /v1/agent/reports` (needs `reports.view`) now carries `satisfaction`, for the same period and within the reader's desk:
+
+```json
+"satisfaction": {
+  "asked": 40, "answered": 26,
+  "score": 81, "previous_score": 74,
+  "response_rate": 65, "average": 4.2,
+  "good": 21, "bad": 3,
+  "by_score": [{ "score": 1, "label": "Very bad", "ratings": 1 }, "… one row for each score, 1 to 5"],
+  "by_person": [{ "id": "…", "name": "Tunde", "ratings": 9, "good": 8, "score": 89 }],
+  "by_queue": [{ "id": "…", "name": "Payments", "ratings": 12, "good": 10, "score": 83 }],
+  "recent": [{ "ticket_id": "…", "reference": "TWF-KYUGV", "subject": "…", "score": 5, "label": "Great", "comment": "…", "rated_at": "…", "agent": "Kemi" }]
+}
+```
+
+`score`, `previous_score`, `response_rate` and `average` are `null` when there is nothing to divide by. `recent` lists ratings with comments first. `answered` counts ratings given in the period; `asked` counts emails sent in it.
+
+### Administration
+
+`settings.manage`: `GET /v1/admin/ratings` returns `{ "ask_for_ratings": true }`; `PUT /v1/admin/ratings { "ask_for_ratings": false }` stops new emails. Ratings already given are kept.
+
+### For the customer (help center only, not the agent apps)
+
+- `GET /v1/portal/requests/:reference` includes `rating`: `{ reference, subject, score, comment, rated_at, open }`, or `null` while the request is open.
+- `POST /v1/portal/requests/:reference/rating { "score": 1-5, "comment"?: string | null }` sets the score. Leave `comment` out to keep it, or send `null` or `""` to remove it.
+- The email links open `https://<help center>/rate#rating=<token>&score=<n>`. That page calls `GET` / `POST /v1/portal/ratings/:token` with no sign-in. `409 rating_closed` after 30 days.
+
+## 24. Not available yet
 
 So nobody builds against something that is not there:
 

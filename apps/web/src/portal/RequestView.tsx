@@ -8,6 +8,7 @@ import { AttachButton, AttachmentList, useUploads } from "../lib/attachments.tsx
 import { Avatar, pillButton } from "../lib/ui.tsx";
 import { fileLabels, portalApi, type RequestDetail } from "./portalApi.ts";
 import { StatusPill } from "./StatusPill.tsx";
+import { RatingCard } from "./Rating.tsx";
 import { t } from "./strings.ts";
 
 /** Until live push reaches the portal, a reply from the team shows within this time. */
@@ -122,6 +123,12 @@ export function RequestView({ reference, onBack, onSessionExpired }: Props) {
               );
             })}
           </ol>
+
+          {request.rating && (
+            <div className="mt-8">
+              <RatingCard rating={request.rating} save={(input) => portalApi.rateRequest(reference, input)} />
+            </div>
+          )}
 
           {request.can_reply ? (
             <form onSubmit={send} className="mt-8">

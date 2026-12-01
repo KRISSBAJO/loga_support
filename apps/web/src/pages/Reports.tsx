@@ -9,6 +9,7 @@ import {
   Layers,
   ListChecks,
   Receipt,
+  Smile,
   Tags,
   Users,
   type LucideIcon,
@@ -19,10 +20,11 @@ import { DeskHeader, Toolbar } from "../components/DeskKit.tsx";
 import { Dialog } from "../components/Dialog.tsx";
 import { NavItem, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
 import { EmptyState, IconTile, Segmented, SETTINGS_CARD } from "../components/SettingsKit.tsx";
-import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice } from "../lib/api.ts";
+import { api, ApiError, type Me, type Report, type ReportMetric, type ReportRequests, type ReportSlice, type SatisfactionReport } from "../lib/api.ts";
 import { pillButton } from "../lib/ui.tsx";
 import { deskLink } from "../lib/deskHome.ts";
 import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
+import { RATING_FACE } from "../components/TicketRating.tsx";
 
 // How support is going, for the desk the person is working in. Every count is
 // taken from the request history, and the ones drawn as buttons open to the
@@ -241,6 +243,8 @@ export function Reports({ me, onBack, onSessionExpired }: Props) {
                   </table>
                 )}
               </ChartCard>
+
+              <Satisfaction report={report.satisfaction} people={people} days={days} />
 
               {me.desk !== "employee" && (
                 <ChartCard
@@ -567,5 +571,116 @@ function Behind({ metric, days, onClose }: { metric: ReportMetric; days: number;
         </button>
       </div>
     </Dialog>
+  );
+}
+
+// Each score's bar: red for the bad end, grey in the middle, green for the good end. Every bar is labelled, so colour is never the only cue.
+const SCORE_BAR = { 1: "bg-danger", 2: "bg-danger/55", 3: "bg-line-strong", 4: "bg-verified/60", 5: "bg-verified" } as const;
+
+/** "How did we do?": the share of Good and Great answers, how the answers spread, by person and queue, and what customers wrote. */
+function Satisfaction({ report, people, days }: { report: SatisfactionReport; people: string; days: number }) {
+  const most = Math.max(1, ...report.by_score.map((row) => row.ratings));
+  const trend =
+    report.score === null || report.previous_score === null
+      ? null
+      : report.score === report.previous_score
+        ? `Same as the ${days} days before`
+        : `${Math.abs(report.score - report.previous_score)} points ${report.score > report.previous_score ? "up" : "down"} on the ${days} days before`;
+  return (
+    <ChartCard
+      icon={Smile}
+      title="Customer ratings"
+      description={`How ${people} rated the help after their request was resolved. The score is the share who chose Good or Great.`}
+    >
+      {report.answered === 0 ? (
+        <EmptyState icon={Smile} title="No ratings yet">
+          {report.asked > 0
+            ? `${report.asked} ${report.asked === 1 ? "request was" : "requests were"} sent a rating email in this period, and nobody has answered yet.`
+            : `When a request is resolved, its ${people.slice(0, -1)} is emailed half an hour later and asked how we did. Their answers appear here.`}
+        </EmptyState>
+      ) : (
+        <div className="space-y-7">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Tile label="Score" value={`${report.score}%`} hint={trend ?? `${report.good} of ${report.answered} answers were Good or Great`} />
+            <Tile label="Answers" value={report.answered} hint={report.response_rate === null ? "No rating emails sent in this period" : `${report.response_rate}% of the ${report.asked} asked answered`} />
+            <Tile label="Average" value={report.average === null ? "–" : `${report.average.toFixed(1)} of 5`} hint={`${report.bad} rated Bad or Very bad`} alert={report.bad > 0 && report.bad * 4 >= report.answered} />
+          </div>
+
+          <ul className="space-y-2.5" aria-label="Answers by score">
+            {[...report.by_score].reverse().map((row) => {
+              const Face = RATING_FACE[row.score];
+              return (
+                <li key={row.score} className="grid grid-cols-[7rem_1fr_3rem] items-center gap-3 text-[14px]">
+                  <span className="flex items-center gap-2 font-semibold">
+                    <Face size={16} className="shrink-0 text-muted" aria-hidden="true" />
+                    {row.label}
+                  </span>
+                  <span className="h-2.5 rounded-full bg-stage" title={`${row.ratings} rated ${row.label}`}>
+                    <span className={`block h-full rounded-full ${SCORE_BAR[row.score]}`} style={{ width: row.ratings === 0 ? 0 : `max(6px, ${(row.ratings / most) * 100}%)` }} />
+                  </span>
+                  <span className="text-right font-semibold tabular-nums">{row.ratings}</span>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            {([["By person", report.by_person, "Whoever had the request when it was resolved."], ["By queue", report.by_queue, "The queue the request was in when it was resolved."]] as const).map(([title, rows, hint]) => (
+              <div key={title}>
+                <h3 className="text-[13px] font-semibold">{title}</h3>
+                <p className="mt-0.5 text-xs text-muted">{hint}</p>
+                {rows.length === 0 ? (
+                  <p className="mt-3 text-[13px] text-muted">Nothing to show.</p>
+                ) : (
+                  <table className="mt-2 w-full">
+                    <thead>
+                      <tr className="text-left">
+                        <th className={TH}>Name</th>
+                        <th className={`${TH} text-right`}>Ratings</th>
+                        <th className={`${TH} text-right`}>Score</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.id} className="border-t border-line">
+                          <td className={`${TD} font-semibold`}>{row.name}</td>
+                          <td className={`${TD} text-right tabular-nums`}>{row.ratings}</td>
+                          <td className={`${TD} text-right font-semibold tabular-nums`}>{row.score === null ? "–" : `${row.score}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {report.recent.length > 0 && (
+            <div>
+              <h3 className="text-[13px] font-semibold">What {people} said</h3>
+              <ul className="mt-2 divide-y divide-line">
+                {report.recent.map((row) => {
+                  const Face = RATING_FACE[row.score];
+                  return (
+                    <li key={row.ticket_id}>
+                      <a href={deskLink(`?ticket=${row.ticket_id}`)} className="-mx-2 flex items-start gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-canvas">
+                        <Face size={18} className={`mt-0.5 shrink-0 ${row.score >= 4 ? "text-verified" : row.score <= 2 ? "text-danger" : "text-muted"}`} aria-label={row.label} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[14px] leading-relaxed">{row.comment ? `“${row.comment}”` : <span className="text-muted">Rated {row.label}, no comment</span>}</span>
+                          <span className="mt-0.5 block truncate text-xs text-muted">
+                            {row.reference} · {row.subject}
+                            {row.agent ? ` · ${row.agent}` : ""}
+                          </span>
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </ChartCard>
   );
 }
