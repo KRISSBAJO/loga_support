@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
+import { AppWindow, Video, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -30,6 +30,7 @@ import { ConnectedAppsSettings } from "./settings/ConnectedApps.tsx";
 import { SlackSettings } from "./settings/Slack.tsx";
 import { SupportAccessSettings } from "./settings/SupportAccess.tsx";
 import { OnCallSettings } from "./settings/OnCall.tsx";
+import { VideoCallsSettings } from "./settings/VideoCalls.tsx";
 import { ReachSettings } from "./settings/Reach.tsx";
 import { PhoneBar, usePhoneNav } from "../components/PhoneNav.tsx";
 
@@ -82,6 +83,7 @@ const ALL_SECTIONS = [
   { id: "on-call", group: "Integrations", needs: "developer.manage", label: "On call", icon: PhoneCall },
   { id: "notifications", group: "Integrations", needs: "developer.manage", label: "Notifications", icon: BellDot },
   { id: "slack", group: "Integrations", needs: "developer.manage", label: "Slack", icon: MessagesSquare },
+  { id: "video", group: "Integrations", needs: "developer.manage", label: "Video calls", icon: Video },
   { id: "widget", group: "Integrations", needs: "settings.manage", label: "Widget", icon: AppWindow },
   { id: "usage", group: "Plan", needs: "billing.manage", label: "Usage", icon: Gauge },
   { id: "billing", group: "Plan", needs: "billing.manage", label: "Billing", icon: CreditCard },
@@ -245,6 +247,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <SlackSettings me={me} onError={fail} />
           ) : section === "on-call" ? (
             <OnCallSettings me={me} onError={fail} />
+          ) : section === "video" ? (
+            <VideoCallsSettings me={me} onError={fail} />
           ) : section === "notifications" ? (
             <ReachSettings me={me} onError={fail} />
           ) : section === "applications" ? (

@@ -29,7 +29,8 @@ It is updated in the same change as the routes it describes. If a route here beh
 19. [Each person's own time zone](#19-each-persons-own-time-zone)
 20. [Follow the sun](#20-follow-the-sun)
 21. [Administration](#21-administration)
-22. [Not available yet](#22-not-available-yet)
+22. [Calls](#22-calls)
+23. [Not available yet](#23-not-available-yet)
 
 ## 1. Conventions
 
@@ -1151,8 +1152,35 @@ The calls behind the desk's Settings pages, for a client that offers administrat
 | `GET /v1/admin/automations`, `POST`, `PUT …/:id`, `DELETE …/:id` | `{ "name", "enabled", "mode": "test" \| "live", "trigger", "wait_hours"?, "conditions", "actions" }`. Each save makes a new `version`. |
 | `GET /v1/admin/automations/:id/runs` | What each rule did, or in `test` mode would have done, and with which version. `test` mode is the dry run: it records its decisions and changes nothing. |
 
-## 22. Not available yet
+## 22. Calls
+
+Voice and video calls are hosted by **Patvero**. A workspace connects it once (Settings, **Video calls**, with a Patvero API key made with the scopes `meetings.write` and `workspace.read`); from then on anyone who works requests can start a call.
+
+```http
+GET /v1/agent/calls/available
+```
+
+`{ "enabled": true, "provider": "patvero" }`. Show a **Start a call** button only when `enabled`.
+
+```http
+POST /v1/agent/calls
+{ "channel_id": "…" }      or { "incident_id": "…" } or { "ticket_id": "…" }
+```
+
+`201 { "id", "title", "join_url", "invited", "channel_id" }`. Patvero makes a room that starts now and emails an invitation to everyone it is for; open `join_url` (in the app, the system browser or Patvero's own app).
+
+| Started from | Invited | Left behind |
+|---|---|---|
+| A channel or direct message | its members | a post in it, `"body": "Started a call."`, carrying `"call": { "id", "title", "join_url", "started_at", "invited" }`: draw it as a card with a **Join call** button |
+| An incident | its lead and the members of its channel | the same card in the incident's channel, if it has one |
+| A request | the person starting it and its owner | a team-only note with the link |
+
+A request's room is named by its reference only: nothing a customer wrote is sent to Patvero. `409 video_not_connected` when calls are not set up; `409 video_refused` or `502` when Patvero says no, with its reason in the message. The call itself, and anything said in it, stays in Patvero.
+
+Administration (`developer.manage`): `GET /v1/admin/video` (the connection, never the key), `PUT /v1/admin/video { "api_key", "api_url"? }` (Patvero is asked before it is saved; `422 video_key_refused` says why), `POST /v1/admin/video/test`, `DELETE /v1/admin/video`.
+
+## 23. Not available yet
 
 So nobody builds against something that is not there:
 
-- **Voice and video calls.** Nothing here starts a call.
+- **Calls with customers.** A call is for the team; a customer cannot be invited from a request yet.

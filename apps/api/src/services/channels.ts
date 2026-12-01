@@ -373,6 +373,8 @@ interface PostRow {
   alert?: Record<string, unknown> | null;
   /** Each emoji once, with how many, whether I am one of them and who. */
   reactions: { emoji: string; count: number; mine: boolean; people: string[] }[];
+  /** The call this post is the card for. */
+  call: { id: string; title: string; join_url: string; started_at: Date; invited: number } | null;
 }
 
 const POST = `p.id::text AS id, p.channel_id, p.parent_id::text AS parent_id, p.author_membership_id AS author_id, a.display_name AS author_name,
@@ -384,6 +386,7 @@ const POST = `p.id::text AS id, p.channel_id, p.parent_id::text AS parent_id, p.
   follows_thread($1, COALESCE(p.parent_id, p.id)) AS following,
   CASE WHEN g.id IS NOT NULL THEN json_build_object('id', g.id, 'name', g.name, 'icon', g.icon) END AS app,
   p.app_event, p.via_slack, CASE WHEN p.deleted_at IS NULL THEN p.alert_id END AS alert_id,
+  CASE WHEN p.call_id IS NOT NULL AND p.deleted_at IS NULL THEN (SELECT json_build_object('id', k.id, 'title', k.title, 'join_url', k.join_url, 'started_at', k.created_at, 'invited', k.invited) FROM calls k WHERE k.id = p.call_id) END AS call,
   COALESCE((SELECT json_agg(json_build_object('emoji', x.emoji, 'count', x.n, 'mine', x.mine, 'people', x.people) ORDER BY x.first)
               FROM (SELECT r.emoji, count(*)::int AS n, bool_or(r.membership_id = $1) AS mine,
                            array_agg(m.display_name ORDER BY r.created_at) AS people, min(r.created_at) AS first

@@ -1177,6 +1177,20 @@ export interface ChannelPost {
   alert: AlertCardData | null;
   /** Each emoji once: how many, whether I am one of them, and who. */
   reactions: PostReaction[];
+  /** The call this post is the card for. */
+  call: CallCard | null;
+}
+/** A call started from a conversation, as its card shows it. */
+export interface CallCard {
+  id: string;
+  title: string;
+  join_url: string;
+  started_at: string;
+  invited: number;
+}
+export interface VideoSettings {
+  connection: { provider: string; api_url: string; account_name: string | null; ok_at: string | null; error: string | null; connected_by: string | null; updated_at: string } | null;
+  default_api_url: string;
 }
 export interface PostReaction {
   emoji: string;
@@ -1508,6 +1522,14 @@ export const api = {
   createOncallSchedule: (body: OncallScheduleInput) => request<OncallSchedule>("/v1/admin/oncall/schedules", { method: "POST", body }),
   saveOncallSchedule: (id: string, body: OncallScheduleInput) => request<OncallSchedule>(`/v1/admin/oncall/schedules/${id}`, { method: "PUT", body }),
   removeOncallSchedule: (id: string) => request<void>(`/v1/admin/oncall/schedules/${id}`, { method: "DELETE" }),
+  // Calls, through Patvero
+  videoSettings: () => request<VideoSettings>("/v1/admin/video"),
+  saveVideo: (body: { api_url?: string; api_key: string }) => request<VideoSettings>("/v1/admin/video", { method: "PUT", body }),
+  testVideo: () => request<{ ok: boolean; error: string | null }>("/v1/admin/video/test", { method: "POST", body: {} }),
+  disconnectVideo: () => request<void>("/v1/admin/video", { method: "DELETE" }),
+  callsAvailable: () => request<{ enabled: boolean; provider: string | null }>("/v1/agent/calls/available"),
+  startCall: (place: { channel_id: string } | { incident_id: string } | { ticket_id: string }) =>
+    request<{ id: string; title: string; join_url: string; invited: number; channel_id: string | null }>("/v1/agent/calls", { method: "POST", body: place }),
   addOncallCover: (id: string, body: { membership_id: string; starts_at: string; ends_at: string; reason?: string }) => request<{ id: string }>(`/v1/admin/oncall/schedules/${id}/overrides`, { method: "POST", body }),
   removeOncallCover: (id: string, coverId: string) => request<void>(`/v1/admin/oncall/schedules/${id}/overrides/${coverId}`, { method: "DELETE" }),
   calendar: (from: string, to: string) => request<CalendarRange>(`/v1/agent/calendar?${new URLSearchParams({ from, to })}`),

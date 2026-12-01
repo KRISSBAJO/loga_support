@@ -54,11 +54,15 @@ export function SectionHeading({ icon: Icon, title, aside, id }: { icon?: Lucide
 }
 
 /** The top of a card: what it is, in an icon tile, its name and one line about it, and anything that acts on the whole card. */
-export function CardHeader(props: { icon?: LucideIcon; tone?: Tone; title: ReactNode; description?: ReactNode; aside?: ReactNode; meta?: ReactNode }) {
+export function CardHeader(props: { icon?: LucideIcon; tone?: Tone; title: ReactNode; description?: ReactNode; aside?: ReactNode; meta?: ReactNode; /** A logo in place of the icon tile, such as a connected service's own mark. */ logo?: { src: string; alt: string } }) {
   return (
     <header className={`flex flex-wrap items-start justify-between gap-4 ${CARD_BAND}`}>
       <div className="flex min-w-0 flex-1 basis-72 items-start gap-4">
-        {props.icon && <IconTile icon={props.icon} tone={props.tone ?? "primary"} />}
+        {props.logo ? (
+          <img src={props.logo.src} alt={props.logo.alt} className="size-11 shrink-0 rounded-2xl border border-line bg-surface p-0.5 shadow-card" />
+        ) : (
+          props.icon && <IconTile icon={props.icon} tone={props.tone ?? "primary"} />
+        )}
         <div className="min-w-0">
           <h2 className="text-lg font-semibold tracking-tight">{props.title}</h2>
           {props.description && <p className="mt-1 text-[14px] leading-relaxed text-muted">{props.description}</p>}

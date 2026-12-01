@@ -258,7 +258,7 @@ describe("a mention in a channel", () => {
     const toPhone = JSON.parse(pushed.find((sent) => sent.url.includes("exp.host"))!.body as string);
     assert.deepEqual([toPhone.to, toPhone.data.url, toPhone.title], [phone, message.url, message.title]);
     // It can be answered from the notification, and the app's badge is set from it.
-    assert.deepEqual([toPhone.categoryId, toPhone.data.activity_id, message.replyTo, typeof toPhone.badge], ["reply", item.id, item.id, "number"]);
+    assert.deepEqual([toPhone.categoryId, toPhone.data.activity_id, (message as { replyTo?: string }).replyTo, typeof toPhone.badge], ["reply", item.id, item.id, "number"]);
     assert.equal(emails.length, 1);
     // What was written stays in the desk, the laid-out email included.
     for (const text of [JSON.stringify(message), JSON.stringify(toPhone), JSON.stringify(emails[0])]) assert.ok(!text.includes(secret), "no content leaves");
