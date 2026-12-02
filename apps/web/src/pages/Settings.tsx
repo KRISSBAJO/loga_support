@@ -14,6 +14,7 @@ import { EmployeesSettings, ServicesSettings } from "./settings/EmployeeDesk.tsx
 import { FieldsSettings } from "./settings/Fields.tsx";
 import { PeopleSettings } from "./settings/People.tsx";
 import { QueuesSettings } from "./settings/Queues.tsx";
+import { ApplicationSupportTopicsSettings } from "./settings/ApplicationSupportTopics.tsx";
 import { AuditLogSettings } from "./settings/AuditLog.tsx";
 import { AutomationSettings } from "./settings/Automation.tsx";
 import { DirectorySyncSettings } from "./settings/DirectorySync.tsx";
@@ -302,6 +303,7 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
                   <ApplicationCard
                     key={application.id}
                     application={application}
+                    canManageTopics={me.desk === "customer" && can(me, "settings.manage")}
                     onChanged={load}
                     onRevoke={(id) => act(() => api.revokeCredential(id))}
                     onAddField={(field) => act(() => api.addContextField(application.id, field))}
@@ -342,6 +344,7 @@ const ENV_DOT: Record<string, string> = { production: "bg-verified", sandbox: "b
 
 function ApplicationCard(props: {
   application: AdminApplication;
+  canManageTopics: boolean;
   /** Reloads the page's data after a credential is created. */
   onChanged: () => Promise<void>;
   onRevoke: (credentialId: string) => Promise<void>;
@@ -355,6 +358,11 @@ function ApplicationCard(props: {
   const [creating, setCreating] = useState<CredentialKind | null>(null);
   // Adding a verified field opens its own page, with a way back.
   const [addingField, setAddingField] = useState(false);
+  const [managingTopics, setManagingTopics] = useState(false);
+
+  if (managingTopics) {
+    return <ApplicationSupportTopicsSettings application={application} onBack={() => setManagingTopics(false)} />;
+  }
 
   if (addingField) {
     return (
@@ -403,6 +411,16 @@ function ApplicationCard(props: {
           </div>
         )}
       </header>
+
+      {props.canManageTopics && application.slug !== "employee-portal" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-6 sm:px-7">
+          <div>
+            <AppHeading icon={LifeBuoy}>Support topics</AppHeading>
+            <p className="mt-2 text-[13px] text-muted">Choose which topics customers see and where each request goes.</p>
+          </div>
+          <button type="button" className={pillButton} onClick={() => setManagingTopics(true)}>Manage support topics</button>
+        </div>
+      )}
 
       {environment && (
         <>

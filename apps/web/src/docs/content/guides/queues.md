@@ -23,8 +23,14 @@ Removing a queue moves its requests to the catch-all queue. Nothing is lost.
 
 When your application creates a request it can send a `category`, such as `payment` or `refund`. That is the request's **topic**, and the queue that lists the topic receives it. A topic no queue lists goes to the catch-all queue.
 
+### Topics shown by a connected application
+
+Use **Settings → Applications → Manage support topics** to add a topic, edit the name customers see, or choose its queue. GatherPlux starts with its existing five topics. Hiding a topic removes it from the application’s dropdown. Changing its queue affects new requests.
+
+A request arriving in a queue is available to the team that works it. Someone can take it in the inbox, or an administrator can use [Automation rules](/docs/guides/automation) to assign incoming requests to a specific person.
+
 > [!NOTE]
-> Topics are matched exactly, so agree the list with whoever builds your integration. Requests written in the help center or the widget carry no topic and go to the catch-all queue, where [automation rules](/docs/guides/automation) can move them on.
+> Topics match by their exact key. Requests written in the LogaRelay help center or its widget without a topic go to the catch-all queue, where automation can move them on.
 
 ## Colours
 
