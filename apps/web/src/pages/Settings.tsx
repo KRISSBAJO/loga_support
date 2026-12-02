@@ -124,6 +124,7 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
   const section: Section = SECTIONS.some((item) => item.id === wanted) ? wanted : (SECTIONS[0]?.id ?? "people");
   const seesApplications = can(me, "developer.manage");
   const [applications, setApplications] = useState<AdminApplication[] | null>(null);
+  const [addingApplication, setAddingApplication] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fail = useCallback(
@@ -273,6 +274,28 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
                   Read the integration guide
                 </a>
               </PageHeading>
+              <div className="my-4">
+                {addingApplication ? (
+                  <form className={CARD + " flex flex-wrap items-end gap-3 p-5"} onSubmit={async (event) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    await act(async () => {
+                      await api.createApplication({ name: String(data.get("name")), slug: String(data.get("slug")) });
+                      setAddingApplication(false);
+                    });
+                  }}>
+                    <label className="space-y-1"><span className="block font-medium">Application name</span>
+                      <input name="name" minLength={2} maxLength={80} required className={fieldClass} placeholder="GatherPlux" />
+                    </label>
+                    <label className="space-y-1"><span className="block font-medium">Identifier</span>
+                      <input name="slug" required pattern={String.raw`[a-z][a-z0-9\-]{1,62}`} title="Lowercase letters, numbers and hyphens, starting with a letter"
+                        className={fieldClass} placeholder="gatherplux" />
+                    </label>
+                    <button type="submit" className={primaryPill}>Create application</button>
+                    <button type="button" className={pillButton} onClick={() => setAddingApplication(false)}>Cancel</button>
+                  </form>
+                ) : <button type="button" className={primaryPill} onClick={() => setAddingApplication(true)}><Plus size={16} /> Add application</button>}
+              </div>
               {applications === null && !error && <Loading />}
               <div className="space-y-6">
                 {applications?.map((application) => (

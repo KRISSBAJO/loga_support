@@ -61,9 +61,15 @@ export async function webhooksOverview(tx: Tx) {
     url: string;
     description: string | null;
     events: string[];
+    environment_id: string | null;
     created_at: Date;
     disabled_at: Date | null;
-  }>("SELECT id, url, description, events, created_at, disabled_at FROM webhook_endpoints ORDER BY created_at");
+  }>("SELECT id, url, description, events, environment_id, created_at, disabled_at FROM webhook_endpoints ORDER BY created_at");
+  const environments = await tx.query<{ id: string; application: string; name: string }>(
+    `SELECT e.id, a.name AS application, e.name FROM environments e
+      JOIN applications a ON a.id = e.application_id WHERE a.slug <> 'employee-portal'
+      ORDER BY a.name, e.name`,
+  );
   const deliveries = await tx.query<{
     id: string;
     endpoint_id: string;
@@ -83,6 +89,7 @@ export async function webhooksOverview(tx: Tx) {
   );
   return {
     events: WEBHOOK_EVENTS,
+    environments: environments.rows,
     endpoints: endpoints.rows.map(({ disabled_at, ...endpoint }) => ({
       ...endpoint,
       enabled: disabled_at === null,
@@ -97,6 +104,18 @@ export interface EndpointInput {
   url: string;
   description?: string | null | undefined;
   events: string[];
+  environment_id?: string | null | undefined;
+}
+
+async function checkedEnvironment(tx: Tx, id: string | null | undefined) {
+  if (id == null) return null;
+  const result = await tx.query(
+    `SELECT 1 FROM environments e JOIN applications a ON a.id = e.application_id
+      WHERE e.id = $1 AND a.slug <> 'employee-portal'`,
+    [id],
+  );
+  if (!result.rowCount) throw new DomainError(422, "invalid_environment", "Choose an environment in this workspace.");
+  return id;
 }
 
 /** Registers an endpoint. Its signing secret is returned once and stored encrypted. */
@@ -107,14 +126,15 @@ export async function createEndpoint(tx: Tx, actor: Actor, input: EndpointInput,
   }
   const url = await checkedUrl(input.url, policy);
   const events = checkedEvents(input.events);
+  const environmentId = await checkedEnvironment(tx, input.environment_id);
   const secret = `whsec_${randomToken(32)}`;
   const { rows } = await tx.query<{ id: string }>(
-    `INSERT INTO webhook_endpoints (workspace_id, url, description, events, secret_ciphertext, created_by_membership_id)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [actor.workspaceId, url, input.description ?? null, events, encryptSecret(secret, secretsKey), actor.membershipId],
+    `INSERT INTO webhook_endpoints (workspace_id, url, description, events, secret_ciphertext, created_by_membership_id, environment_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+    [actor.workspaceId, url, input.description ?? null, events, encryptSecret(secret, secretsKey), actor.membershipId, environmentId],
   );
   const id = rows[0]!.id;
-  await audit(tx, actor, "webhook.created", id, { url, events });
+  await audit(tx, actor, "webhook.created", id, { url, events, environment_id: environmentId });
   return { id, secret };
 }
 
@@ -122,7 +142,7 @@ export async function updateEndpoint(
   tx: Tx,
   actor: Actor,
   endpointId: string,
-  change: { url?: string | undefined; description?: string | null | undefined; events?: string[] | undefined; enabled?: boolean | undefined },
+  change: Partial<EndpointInput> & { enabled?: boolean | undefined },
   policy: TargetPolicy,
 ): Promise<void> {
   const found = await tx.query("SELECT 1 FROM webhook_endpoints WHERE id = $1 FOR UPDATE", [endpointId]);
@@ -135,6 +155,11 @@ export async function updateEndpoint(
   }
   if (change.description !== undefined) {
     await tx.query("UPDATE webhook_endpoints SET description = $2 WHERE id = $1", [endpointId, change.description]);
+  }
+  if (change.environment_id !== undefined) {
+    await tx.query("UPDATE webhook_endpoints SET environment_id = $2 WHERE id = $1", [
+      endpointId, await checkedEnvironment(tx, change.environment_id),
+    ]);
   }
   if (change.enabled !== undefined) {
     await tx.query("UPDATE webhook_endpoints SET disabled_at = CASE WHEN $2::boolean THEN NULL ELSE COALESCE(disabled_at, now()) END WHERE id = $1", [

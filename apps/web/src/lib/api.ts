@@ -207,6 +207,7 @@ export interface WebhookEndpoint {
   id: string;
   url: string;
   description: string | null;
+  environment_id: string | null;
   events: string[];
   enabled: boolean;
   created_at: string;
@@ -218,12 +219,14 @@ export interface WebhooksOverview {
   /** Every event a workspace can subscribe to. */
   events: { type: string; label: string; detail: string }[];
   endpoints: WebhookEndpoint[];
+  environments: { id: string; application: string; name: string }[];
 }
 
 export interface WebhookDraft {
   url: string;
   description: string | null;
   events: string[];
+  environment_id?: string | null;
 }
 
 export interface EmployeeTask {
@@ -1719,6 +1722,8 @@ export const api = {
   // Administrators only.
   adminAi: () => request<AiAdmin>("/v1/admin/ai"),
   setAdminAi: (enabled: boolean) => request<void>("/v1/admin/ai", { method: "PUT", body: { enabled } }),
+  createApplication: (body: { name: string; slug: string }) =>
+    request<{ id: string; name: string; slug: string }>("/v1/admin/applications", { method: "POST", body }),
   adminApplications: () => request<{ applications: AdminApplication[] }>("/v1/admin/applications"),
   createApiKey: (environmentId: string, name: string) =>
     request<CreatedCredential>(`/v1/admin/environments/${environmentId}/api-keys`, { method: "POST", body: { name } }),

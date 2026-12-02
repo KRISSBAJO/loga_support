@@ -92,10 +92,13 @@ export async function queueWebhooksForEvent(
   }
   if (!event) return;
   // Employee requests stay inside the company's own walls.
-  const customerDesk = await tx.query("SELECT 1 FROM tickets WHERE id = $1 AND desk = 'customer'", [ticketId]);
-  if (customerDesk.rowCount === 0) return;
-
-  const endpoints = await tx.query<{ id: string }>("SELECT id FROM webhook_endpoints WHERE disabled_at IS NULL AND $1 = ANY(events)", [event]);
+  const endpoints = await tx.query<{ id: string }>(
+    `SELECT e.id FROM webhook_endpoints e
+     JOIN tickets t ON t.workspace_id = e.workspace_id AND t.id = $2 AND t.desk = 'customer'
+     WHERE e.disabled_at IS NULL AND $1 = ANY(e.events)
+       AND (e.environment_id IS NULL OR e.environment_id = t.environment_id)`,
+    [event, ticketId],
+  );
   const messageId = typeof data.message_id === "string" ? data.message_id : null;
   for (const endpoint of endpoints.rows) {
     await queueDelivery(tx, workspaceId, endpoint.id, event, ticketId, messageId);

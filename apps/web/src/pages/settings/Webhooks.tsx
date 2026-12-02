@@ -35,6 +35,7 @@ export function WebhooksSettings({ me, onError }: { me: Me; onError: (caught: un
       <EndpointPage
         endpoint={editing === "new" ? null : editing}
         events={overview.events}
+        environments={overview.environments}
         onClose={() => setEditing(null)}
         onSaved={(message) => {
           setEditing(null);
@@ -104,6 +105,9 @@ export function WebhooksSettings({ me, onError }: { me: Me; onError: (caught: un
                         Turned off: nothing new is sent
                       </StatusPill>
                     )}
+                    {overview.environments?.filter(({ id }) => id === endpoint.environment_id).map((scope) => (
+                      <StatusPill key={scope.id} tone="muted">{scope.application} · {scope.name}</StatusPill>
+                    ))}
                   </>
                 }
                 aside={
@@ -221,6 +225,7 @@ function DeliveryRow({ delivery, onRetry }: { delivery: WebhookDelivery; onRetry
 function EndpointPage(props: {
   endpoint: WebhookEndpoint | null;
   events: WebhooksOverview["events"];
+  environments: WebhooksOverview["environments"];
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
@@ -228,6 +233,7 @@ function EndpointPage(props: {
   const [url, setUrl] = useState(endpoint?.url ?? "");
   const [description, setDescription] = useState(endpoint?.description ?? "");
   const [events, setEvents] = useState<string[]>(endpoint?.events ?? []);
+  const [environmentId, setEnvironmentId] = useState(endpoint?.environment_id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Set once a new endpoint exists: its signing secret, shown this one time.
@@ -240,7 +246,7 @@ function EndpointPage(props: {
     setBusy(true);
     setError(null);
     try {
-      const draft = { url: url.trim(), description: description.trim() || null, events };
+      const draft = { url: url.trim(), description: description.trim() || null, events, environment_id: environmentId || null };
       if (endpoint) {
         await api.updateWebhook(endpoint.id, draft);
         props.onSaved("The endpoint was updated.");
@@ -343,6 +349,15 @@ function EndpointPage(props: {
           />
         </Field>
   
+        <Field label="Send requests from" hint="Choose an application and environment to keep its deliveries separate.">
+          <select className={`${fieldClass} h-11 text-[15px]`} value={environmentId} onChange={(event) => setEnvironmentId(event.target.value)}>
+            <option value="">All customer applications and environments</option>
+            {props.environments?.map((scope) => (
+              <option key={scope.id} value={scope.id}>{scope.application} · {scope.name}</option>
+            ))}
+          </select>
+        </Field>
+
         <fieldset>
           <legend className={FIELD_LABEL}>Send when</legend>
           <div className="quiet-scroll mt-2 max-h-80 divide-y divide-line overflow-y-auto rounded-2xl border border-line">

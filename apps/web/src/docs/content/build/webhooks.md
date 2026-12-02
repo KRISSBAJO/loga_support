@@ -9,6 +9,8 @@ readme: Built so far
 
 An administrator adds an address under **Settings → Webhooks** and chooses the events it should hear about. Up to ten addresses per workspace. Each can be sent a **test delivery**, and its last ten deliveries are shown with a way to send one again.
 
+Choose an application and environment under **Send requests from** to keep its requests separate. Existing endpoints keep their current scope until you change it.
+
 ## Events
 
 | Event | Sent when |

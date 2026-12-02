@@ -34,6 +34,7 @@ async function ticketData(tx: Tx, ticketId: string, messageId: string | null) {
     resolution_reason: string | null;
     created_at: Date;
     updated_at: Date;
+    reopen_until: Date | null;
     team_id: string | null;
     team_name: string | null;
     assignee_id: string | null;
@@ -45,7 +46,7 @@ async function ticketData(tx: Tx, ticketId: string, messageId: string | null) {
     external_user_id: string | null;
     custom_fields: Record<string, string | number | boolean>;
   }>(
-    `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.resolution_reason, t.created_at, t.updated_at,
+    `SELECT t.id, t.reference, t.subject, t.status, t.waiting_on, t.category, t.resolution_reason, t.created_at, t.updated_at, t.reopen_until,
             t.team_id, tm.name AS team_name, t.assignee_id, m.display_name AS assignee_name,
             a.slug AS application, e.name AS environment,
             c.display_name AS customer_name, c.email::text AS customer_email, t.custom_fields,
@@ -80,6 +81,7 @@ async function ticketData(tx: Tx, ticketId: string, messageId: string | null) {
       fields: row.custom_fields,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      reopen_until: row.reopen_until,
     },
   };
 
@@ -123,16 +125,19 @@ export async function deliverWebhook(
       url: string;
       secret_ciphertext: string;
       disabled_at: Date | null;
+      in_scope: boolean;
     }>(
-      `SELECT d.event_type, d.ticket_id, d.message_id, d.created_at, e.url, e.secret_ciphertext, e.disabled_at
+      `SELECT d.event_type, d.ticket_id, d.message_id, d.created_at, e.url, e.secret_ciphertext, e.disabled_at,
+              (d.ticket_id IS NULL OR e.environment_id IS NULL OR e.environment_id = t.environment_id) IS TRUE AS in_scope
          FROM webhook_deliveries d
          JOIN webhook_endpoints e ON e.id = d.endpoint_id
+         LEFT JOIN tickets t ON t.id = d.ticket_id
         WHERE d.id = $1 AND d.status = 'pending'`,
       [payload.deliveryId],
     );
     const delivery = rows[0];
     if (!delivery) return null;
-    const data = delivery.ticket_id
+    const data = !delivery.in_scope ? null : delivery.ticket_id
       ? await ticketData(tx, delivery.ticket_id, delivery.message_id)
       : { message: "This is a test delivery. Your endpoint is receiving and can verify the signature." };
     return { delivery, data };
@@ -154,6 +159,10 @@ export async function deliverWebhook(
 
   if (delivery.disabled_at) {
     await finish("failed", null, "The endpoint is turned off.");
+    return "failed";
+  }
+  if (!delivery.in_scope) {
+    await finish("failed", null, "This request is outside the endpoint's application environment.");
     return "failed";
   }
 
