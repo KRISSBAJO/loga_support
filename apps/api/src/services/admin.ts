@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import type { Tx } from "@logaxp/db";
 import { DomainError, notFound } from "../lib/errors.ts";
 import { deleteAttachments } from "./attachments.ts";
 import { encryptSecret, generateApiKey, hashToken, randomToken } from "../lib/secrets.ts";
+import { routeTicket } from "./tickets.ts";
+import { categoryKey } from "./team.ts";
 
 // What a workspace administrator can do: manage a connected application's
 // credentials and declared context fields, see whether the integration is
@@ -27,6 +30,78 @@ async function audit(
 }
 
 // --- Overview ------------------------------------------------------------------
+
+const gatherPluxTopics = [
+  ["gatherplux_payment", "Payments and refunds"],
+  ["gatherplux_tickets", "Tickets and bookings"],
+  ["gatherplux_account", "Account and sign-in"],
+  ["gatherplux_organizing", "Hosting and event services"],
+  ["gatherplux_other", "Other questions"],
+] as const;
+
+interface ApplicationTopic {
+  key: string;
+  label: string;
+  queue_id: string | null;
+  visible: boolean;
+  position: number;
+}
+
+export async function applicationSupportTopics(tx: Tx, applicationId: string) {
+  const app = (await tx.query<{ slug: string }>(
+    "SELECT slug FROM applications WHERE id = $1 AND slug <> 'employee-portal' AND COALESCE(current_desk(), 'customer') = 'customer'", [applicationId],
+  )).rows[0];
+  if (!app) throw notFound("Application");
+  const { rows } = await tx.query<ApplicationTopic>(
+    `SELECT category AS key, topic_label AS label, team_id AS queue_id, topic_visible AS visible, topic_position AS position
+       FROM routing_rules WHERE application_id = $1 AND topic_label IS NOT NULL`, [applicationId],
+  );
+  if (app.slug === "gatherplux") {
+    const existing = new Set(rows.map((topic) => topic.key));
+    for (const [position, [key, label]] of gatherPluxTopics.entries()) {
+      if (!existing.has(key)) rows.push({ key, label, position, visible: true, queue_id: await routeTicket(tx, applicationId, key) });
+    }
+  }
+  return rows.sort((first, second) => first.position - second.position || first.label.localeCompare(second.label) || first.key.localeCompare(second.key));
+}
+
+export async function saveApplicationSupportTopic(
+  tx: Tx,
+  actor: Actor,
+  applicationId: string,
+  topic: { key?: string | undefined; label: string; queue_id: string; visible: boolean; position: number },
+) {
+  await tx.query("SELECT id FROM applications WHERE id = $1 FOR UPDATE", [applicationId]);
+  const topics = await applicationSupportTopics(tx, applicationId);
+  const key = topic.key ?? categoryKey(topic.label.normalize("NFKD").replace(/\p{M}/gu, "")) ??
+    "topic_" + createHash("sha256").update(topic.label.toLowerCase()).digest("hex").slice(0, 16);
+  if (topic.key && !topics.some((item) => item.key === key)) throw notFound("Support topic");
+  if (!topic.key && topics.some((item) => item.key === key)) {
+    throw new DomainError(409, "topic_taken", "That topic already exists. Edit it or choose a different name.");
+  }
+  if (!topic.key && topics.length >= 30) throw new DomainError(422, "topic_limit", "An application can have up to 30 support topics.");
+  if (topic.visible && topics.some((item) => item.key !== key && item.visible && item.label.toLowerCase() === topic.label.toLowerCase())) {
+    throw new DomainError(409, "topic_label_taken", "Another visible topic already has that name.");
+  }
+  if (!topic.visible && topics.some((item) => item.key === key && item.visible) && !topics.some((item) => item.key !== key && item.visible)) {
+    throw new DomainError(422, "topic_required", "Keep at least one support topic visible.");
+  }
+  const queue = await tx.query("SELECT 1 FROM teams WHERE id = $1 AND desk = 'customer' FOR KEY SHARE", [topic.queue_id]);
+  if (!queue.rowCount) throw notFound("Queue");
+  const saved = await tx.query<{ id: string }>(
+    `INSERT INTO routing_rules (workspace_id, application_id, category, team_id, topic_label, topic_visible, topic_position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (workspace_id, application_id, category) DO UPDATE
+       SET team_id = excluded.team_id, topic_label = excluded.topic_label, topic_visible = excluded.topic_visible,
+           topic_position = excluded.topic_position
+       WHERE $8::boolean
+     RETURNING id`,
+    [actor.workspaceId, applicationId, key, topic.queue_id, topic.label, topic.visible, topic.position, Boolean(topic.key)],
+  );
+  if (!saved.rows[0]) throw new DomainError(409, "topic_taken", "That topic key is already used by this application. Choose a different name.");
+  await audit(tx, actor, "application.support_topic_saved", { type: "application", id: applicationId },
+    { topic_id: saved.rows[0].id, key, label: topic.label, queue_id: topic.queue_id, visible: topic.visible, position: topic.position });
+}
 
 interface LatestEvent {
   environment_id: string;

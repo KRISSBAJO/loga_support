@@ -1407,6 +1407,18 @@ export interface AdminEnvironment {
   latest_failure: { kind: string; at: string; code: string; message: string; resolved: boolean } | null;
 }
 
+export type ApplicationSupportTopic = {
+  key: string;
+  label: string;
+  queue_id: string | null;
+  visible: boolean;
+  position: number;
+};
+export type ApplicationTopicOverview = {
+  topics: ApplicationSupportTopic[];
+  queues: { id: string; name: string; is_fallback: boolean }[];
+};
+
 export interface AdminApplication {
   id: string;
   name: string;
@@ -1725,6 +1737,9 @@ export const api = {
   createApplication: (body: { name: string; slug: string }) =>
     request<{ id: string; name: string; slug: string }>("/v1/admin/applications", { method: "POST", body }),
   adminApplications: () => request<{ applications: AdminApplication[] }>("/v1/admin/applications"),
+  applicationSupportTopics: (id: string) => request<ApplicationTopicOverview>(`/v1/admin/applications/${id}/support-topics`),
+  saveApplicationSupportTopic: (id: string, key: string | null, topic: Omit<ApplicationSupportTopic, "key" | "queue_id"> & { queue_id: string }) =>
+    request<void>(`/v1/admin/applications/${id}/support-topics${key ? "/" + encodeURIComponent(key) : ""}`, { method: key ? "PUT" : "POST", body: topic }),
   createApiKey: (environmentId: string, name: string) =>
     request<CreatedCredential>(`/v1/admin/environments/${environmentId}/api-keys`, { method: "POST", body: { name } }),
   createSigningSecret: (environmentId: string, name: string) =>
