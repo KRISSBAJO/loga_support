@@ -135,7 +135,7 @@ export interface CustomerReplyInput {
   ticket: TicketState & { id: string };
   contactId: string;
   body: string;
-  channel: "portal" | "widget" | "email" | "whatsapp";
+  channel: "portal" | "widget" | "email" | "whatsapp" | "api";
   attachmentIds?: string[] | undefined;
 }
 

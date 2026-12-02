@@ -9,6 +9,7 @@ import {
   addContextField,
   applicationsOverview,
   createApiKey,
+  createApplication,
   createSigningSecret,
   eraseContact,
   removeContextField,
@@ -43,6 +44,16 @@ export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Confi
   app.get("/v1/admin/applications", adminOnly, async (request) => {
     const actor = actorOf(request);
     return { applications: await withWorkspace(pool, actor.workspaceId, (tx) => applicationsOverview(tx)) };
+  });
+
+  app.post("/v1/admin/applications", adminOnly, async (request, reply) => {
+    const actor = actorOf(request);
+    const input = z.object({
+      name: z.string().trim().min(2).max(80),
+      slug: z.string().trim().regex(/^[a-z][a-z0-9-]{1,62}$/).refine((slug) => slug !== "employee-portal", "Choose a different identifier."),
+    }).parse(request.body);
+    const result = await withWorkspace(pool, actor.workspaceId, (tx) => createApplication(tx, actor, input.name, input.slug));
+    return reply.code(201).send(result);
   });
 
   // The response to these two is the only time the secret is ever shown.

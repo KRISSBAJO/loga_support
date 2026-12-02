@@ -112,6 +112,21 @@ const ticket = await response.json();
 
 A retry with the same `Idempotency-Key` and the same body gets the same answer again, with the header `Idempotent-Replayed: true`, and no second request is created. The same key with a different body is refused with `422`. If the first call with that key has not finished yet, you get `409`: try again shortly.
 
+## Send a customer reply
+
+If customers follow requests in your application, send their replies to `POST /v1/tickets/{id}/customer-replies`. Use the ticket ID from the create response and the same application, environment and `external_user_id` used to open the request.
+
+```http
+POST /v1/tickets/{id}/customer-replies
+Authorization: Bearer lxp_sk_sandbox_…
+Content-Type: application/json
+Idempotency-Key: customer-reply-782
+
+{"external_user_id":"user-34","body":"Here are the details you asked for."}
+```
+
+A successful reply returns `201` with the saved message. Use the same idempotency key and body when retrying. A reply to a resolved request reopens it during the workspace's reopen window. A closed request returns `409 request_closed` and needs a new request.
+
 ## Verified context
 
 Context is a flat set of facts, each a text, number or yes/no value. Declare each field once under **Settings → Applications → Verified context fields**, with its type.
