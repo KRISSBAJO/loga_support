@@ -248,6 +248,37 @@ test("a connected app can safely retry customer replies within its own environme
   assert.equal((await send(sandboxKey!, "user-1", "A different reply")).statusCode, 422);
 });
 
+test("queue settings can publish and move an application topic in the same save", async () => {
+  const queue = await post(a.admin, "/v1/admin/queues", {
+    name: "Planner services",
+    support_topics: [{ application_id: a.applicationId, label: "Venue coordination" }],
+  });
+  assert.equal(queue.statusCode, 201, queue.body);
+  const getQueues = () => get(a.admin, "/v1/admin/queues");
+  type App = { id: string; topics: { key: string; label: string; queue_id: string }[] };
+  const topic = (await getQueues()).json().support_applications.find((item: App) => item.id === a.applicationId)
+    .topics.find((item: App["topics"][number]) => item.key === "venue_coordination");
+  assert.equal(topic.queue_id, queue.json().id);
+  const moved = await post(a.admin, "/v1/admin/queues", {
+    name: "Event operations",
+    support_topics: [{ application_id: a.applicationId, key: topic.key }],
+  });
+  assert.equal(moved.statusCode, 201, moved.body);
+  const request = await createTicket(a.apiKey, { category: topic.key });
+  assert.equal(request.statusCode, 201, request.body);
+  const assigned = await withWorkspace(appPool, a.workspaceId, async (tx) =>
+    (await tx.query("SELECT team_id FROM tickets WHERE id = $1", [request.json().id])).rows[0]?.team_id,
+  );
+  assert.equal(assigned, moved.json().id);
+
+  const invalid = await post(a.admin, "/v1/admin/queues", {
+    name: "No accidental queue",
+    support_topics: [{ application_id: b.applicationId, key: topic.key }],
+  });
+  assert.equal(invalid.statusCode, 404);
+  assert.ok(!(await getQueues()).json().queues.some((item: { name: string }) => item.name === "No accidental queue"));
+});
+
 describe("credentials", () => {
   test("a credential cannot be created without saying what it is for", async () => {
     const before = sandbox(await overview(a));

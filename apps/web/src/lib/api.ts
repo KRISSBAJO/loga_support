@@ -94,7 +94,10 @@ export interface AdminQueue {
 export interface QueuesOverview {
   queues: AdminQueue[];
   members: { id: string; display_name: string; role: StaffRole }[];
+  support_applications?: { id: string; name: string; topics: ApplicationSupportTopic[] }[];
 }
+
+export type QueueTopicChange = { application_id: string; key: string } | { application_id: string; label: string };
 
 export interface QueueDraft {
   name: string;
@@ -102,7 +105,8 @@ export interface QueueDraft {
   /** Left out, a new queue takes the colour used least. */
   color?: string;
   member_ids: string[];
-  categories: string[];
+  categories?: string[];
+  support_topics?: QueueTopicChange[];
   fallback?: true;
 }
 

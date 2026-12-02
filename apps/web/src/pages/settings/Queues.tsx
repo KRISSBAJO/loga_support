@@ -3,7 +3,7 @@ import { Loading } from "../../components/Loading.tsx";
 import { Inbox, Layers, Pencil, Plus, Route, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
 import { PageHeading } from "../../components/Rail.tsx";
-import { api, ApiError, type AdminQueue, type Me, type QueuesOverview } from "../../lib/api.ts";
+import { api, ApiError, type AdminQueue, type Me, type QueuesOverview, type QueueTopicChange } from "../../lib/api.ts";
 import { Avatar, fieldClass, pillButton, primaryPill, QUEUE_COLORS, QueueTag, type QueueColor } from "../../lib/ui.tsx";
 import { CardHeader, CardSection, EmptyState, FIELD_LABEL, Field, FormPage, SETTINGS_CARD, SectionHeading, StatusPill } from "../../components/SettingsKit.tsx";
 import { ConfirmButton } from "../Settings.tsx";
@@ -138,6 +138,9 @@ export function QueuesSettings({ me, onError }: { me: Me; onError: (caught: unkn
             <ul className="divide-y divide-line border-t border-line">
               {overview.queues.map((queue) => {
                 const members = overview.members.filter((member) => queue.member_ids.includes(member.id));
+                const appTopics = (overview.support_applications ?? []).flatMap((application) => application.topics.filter((topic) => topic.queue_id === queue.id)
+                  .map((topic) => ({ ...topic, id: `${application.id}:${topic.key}` })));
+                const rawTopics = queue.categories.filter((category) => !appTopics.some((topic) => topic.key === category));
                 return (
                   <li key={queue.id} className="flex flex-wrap items-start gap-x-4 gap-y-3 px-6 py-6 sm:px-7">
                     <QueueTile queue={queue} />
@@ -151,14 +154,17 @@ export function QueuesSettings({ me, onError }: { me: Me; onError: (caught: unkn
                       </p>
                       {queue.description && <p className="mt-2 text-[14px] leading-relaxed text-muted">{queue.description}</p>}
 
-                      {(queue.categories.length > 0 || !queue.is_fallback) && (
+                      {(appTopics.length > 0 || rawTopics.length > 0 || !queue.is_fallback) && (
                         <div className="mt-3 flex flex-wrap gap-1.5">
-                          {queue.categories.map((category) => (
+                          {appTopics.map((topic) => (
+                            <span key={topic.id} className="rounded-md bg-stage px-2 py-1 text-xs font-semibold text-ink">{topic.label}</span>
+                          ))}
+                          {rawTopics.map((category) => (
                             <span key={category} className="rounded-md bg-stage px-2 py-1 font-mono text-xs text-ink">
                               {category}
                             </span>
                           ))}
-                          {!queue.is_fallback && queue.categories.length === 0 && (
+                          {!queue.is_fallback && appTopics.length === 0 && rawTopics.length === 0 && (
                             <span className="text-[13px] text-muted">No topics: requests reach it only when moved here.</span>
                           )}
                         </div>
@@ -220,6 +226,8 @@ function QueueForm(props: {
   const [color, setColor] = useState<string | null>(queue?.color ?? null);
   const [topics, setTopics] = useState<string[]>(queue?.categories ?? []);
   const [topicDraft, setTopicDraft] = useState("");
+  const [supportTopics, setSupportTopics] = useState<QueueTopicChange[]>([]);
+  const [addingSupportTopic, setAddingSupportTopic] = useState(false);
   const [memberIds, setMemberIds] = useState<string[]>(queue?.member_ids ?? []);
   // The catch-all job can be given to a queue here, never taken away: another queue must take it.
   const [fallback, setFallback] = useState(queue?.is_fallback ?? overview.queues.length === 0);
@@ -258,14 +266,18 @@ function QueueForm(props: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (addingSupportTopic) return;
     if (!addTopic()) return;
     const pending = topicKey(topicDraft);
+    const categories = pending && !topics.includes(pending) ? [...topics, pending] : topics;
+    const changedCategories = categories.length !== (queue?.categories.length ?? 0) || categories.some((category) => !queue?.categories.includes(category));
     const draft = {
       name: name.trim(),
       description: description.trim() || null,
       ...(color ? { color } : {}),
       member_ids: memberIds,
-      categories: pending && !topics.includes(pending) ? [...topics, pending] : topics,
+      ...(changedCategories ? { categories } : {}),
+      ...(supportTopics.length ? { support_topics: supportTopics } : {}),
       ...(fallback && !queue?.is_fallback ? { fallback: true as const } : {}),
     };
     setBusy(true);
@@ -297,7 +309,7 @@ function QueueForm(props: {
           <button type="button" onClick={props.onClose} disabled={busy} className={pillButton}>
             Cancel
           </button>
-          <button type="submit" disabled={busy || !name.trim()} className={primaryPill}>
+          <button type="submit" disabled={busy || addingSupportTopic || !name.trim()} className={primaryPill}>
             {busy ? "Saving…" : queue ? "Save changes" : "Create queue"}
           </button>
         </>
@@ -369,11 +381,14 @@ function QueueForm(props: {
         <p className="mt-2 text-xs leading-relaxed text-muted">Shown beside the queue's name on every request, so a mixed list can be told apart at a glance.</p>
       </fieldset>
 
-      <div>
-        <label htmlFor="queue-topics" className={FIELD_LABEL}>
-          Topics that go here
-          <span className="ml-1.5 font-medium normal-case tracking-normal">(optional)</span>
-        </label>
+      {overview.support_applications?.length ? (
+        <QueueSupportTopics queue={queue} overview={overview} changes={supportTopics} onChange={setSupportTopics}
+          adding={addingSupportTopic} onAdding={setAddingSupportTopic} />
+      ) : null}
+
+      <details open={!overview.support_applications?.length} className="rounded-2xl border border-line px-4 py-3">
+        <summary className="cursor-pointer font-semibold">Integration routing keys</summary>
+        <label htmlFor="queue-topics" className={`${FIELD_LABEL} mt-3 block`}>Routing keys</label>
         <div className="mt-2 flex min-h-11 flex-wrap items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-2 transition-colors focus-within:border-ink">
           {topics.map((topic) => (
             <span key={topic} className="inline-flex items-center gap-1 rounded-md bg-stage py-1 pl-2 pr-1 font-mono text-xs">
@@ -399,9 +414,9 @@ function QueueForm(props: {
           />
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          Shown as the value your application sends as a request's category. A topic can go to one queue only.
+          For integrations that send a category key directly.
         </p>
-      </div>
+      </details>
 
       {overview.members.length > 0 && (
         <fieldset>
@@ -471,5 +486,104 @@ function QueueForm(props: {
         </p>
       )}
     </FormPage>
+  );
+}
+
+function QueueSupportTopics({ queue, overview, changes, onChange, adding, onAdding }: {
+  queue: AdminQueue | null;
+  overview: QueuesOverview;
+  changes: QueueTopicChange[];
+  onChange: (changes: QueueTopicChange[]) => void;
+  adding: boolean;
+  onAdding: (adding: boolean) => void;
+}) {
+  const applications = overview.support_applications ?? [];
+  const [applicationId, setApplicationId] = useState(applications[0]?.id ?? "");
+  const [name, setName] = useState("");
+  const attached = applications.flatMap((application) => application.topics.filter((topic) => queue && topic.queue_id === queue.id)
+    .map((topic) => ({ id: `${application.id}:${topic.key}`, label: topic.label, application: application.name })));
+  const saved = new Set(attached.map((topic) => topic.id));
+  const pending = new Set(changes.flatMap((change) => "key" in change ? [`${change.application_id}:${change.key}`] : []));
+  const choices = applications.map((application) => ({
+    ...application,
+    topics: application.topics.filter((topic) => {
+      const id = `${application.id}:${topic.key}`;
+      return !saved.has(id) && !pending.has(id);
+    }),
+  }));
+  const existingName = applications.find((application) => application.id === applicationId)?.topics.some((topic) =>
+    topic.label.toLowerCase() === name.trim().toLowerCase(),
+  ) || changes.some((change) => change.application_id === applicationId && "label" in change && change.label.toLowerCase() === name.trim().toLowerCase());
+
+  function addNew() {
+    if (!name.trim() || !applicationId || existingName) return;
+    onChange([...changes, { application_id: applicationId, label: name.trim() }]);
+    setName("");
+    onAdding(false);
+  }
+
+  return (
+    <fieldset>
+      <legend className={FIELD_LABEL}>Topics that go here</legend>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <select aria-label="Choose an existing support topic" value="" disabled={adding || !choices.some((application) => application.topics.length)}
+          className={`${fieldClass} min-w-0 flex-1`}
+          onChange={(event) => {
+            const [application_id, key] = event.target.value.split(":");
+            if (application_id && key) onChange([...changes, { application_id, key }]);
+          }}>
+          <option value="">Choose an existing topic</option>
+          {choices.filter((application) => application.topics.length).map((application) => (
+            <optgroup key={application.id} label={application.name}>
+              {application.topics.map((topic) => {
+                const current = overview.queues.find((item) => item.id === topic.queue_id);
+                return <option key={topic.key} value={`${application.id}:${topic.key}`}>{topic.label}{current ? ` · move from ${current.name}` : ""}</option>;
+              })}
+            </optgroup>
+          ))}
+        </select>
+        <button type="button" aria-expanded={adding} disabled={adding} className={pillButton} onClick={() => onAdding(true)}>
+          <Plus size={15} aria-hidden="true" /> Add topic
+        </button>
+      </div>
+      {adding && (
+        <div className="mt-3 grid gap-3 rounded-2xl border border-line bg-stage p-4">
+          {applications.length > 1 && (
+            <Field label="Application">
+              <select className={fieldClass} value={applicationId} onChange={(event) => setApplicationId(event.target.value)}>
+                {applications.map((application) => <option key={application.id} value={application.id}>{application.name}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label="Customer-facing topic name">
+            <input autoFocus className={fieldClass} value={name} maxLength={80} placeholder="For example: Refund status"
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addNew(); } }} />
+          </Field>
+          {existingName && <p className="text-xs text-danger">This topic already exists. Choose it from the list or edit it in Applications.</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primaryPill} onClick={addNew} disabled={!name.trim() || existingName}>Add to queue</button>
+            <button type="button" className={pillButton} onClick={() => { setName(""); onAdding(false); }}>Cancel topic</button>
+          </div>
+        </div>
+      )}
+      {(attached.length > 0 || changes.length > 0) && (
+        <ul className="mt-3 flex flex-wrap gap-1.5">
+          {attached.map((topic) => <li key={topic.id} className="rounded-md bg-stage px-2 py-1 text-xs" title={topic.application}>{topic.label}</li>)}
+          {changes.map((change, index) => {
+            const application = applications.find((item) => item.id === change.application_id);
+            const label = "label" in change ? change.label : application?.topics.find((topic) => topic.key === change.key)?.label;
+            return (
+              <li key={`${change.application_id}:${"key" in change ? change.key : change.label}`} className="inline-flex items-center gap-1 rounded-md bg-primary-soft py-1 pl-2 pr-1 text-xs font-medium text-primary-ink" title={application?.name}>
+                {label}
+                <button type="button" aria-label={`Remove pending topic ${label}`} onClick={() => onChange(changes.filter((_, entry) => entry !== index))}
+                  className="grid size-5 place-items-center rounded-full hover:bg-ink/10"><X size={12} aria-hidden="true" /></button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-2 text-xs leading-relaxed text-muted">Topic changes take effect when you save the queue. New topics appear in the application’s support form.</p>
+    </fieldset>
   );
 }

@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { withWorkspace, type Fetch, type Pool } from "@logaxp/db";
+import { withWorkspace, type Fetch, type Pool, type Tx } from "@logaxp/db";
 import type { Config } from "../config.ts";
 import { requireStaff, STAFF_COOKIE } from "../lib/auth.ts";
 import { requireAdministrator, requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { syncSeats } from "../services/billing.ts";
+import { applicationSupportTopics, saveApplicationSupportTopic } from "../services/admin.ts";
 import {
   acceptInvitation,
   bulkInvite,
@@ -58,11 +59,16 @@ const memberBody = z
   })
   .refine((body) => body.role !== undefined || body.active !== undefined || body.desks !== undefined || body.custom_role_id !== undefined, "Nothing to change.");
 const queueName = z.string().trim().min(1).max(60);
+const queueSupportTopic = z.union([
+  z.strictObject({ application_id: z.uuid(), key: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/) }),
+  z.strictObject({ application_id: z.uuid(), label: z.string().trim().min(1).max(80) }),
+]);
 const queueFields = {
   description: z.string().trim().max(200).nullable().optional(),
   color: z.enum(QUEUE_COLORS).optional(),
   member_ids: z.array(z.uuid()).max(500).optional(),
   categories: z.array(z.string().trim().min(1).max(63)).max(50).optional(),
+  support_topics: z.array(queueSupportTopic).max(30).optional(),
   fallback: z.literal(true).optional(),
 };
 const createQueueBody = z.object({ name: queueName, ...queueFields });
@@ -128,7 +134,51 @@ export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config
 
   // --- Queues ----------------------------------------------------------------
 
-  app.get("/v1/admin/queues", settingsOnly, (request) => inWorkspace(request, (tx) => queuesOverview(tx)));
+  const canManageTopics = (request: FastifyRequest) =>
+    request.staff!.desk === "customer" && request.staff!.permissions.includes("developer.manage");
+
+  app.get("/v1/admin/queues", settingsOnly, (request) => inWorkspace(request, async (tx) => {
+    const overview = await queuesOverview(tx);
+    if (!canManageTopics(request)) return overview;
+    const { rows: applications } = await tx.query<{ id: string; name: string }>(
+      "SELECT id, name FROM applications WHERE slug <> 'employee-portal' ORDER BY lower(name), id",
+    );
+    const support_applications = [];
+    for (const application of applications) {
+      const topics = (await applicationSupportTopics(tx, application.id)).filter((topic) => topic.visible);
+      support_applications.push({ ...application, topics });
+    }
+    return { ...overview, support_applications };
+  }));
+
+  type TopicChanges = NonNullable<z.infer<typeof updateQueueBody>["support_topics"]>;
+  const lockTopicApplications = async (request: FastifyRequest, tx: Tx, topics: TopicChanges) => {
+    if (!topics.length) return;
+    if (!canManageTopics(request)) throw new DomainError(403, "permission_required", "Your role does not allow managing application support topics.");
+    const applicationIds = [...new Set(topics.map((topic) => topic.application_id))];
+    await tx.query("SELECT id FROM applications WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE", [applicationIds]);
+  };
+
+  const applyTopics = async (request: FastifyRequest, tx: Tx, queueId: string, topics: TopicChanges) => {
+    for (const topic of topics) {
+      const current = await applicationSupportTopics(tx, topic.application_id);
+      const existing = "key" in topic ? current.find((item) => item.key === topic.key && item.visible) : undefined;
+      if ("key" in topic && !existing) {
+        throw new DomainError(409, "topic_unavailable", "One of the selected topics is no longer available. Refresh the queue and try again.");
+      }
+      if ("label" in topic && current.some((item) => item.label.toLowerCase() === topic.label.toLowerCase())) {
+        throw new DomainError(409, "topic_label_taken", "A topic with that name already exists. Choose it from the list or edit it in Applications.");
+      }
+      if (existing?.queue_id === queueId && existing) continue;
+      await saveApplicationSupportTopic(tx, actorOf(request), topic.application_id, {
+        key: existing?.key,
+        label: "label" in topic ? topic.label : existing!.label,
+        queue_id: queueId,
+        visible: true,
+        position: existing?.position ?? Math.min(100, (current.at(-1)?.position ?? -1) + 1),
+      });
+    }
+  };
 
   const queueInput = (body: z.infer<typeof updateQueueBody>) => ({
     name: body.name,
@@ -141,14 +191,23 @@ export function registerTeamApi(app: FastifyInstance, pool: Pool, config: Config
 
   app.post("/v1/admin/queues", settingsOnly, async (request, reply) => {
     const body = createQueueBody.parse(request.body);
-    const created = await inWorkspace(request, (tx) => createQueue(tx, actorOf(request), { ...queueInput(body), name: body.name }));
+    const created = await inWorkspace(request, async (tx) => {
+      await lockTopicApplications(request, tx, body.support_topics ?? []);
+      const queue = await createQueue(tx, actorOf(request), { ...queueInput(body), name: body.name });
+      await applyTopics(request, tx, queue.id, body.support_topics ?? []);
+      return queue;
+    });
     return reply.code(201).send(created);
   });
 
   app.patch("/v1/admin/queues/:id", settingsOnly, async (request, reply) => {
     const { id } = idParams.parse(request.params);
     const body = updateQueueBody.parse(request.body);
-    await inWorkspace(request, (tx) => updateQueue(tx, actorOf(request), id, queueInput(body)));
+    await inWorkspace(request, async (tx) => {
+      await lockTopicApplications(request, tx, body.support_topics ?? []);
+      await updateQueue(tx, actorOf(request), id, queueInput(body));
+      await applyTopics(request, tx, id, body.support_topics ?? []);
+    });
     return reply.code(204).send();
   });
 
