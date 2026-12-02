@@ -162,6 +162,19 @@ export async function deleteArticle(tx: Tx, actor: Actor, id: string): Promise<v
 
 const excerpt = `left(regexp_replace(regexp_replace(a.body, '[#*\`>_\\[\\]]', '', 'g'), '\\s+', ' ', 'g'), 180)`;
 
+/** Only articles intentionally published for the calling application. */
+export async function applicationFaq(tx: Tx, applicationId: string) {
+  const { rows } = await tx.query<{ slug: string; title: string; body: string }>(
+    `SELECT a.slug, a.title, a.body FROM articles a
+       JOIN applications app ON app.workspace_id = a.workspace_id AND app.id = $1
+      WHERE a.desk = 'customer' AND a.status = 'published'
+        AND lower(a.section) = lower(app.slug::text || ' FAQs')
+      ORDER BY a.title, a.slug LIMIT 30`,
+    [applicationId],
+  );
+  return rows;
+}
+
 /** Published articles on this portal's desk; with a search, the closest matches first. */
 export async function publishedArticles(tx: Tx, search?: string, limit = 100) {
   const query = search ? searchQuery(search) : null;
