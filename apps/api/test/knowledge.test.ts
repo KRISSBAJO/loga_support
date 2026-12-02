@@ -23,6 +23,7 @@ const unique = () => randomBytes(5).toString("hex");
 
 interface Fixture extends Provisioned {
   slug: string;
+  apiKey: string;
   helpHost: string;
   teamHost: string;
   admin: string;
@@ -45,6 +46,7 @@ async function provision(label: string): Promise<Fixture> {
   const suffix = randomBytes(4).toString("hex");
   const slug = `kb-${label}-${suffix}`;
   const emails = { admin: `admin-${suffix}@kb.test`, agent: `agent-${suffix}@kb.test` };
+  const apiKey = `lxp_sk_sandbox_${randomBytes(18).toString("base64url")}`;
   const provisioned = await provisionWorkspace(ownerPool, {
     slug,
     name: `Knowledge ${label}`,
@@ -54,7 +56,7 @@ async function provision(label: string): Promise<Fixture> {
       { email: emails.agent, displayName: "Agent", role: "agent", password: PASSWORD },
     ],
     application: { name: "Shop", slug: "shop", contextFields: [] },
-    sandboxApiKey: `lxp_sk_sandbox_${randomBytes(18).toString("base64url")}`,
+    sandboxApiKey: apiKey,
     secretsKey: requireEnv("SECRETS_KEY"),
   });
   const cookie = async (email: string) => {
@@ -65,6 +67,7 @@ async function provision(label: string): Promise<Fixture> {
   return {
     ...provisioned,
     slug,
+    apiKey,
     helpHost: `${slug}.${config.portalBaseDomain}`,
     teamHost: `${slug}.${config.employeePortalBaseDomain}`,
     admin: await cookie(emails.admin),
@@ -272,4 +275,42 @@ describe("whose knowledge it is", () => {
     // An agent without the employee desk cannot reach it at all.
     assert.equal((await staff("GET", a.agent, "/v1/agent/articles", undefined, "employee")).statusCode, 403);
   });
+});
+
+test("the application FAQ feed exposes only its published customer articles and follows edits", async () => {
+  const url = "/v1/knowledge/faq";
+  const read = (key: string) => app.inject({ url, headers: { authorization: `Bearer ${key}` } });
+  async function write(fixture: Fixture, title: string, section: string, desk?: "employee") {
+    const response = await staff("POST", fixture.admin, "/v1/agent/articles", { title, section, body: "A short answer." }, desk);
+    assert.equal(response.statusCode, 201, response.body);
+    return response.json().id;
+  }
+  const update = (fixture: Fixture, id: string, changes: object, desk?: "employee") =>
+    staff("PATCH", fixture.admin, `/v1/agent/articles/${id}`, changes, desk);
+
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  const faq = await write(a, "Ticket questions", "Shop FAQs");
+  assert.equal((await read(a.apiKey)).statusCode, 200);
+  assert.deepEqual((await read(a.apiKey)).json().articles, []);
+
+  assert.equal((await update(a, faq, { status: "published" })).statusCode, 200);
+  const sameDesk = await write(a, "Different product FAQ", "Another-product FAQs");
+  assert.equal((await update(a, sameDesk, { status: "published" })).statusCode, 200);
+  const internal = await write(a, "Internal FAQ", "Shop FAQs", "employee");
+  assert.equal((await update(a, internal, { status: "published" }, "employee")).statusCode, 200);
+  const other = await write(b, "Other workspace FAQ", "Shop FAQs");
+  assert.equal((await update(b, other, { status: "published" })).statusCode, 200);
+  assert.deepEqual((await read(a.apiKey)).json(), {
+    articles: [{ slug: "ticket-questions", title: "Ticket questions", body: "A short answer." }],
+  });
+  assert.deepEqual(titles(await read(b.apiKey)), ["Other workspace FAQ"]);
+
+  assert.equal((await update(a, faq, { title: "Finding tickets", body: "The updated answer." })).statusCode, 200);
+  assert.deepEqual((await read(a.apiKey)).json().articles, [
+    { slug: "ticket-questions", title: "Finding tickets", body: "The updated answer." },
+  ]);
+  assert.equal((await update(a, faq, { section: "Shop archive" })).statusCode, 200);
+  assert.deepEqual((await read(a.apiKey)).json().articles, []);
+  assert.equal((await update(a, faq, { section: "Shop FAQs", status: "draft" })).statusCode, 200);
+  assert.deepEqual((await read(a.apiKey)).json().articles, []);
 });

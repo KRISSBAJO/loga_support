@@ -2,11 +2,12 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { withWorkspace, type Pool } from "@logaxp/db";
 import type { Config } from "../config.ts";
-import { requireStaff } from "../lib/auth.ts";
+import { requireApiKey, requireStaff } from "../lib/auth.ts";
 import { requirePermission } from "../lib/permissions.ts";
 import { DomainError } from "../lib/errors.ts";
 import { requireCustomer, requirePortal } from "../lib/portalAuth.ts";
 import {
+  applicationFaq,
   createArticle,
   deleteArticle,
   dismissGap,
@@ -83,6 +84,13 @@ export function registerKnowledgeApi(app: FastifyInstance, pool: Pool, config: C
     const { id } = idParams.parse(request.params);
     await withWorkspace(pool, request.staff!.workspaceId, (tx) => dismissGap(tx, id));
     return reply.code(204).send();
+  });
+
+  // ---- Connected applications ----
+  app.get("/v1/knowledge/faq", { preHandler: requireApiKey(pool) }, async (request, reply) => {
+    const client = request.apiClient!;
+    reply.header("Cache-Control", "private, no-store");
+    return { articles: await withWorkspace(pool, client.workspaceId, (tx) => applicationFaq(tx, client.applicationId)) };
   });
 
   // ---- The portals ----
