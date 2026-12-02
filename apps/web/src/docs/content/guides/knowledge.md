@@ -37,6 +37,8 @@ In the help center and the employee portal, a signed-in reader gets **Find an an
 
 An article ends with **Did this help?**. Reads and answers show beside each article for the team.
 
+To display short answers on a connected application's own site, write them in the customer desk and publish them in the application's FAQ section. Use the application identifier followed by ` FAQs`. For GatherPlux that is `gatherplux FAQs`. Everything published in that section can be displayed to visitors of the connected site. Moving an article out of the section or unpublishing it removes it from the feed.
+
 In a reply, **Link an article** adds a published article's title and address.
 
 ## AI drafts grounded in your articles
