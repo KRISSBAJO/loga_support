@@ -236,6 +236,37 @@ describe("who may set up webhooks, and where they may point", () => {
 });
 
 describe("deliveries", () => {
+  test("an app environment can restrict new deliveries and previously queued ones", async () => {
+    const other = await call("POST", a.admin, "/v1/admin/applications", { name: "Another app", slug: "another-app" });
+    assert.equal(other.statusCode, 201, other.body);
+    const overview = await call("GET", a.admin, "/v1/admin/applications");
+    const application = overview.json().applications.find((entry: { id: string }) => entry.id === other.json().id);
+    const production = application.environments.find((environment: { name: string }) => environment.name === "production");
+    const key = await call("POST", a.admin, `/v1/admin/environments/${production.id}/api-keys`, { name: "Another key" });
+    assert.equal(key.statusCode, 201);
+    const result = await call("POST", a.admin, "/v1/admin/webhooks", {
+      url: receiverUrl, events: ["ticket.created"], environment_id: b.sandboxEnvironmentId,
+    });
+    assert.equal(result.statusCode, 422);
+    const hook = await register(a, ["ticket.created"]);
+    await createTicket(a);
+    assert.equal((await endpoint(a, hook.id)).deliveries.length, 1);
+    const scoped = await call("PATCH", a.admin, `/v1/admin/webhooks/${hook.id}`, { environment_id: production.id });
+    assert.equal(scoped.statusCode, 204);
+    await createTicket(a);
+    const otherTicket = await app.inject({
+      method: "POST", url: "/v1/tickets",
+      headers: { authorization: `Bearer ${key.json().secret}`, "idempotency-key": unique() },
+      payload: { customer: { external_user_id: "scoped-customer" }, subject: "A scoped request", body: "This can be sent." },
+    });
+    assert.equal(otherTicket.statusCode, 201, otherTicket.body);
+    received = [];
+    const outcomes = await deliverPending(a, hook.id);
+    assert.deepEqual(outcomes.sort(), ["delivered", "failed"]);
+    assert.equal(received.length, 1);
+    assert.equal(JSON.parse(received[0]!.body).data.ticket.id, otherTicket.json().id);
+    assert.equal((await call("DELETE", a.admin, `/v1/admin/webhooks/${hook.id}`)).statusCode, 204);
+  });
   test("an event is delivered signed, and the receiver can verify it", async () => {
     received = [];
     answer = 200;

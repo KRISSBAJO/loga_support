@@ -136,6 +136,7 @@ describe("who may administer", () => {
     const environmentId = sandbox(await overview(a)).id;
     const attempts = [
       () => get(a.agent, "/v1/admin/applications"),
+      () => post(a.agent, "/v1/admin/applications", { name: "GatherPlux", slug: "gatherplux" }),
       () => post(a.agent, `/v1/admin/environments/${environmentId}/api-keys`, named),
       () => post(a.agent, `/v1/admin/environments/${environmentId}/signing-secrets`, named),
       () => post(a.agent, `/v1/admin/applications/${a.applicationId}/context-fields`, { key: "x", label: "X", value_type: "string" }),
@@ -163,6 +164,42 @@ describe("who may administer", () => {
     assert.equal(field.statusCode, 404);
     assert.ok(!(await overview(a)).context_fields.some((entry) => entry.key === "planted"));
   });
+});
+
+test("a connected app can safely retry customer replies within its own environment", async () => {
+  const form = { name: "GatherPlux", slug: "gatherplux" };
+  const created = await post(a.admin, "/v1/admin/applications", form);
+  assert.equal(created.statusCode, 201, created.body);
+  assert.equal((await post(a.admin, "/v1/admin/applications", form)).statusCode, 409);
+
+  const list = await get(a.admin, "/v1/admin/applications");
+  const application = list.json().applications.find((entry: Overview) => entry.id === created.json().id) as Overview;
+  assert.deepEqual(application.environments.map(({ name }) => name), ["production", "sandbox"]);
+  const keys = await Promise.all(application.environments.map(async ({ id }) => {
+    const response = await post(a.admin, `/v1/admin/environments/${id}/api-keys`, named);
+    assert.equal(response.statusCode, 201, response.body);
+    return response.json().secret as string;
+  }));
+  const [productionKey, sandboxKey] = keys;
+  const ticket = await createTicket(sandboxKey!, { customer: { external_user_id: "user-1" }, category: "gatherplux_payment" });
+  assert.equal(ticket.statusCode, 201, ticket.body);
+  const url = `/v1/tickets/${ticket.json().id}/customer-replies`;
+  const key = unique();
+  const send = (apiKey: string, external_user_id: string, body: string) => app.inject({
+    method: "POST", url, headers: { authorization: `Bearer ${apiKey}`, "idempotency-key": key },
+    payload: { external_user_id, body },
+  });
+  assert.equal((await send(productionKey!, "user-1", "A reply")).statusCode, 404);
+  assert.equal((await send(a.apiKey, "user-1", "A reply")).statusCode, 404);
+  assert.equal((await send(b.apiKey, "user-1", "A reply")).statusCode, 404);
+  assert.equal((await send(sandboxKey!, "different-user", "A reply")).statusCode, 404);
+  const original = await send(sandboxKey!, "user-1", "A reply");
+  assert.equal(original.statusCode, 201, original.body);
+  const replay = await send(sandboxKey!, "user-1", "A reply");
+  assert.equal(replay.statusCode, 201);
+  assert.equal(replay.headers["idempotent-replayed"], "true");
+  assert.deepEqual(replay.json(), original.json());
+  assert.equal((await send(sandboxKey!, "user-1", "A different reply")).statusCode, 422);
 });
 
 describe("credentials", () => {
