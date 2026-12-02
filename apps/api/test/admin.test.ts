@@ -166,6 +166,47 @@ describe("who may administer", () => {
   });
 });
 
+test("published application topics are scoped to the app and route new requests to the chosen queue", async () => {
+  const url = `/v1/admin/applications/${a.applicationId}/support-topics`;
+  const queue = await post(a.admin, "/v1/admin/queues", { name: "Marketplace inquiries" });
+  assert.equal(queue.statusCode, 201, queue.body);
+  const queueId = queue.json().id as string;
+  const general = await post(a.admin, "/v1/admin/queues", { name: "General questions", fallback: true });
+  assert.equal(general.statusCode, 201, general.body);
+  const fallbackId = general.json().id as string;
+  const current = { label: "Planner bookings", queue_id: queueId, visible: true, position: 0 };
+  const feed = (apiKey: string) => app.inject({ url: "/v1/support/topics", headers: { authorization: `Bearer ${apiKey}` } });
+  const edit = (key: string, payload: object) => app.inject({
+    method: "PUT", url: `${url}/${key}`, headers: { cookie: a.admin }, payload,
+  });
+  assert.equal((await post(a.agent, url, current)).statusCode, 403);
+  assert.equal((await get(b.admin, url)).statusCode, 404);
+  assert.equal((await app.inject({ url: "/v1/support/topics" })).statusCode, 401);
+  const saved = await post(a.admin, url, current);
+  assert.equal(saved.statusCode, 204, saved.body);
+  assert.deepEqual((await feed(a.apiKey)).json(), { topics: [{ key: "planner_bookings", label: current.label }] });
+  assert.deepEqual((await feed(b.apiKey)).json(), { topics: [] });
+  assert.equal((await post(a.admin, url, { ...current, label: "General help", queue_id: fallbackId, position: 1 })).statusCode, 204);
+
+  const original = await createTicket(a.apiKey, { category: "planner_bookings" });
+  assert.equal(original.statusCode, 201, original.body);
+  assert.equal((await edit("planner_bookings", { ...current, label: "Planning help", queue_id: fallbackId })).statusCode, 204);
+  assert.equal((await feed(a.apiKey)).json().topics[0].label, "Planning help");
+  const newRequest = await createTicket(a.apiKey, { category: "planner_bookings" });
+  assert.equal(newRequest.statusCode, 201, newRequest.body);
+  const assignment = async (id: string) => withWorkspace(appPool, a.workspaceId, async (tx) =>
+    (await tx.query("SELECT team_id, assignee_id FROM tickets WHERE id = $1", [id])).rows[0],
+  );
+  assert.deepEqual(await assignment(original.json().id), { team_id: queueId, assignee_id: null });
+  assert.deepEqual(await assignment(newRequest.json().id), { team_id: fallbackId, assignee_id: null });
+  assert.equal((await edit("planner_bookings", { ...current, label: "Planning help" })).statusCode, 204);
+  assert.equal((await del(a.admin, `/v1/admin/queues/${queueId}`)).statusCode, 200);
+  assert.deepEqual(await assignment(original.json().id), { team_id: fallbackId, assignee_id: null });
+  assert.equal((await get(a.admin, url)).json().topics[0].queue_id, fallbackId);
+  assert.equal((await edit("planner_bookings", { ...current, queue_id: fallbackId, visible: false })).statusCode, 204);
+  assert.deepEqual((await feed(a.apiKey)).json(), { topics: [{ key: "general_help", label: "General help" }] });
+});
+
 test("a connected app can safely retry customer replies within its own environment", async () => {
   const form = { name: "GatherPlux", slug: "gatherplux" };
   const created = await post(a.admin, "/v1/admin/applications", form);
@@ -181,6 +222,11 @@ test("a connected app can safely retry customer replies within its own environme
     return response.json().secret as string;
   }));
   const [productionKey, sandboxKey] = keys;
+  const topics = await app.inject({ url: "/v1/support/topics", headers: { authorization: `Bearer ${sandboxKey}` } });
+  assert.equal(topics.statusCode, 200, topics.body);
+  assert.deepEqual(topics.json().topics.map((topic: { key: string }) => topic.key), [
+    "gatherplux_payment", "gatherplux_tickets", "gatherplux_account", "gatherplux_organizing", "gatherplux_other",
+  ]);
   const ticket = await createTicket(sandboxKey!, { customer: { external_user_id: "user-1" }, category: "gatherplux_payment" });
   assert.equal(ticket.statusCode, 201, ticket.body);
   const url = `/v1/tickets/${ticket.json().id}/customer-replies`;

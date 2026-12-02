@@ -9,6 +9,7 @@ import { addCustomerReply, type TicketState } from "../services/portal.ts";
 import { recordIntegrationFailure, recordIntegrationSuccess } from "../services/integration.ts";
 import { validateFieldValues, writeFieldValues } from "../services/fields.ts";
 import { createTicket, PRIORITIES, type CreatedTicket } from "../services/tickets.ts";
+import { applicationSupportTopics } from "../services/admin.ts";
 
 // The server API: called by a company's backend with an environment API key.
 // Context sent here is treated as verified because the caller is authenticated.
@@ -34,6 +35,13 @@ const createTicketBody = z.object({
 const idempotencyKeyHeader = z.string().min(1).max(255);
 
 export function registerServerApi(app: FastifyInstance, pool: Pool, config: Config): void {
+  app.get("/v1/support/topics", { preHandler: requireApiKey(pool) }, async (request, reply) => {
+    const client = request.apiClient!;
+    reply.header("Cache-Control", "private, no-store");
+    const topics = await withWorkspace(pool, client.workspaceId, (tx) => applicationSupportTopics(tx, client.applicationId));
+    return { topics: topics.filter((topic) => topic.visible).map(({ key, label }) => ({ key, label })) };
+  });
+
   app.post(
     "/v1/tickets",
     {

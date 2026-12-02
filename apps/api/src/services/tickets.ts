@@ -172,7 +172,7 @@ export interface CreatedTicket {
  * unmatched goes to the workspace's fallback team, so no request is left in a
  * queue nobody watches. NULL only when the workspace has no fallback team.
  */
-async function routeTicket(tx: Tx, applicationId: string, category: string | null): Promise<string | null> {
+export async function routeTicket(tx: Tx, applicationId: string, category: string | null): Promise<string | null> {
   const { rows } = await tx.query<{ team_id: string }>(
     `SELECT team_id FROM (
        SELECT r.team_id,

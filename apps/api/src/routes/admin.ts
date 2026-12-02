@@ -8,12 +8,14 @@ import { DomainError } from "../lib/errors.ts";
 import {
   addContextField,
   applicationsOverview,
+  applicationSupportTopics,
   createApiKey,
   createApplication,
   createSigningSecret,
   eraseContact,
   removeContextField,
   revokeCredential,
+  saveApplicationSupportTopic,
 } from "../services/admin.ts";
 import { aiUsage } from "../services/ai.ts";
 import { removeStoredFiles } from "../services/attachments.ts";
@@ -23,6 +25,10 @@ import { createTicket } from "../services/tickets.ts";
 // admin; the workspace still comes only from that session.
 
 const idParams = z.object({ id: z.uuid() });
+const supportTopicParams = idParams.extend({ key: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/) });
+const supportTopicBody = z.object({
+  label: z.string().trim().min(1).max(80), queue_id: z.uuid(), visible: z.boolean(), position: z.number().int().min(0).max(100),
+});
 const aiSettingBody = z.object({ enabled: z.boolean() });
 // A credential is created on purpose and says what it is for.
 const credentialBody = z.object({ name: z.string().trim().min(1).max(60) });
@@ -35,6 +41,7 @@ const contextFieldBody = z.object({
 export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Config, store: ObjectStore): void {
   const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("developer.manage")] };
   const settingsOnly = { preHandler: [requireStaff(pool, config), requirePermission("settings.manage")] };
+  const supportTopicAdmin = { preHandler: [...adminOnly.preHandler, requirePermission("settings.manage")] };
   const dataOnly = { preHandler: [requireStaff(pool, config), requirePermission("data.manage")] };
   const actorOf = (request: FastifyRequest) => ({
     workspaceId: request.staff!.workspaceId,
@@ -44,6 +51,33 @@ export function registerAdminApi(app: FastifyInstance, pool: Pool, config: Confi
   app.get("/v1/admin/applications", adminOnly, async (request) => {
     const actor = actorOf(request);
     return { applications: await withWorkspace(pool, actor.workspaceId, (tx) => applicationsOverview(tx)) };
+  });
+
+  app.get("/v1/admin/applications/:id/support-topics", supportTopicAdmin, async (request) => {
+    const { id } = idParams.parse(request.params);
+    return withWorkspace(pool, request.staff!.workspaceId, async (tx) => {
+      const topics = await applicationSupportTopics(tx, id);
+      const queues = await tx.query<{ id: string; name: string; is_fallback: boolean }>(
+        "SELECT id, name, is_fallback FROM teams WHERE desk = 'customer' ORDER BY lower(name), id",
+      );
+      return { topics, queues: queues.rows };
+    });
+  });
+
+  app.post("/v1/admin/applications/:id/support-topics", supportTopicAdmin, async (request, reply) => {
+    const { id } = idParams.parse(request.params);
+    const actor = actorOf(request);
+    const topic = supportTopicBody.parse(request.body);
+    await withWorkspace(pool, actor.workspaceId, (tx) => saveApplicationSupportTopic(tx, actor, id, topic));
+    return reply.code(204).send();
+  });
+
+  app.put("/v1/admin/applications/:id/support-topics/:key", supportTopicAdmin, async (request, reply) => {
+    const { id, key } = supportTopicParams.parse(request.params);
+    const actor = actorOf(request);
+    const topic = supportTopicBody.parse(request.body);
+    await withWorkspace(pool, actor.workspaceId, (tx) => saveApplicationSupportTopic(tx, actor, id, { ...topic, key }));
+    return reply.code(204).send();
   });
 
   app.post("/v1/admin/applications", adminOnly, async (request, reply) => {

@@ -396,7 +396,7 @@ export async function queuesOverview(tx: Tx) {
             (SELECT count(*)::int FROM tickets k WHERE k.team_id = t.id AND k.status = 'open') AS open_count,
             COALESCE((SELECT array_agg(tm.membership_id::text) FROM team_memberships tm WHERE tm.team_id = t.id), '{}') AS member_ids,
             COALESCE((SELECT array_agg(DISTINCT r.category ORDER BY r.category)
-                        FROM routing_rules r WHERE r.team_id = t.id AND r.category IS NOT NULL), '{}') AS categories
+                        FROM routing_rules r WHERE r.team_id = t.id AND r.category IS NOT NULL AND r.topic_label IS NULL), '{}') AS categories
        FROM teams t
       ORDER BY t.is_fallback, lower(t.name)`,
   );
@@ -442,13 +442,13 @@ async function applyQueue(tx: Tx, actor: Actor, queueId: string, input: QueueInp
     }))];
     const clash = await tx.query<{ category: string; name: string }>(
       `SELECT r.category, t.name FROM routing_rules r JOIN teams t ON t.id = r.team_id
-        WHERE r.category = ANY($1::text[]) AND r.team_id <> $2 LIMIT 1`,
+        WHERE r.category = ANY($1::text[]) AND r.application_id IS NULL AND r.team_id <> $2 LIMIT 1`,
       [keys, queueId],
     );
     if (clash.rows[0]) {
       throw new DomainError(409, "topic_taken", `“${clash.rows[0].category}” already goes to ${clash.rows[0].name}. A topic can go to one queue only.`);
     }
-    await tx.query("DELETE FROM routing_rules WHERE team_id = $1", [queueId]);
+    await tx.query("DELETE FROM routing_rules WHERE team_id = $1 AND topic_label IS NULL", [queueId]);
     for (const key of keys) {
       await tx.query("INSERT INTO routing_rules (workspace_id, category, team_id) VALUES ($1, $2, $3)", [actor.workspaceId, key, queueId]);
     }
@@ -519,6 +519,12 @@ export async function deleteQueue(tx: Tx, actor: Actor, queueId: string): Promis
     throw new DomainError(422, "fallback_queue", "This queue catches requests no topic matches. Give that job to another queue first.");
   }
   const fallback = await tx.query<{ id: string }>("SELECT id FROM teams WHERE is_fallback");
+  const fallbackId = fallback.rows[0]?.id;
+  if (fallbackId) {
+    await tx.query("UPDATE routing_rules SET team_id = $2 WHERE team_id = $1 AND topic_label IS NOT NULL", [queueId, fallbackId]);
+  } else if ((await tx.query("SELECT 1 FROM routing_rules WHERE team_id = $1 AND topic_label IS NOT NULL LIMIT 1", [queueId])).rowCount) {
+    throw new DomainError(422, "fallback_required", "Choose a catch-all queue before removing a queue with customer support topics.");
+  }
   const moved = await tx.query("UPDATE tickets SET team_id = $2 WHERE team_id = $1", [queueId, fallback.rows[0]?.id ?? null]);
   await tx.query("DELETE FROM routing_rules WHERE team_id = $1", [queueId]);
   await tx.query("DELETE FROM team_memberships WHERE team_id = $1", [queueId]);
