@@ -20,8 +20,9 @@ const idParams = z.object({ id: z.uuid() });
 const url = z.string().trim().min(1).max(2000);
 const description = z.string().trim().max(200).nullable().optional();
 const events = z.array(z.string().max(60)).max(20);
-const createBody = z.object({ url, description, events });
-const updateBody = z.object({ url: url.optional(), description, events: events.optional(), enabled: z.boolean().optional() });
+const environment_id = z.uuid().nullable().optional();
+const createBody = z.object({ url, description, events, environment_id });
+const updateBody = z.object({ url: url.optional(), description, events: events.optional(), enabled: z.boolean().optional(), environment_id });
 
 export function registerWebhookApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const adminOnly = { preHandler: [requireStaff(pool, config), requirePermission("developer.manage")] };

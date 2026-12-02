@@ -106,6 +106,22 @@ export async function applicationsOverview(tx: Tx) {
   }));
 }
 
+export async function createApplication(tx: Tx, actor: Actor, name: string, slug: string) {
+  const application = (await tx.query<{ id: string }>(
+    `INSERT INTO applications (workspace_id, name, slug) VALUES ($1, $2, $3)
+     ON CONFLICT (workspace_id, slug) DO NOTHING RETURNING id`,
+    [actor.workspaceId, name, slug],
+  )).rows[0];
+  if (!application) throw new DomainError(409, "application_slug_taken", "An application already uses that identifier.");
+  await tx.query(
+    `INSERT INTO environments (workspace_id, application_id, name)
+     VALUES ($1, $2, 'sandbox'), ($1, $2, 'production')`,
+    [actor.workspaceId, application.id],
+  );
+  await audit(tx, actor, "application.created", { type: "application", id: application.id }, { name, slug });
+  return { id: application.id, name, slug };
+}
+
 // --- Credentials -----------------------------------------------------------------
 
 async function environmentOf(tx: Tx, environmentId: string) {
