@@ -25,7 +25,7 @@ When your application creates a request it can send a `category`, such as `payme
 
 ### Topics shown by a connected application
 
-Use **Settings → Applications → Manage support topics** to add a topic, edit the name customers see, or choose its queue. GatherPlux starts with its existing five topics. Hiding a topic removes it from the application’s dropdown. Changing its queue affects new requests.
+In **Settings → Queues**, edit a queue and use **Topics that go here** to pick an existing topic or add one. Save the queue to apply the change. Use **Settings → Applications → Manage support topics** to rename, reorder, or hide an application's topics. GatherPlux starts with its existing five topics. Hiding a topic removes it from the application's dropdown. Changing its queue affects new requests.
 
 A request arriving in a queue is available to the team that works it. Someone can take it in the inbox, or an administrator can use [Automation rules](/docs/guides/automation) to assign incoming requests to a specific person.
 
