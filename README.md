@@ -154,6 +154,8 @@ A message from a number not seen before makes a customer with that number and th
 
 On a request, the **Customer** panel shows every channel the customer has written from, their other requests, and anyone who may be the same person (the same email address, or the same name). People who manage customers can **Link email or WhatsApp** to give the customer their other address, or merge two customers who are the same person. A merge moves every request, message, file, rating, WhatsApp record and help-center sign-in to the customer kept. The other is left only as a pointer to it, with no address of its own. After that, a WhatsApp message from the number and a help-center sign-in with the email both reach the one customer. Migration `0063_linked_customers.sql`.
 
+A customer with both an email address and a WhatsApp number can be answered on either. A request is answered where it came from, and the reply box offers **Reply by email** or **Reply on WhatsApp** to change that for the request. Beside Send it says where the reply will actually go, including when WhatsApp's 24-hour rule sends it as the template or by email instead. Migration `0064_reply_channel.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.

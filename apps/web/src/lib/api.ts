@@ -1065,6 +1065,20 @@ export interface AppDelivery {
   replay_of: string | null;
   replayed_by: string | null;
 }
+export interface ReplyChannels {
+  /** Chosen for this request; null answers where it came from. */
+  reply_by: "email" | "whatsapp" | null;
+  automatic: boolean;
+  /** Where the next reply will actually go. */
+  next: "email" | "whatsapp" | "help_center";
+  /** Why the next reply goes somewhere other than chosen, or as the template. */
+  note: string | null;
+  email: string | null;
+  phone: string | null;
+  whatsapp_window_ends_at: string | null;
+  can_choose: boolean;
+}
+
 export interface CustomerSummary {
   id: string;
   name: string | null;
@@ -1626,6 +1640,9 @@ export const api = {
   saveWhatsApp: (input: WhatsAppSetup) => request<WhatsAppOverview>("/v1/admin/whatsapp", { method: "PUT", body: input }),
   disconnectWhatsApp: () => request<void>("/v1/admin/whatsapp", { method: "DELETE" }),
   ticketWhatsApp: (id: string) => request<TicketWhatsApp>(`/v1/agent/tickets/${id}/whatsapp`),
+  replyChannels: (ticketId: string) => request<ReplyChannels>(`/v1/agent/tickets/${ticketId}/reply-by`),
+  setReplyChannel: (ticketId: string, replyBy: "email" | "whatsapp" | null) =>
+    request<ReplyChannels>(`/v1/agent/tickets/${ticketId}/reply-by`, { method: "PUT", body: { reply_by: replyBy } }),
   customer: (id: string) => request<CustomerProfile | { merged_into_id: string }>(`/v1/agent/customers/${id}`),
   setCustomerAddresses: (id: string, input: { email?: string | null; phone?: string | null }) =>
     request<CustomerProfile>(`/v1/agent/customers/${id}`, { method: "PATCH", body: input }),

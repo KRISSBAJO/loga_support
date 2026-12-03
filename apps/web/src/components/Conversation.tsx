@@ -1,5 +1,6 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { MessageCircle, Route, Video } from "lucide-react";
+import type { ReplyChannels } from "../lib/api.ts";
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
 import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
@@ -232,7 +233,25 @@ export function Conversation(props: Props) {
   // On a phone the reply box starts as one line, so the conversation has the room; it opens when tapped.
   const [composing, setComposing] = useState(false);
   useEffect(() => setReviewing(false), [draft, mode, ticket.id]);
-  const emailed = !ticket.customer_email_undeliverable && !!ticket.customer_email;
+  // Where the next reply goes: email, WhatsApp, or the help center only.
+  const [channels, setChannels] = useState<ReplyChannels | null>(null);
+  useEffect(() => {
+    if (ticket.employee) return setChannels(null);
+    let live = true;
+    api.replyChannels(ticket.id).then((answer) => live && setChannels(answer), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [ticket.id, ticket, ticket.employee]);
+  const goesTo = channels?.next ?? (!ticket.customer_email_undeliverable && ticket.customer_email ? "email" : "help_center");
+  const emailed = goesTo === "email";
+  async function chooseChannel(choice: "email" | "whatsapp") {
+    try {
+      setChannels(await api.setReplyChannel(ticket.id, choice));
+    } catch (caught) {
+      setAiError(caught instanceof Error ? caught.message : "That could not be changed.");
+    }
+  }
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -696,7 +715,11 @@ export function Conversation(props: Props) {
                   <div className="mt-2.5 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-line bg-stage px-4 py-3 text-[15px] leading-relaxed">{draft.trim()}</div>
                   <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                     <Mail size={12} className="shrink-0" aria-hidden="true" />
-                    {emailed ? `${customer} is emailed at ${ticket.customer_email}.` : `Shown in the help center only. No email can be sent.`}
+                    {goesTo === "whatsapp"
+                      ? `${customer} gets it on WhatsApp at ${channels?.phone ?? "their number"}.`
+                      : emailed
+                        ? `${customer} is emailed at ${channels?.email ?? ticket.customer_email}.`
+                        : `Shown in the help center only. It can't be sent to them.`}
                     {uploads.files.length > 0 && ` ${uploads.files.length} ${uploads.files.length === 1 ? "file goes" : "files go"} with it.`}
                   </p>
                 </div>
@@ -776,15 +799,35 @@ export function Conversation(props: Props) {
                   </button>
                 )}
                 <p className={`flex min-w-0 items-center gap-1.5 text-xs max-sm:order-last max-sm:basis-full sm:flex-1 sm:basis-48 sm:justify-end ${internal ? "font-medium text-note-ink" : "text-muted"}`}>
-                  {internal ? <Lock size={12} className="shrink-0" aria-hidden="true" /> : <Mail size={12} className="shrink-0" aria-hidden="true" />}
+                  {internal ? (
+                    <Lock size={12} className="shrink-0" aria-hidden="true" />
+                  ) : goesTo === "whatsapp" ? (
+                    <MessageCircle size={12} className="shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Mail size={12} className="shrink-0" aria-hidden="true" />
+                  )}
                   <span className="min-w-0">
                     {internal
                       ? "Team only. The customer never sees this."
-                      : ticket.customer_email_undeliverable || !ticket.customer_email
-                        ? `Visible to ${customer} in the help center. No email can be sent.`
-                        : `Visible to ${customer}, who is notified by email.`}
+                      : goesTo === "whatsapp"
+                        ? `Sent to ${customer} on WhatsApp.`
+                        : goesTo === "email"
+                          ? `Visible to ${customer}, who is notified by email.`
+                          : `Visible to ${customer} in the help center. It can't be sent to them.`}
                   </span>
+                  {!internal && channels?.can_choose && (
+                    <select
+                      aria-label="Reply by"
+                      value={channels.reply_by ?? (goesTo === "whatsapp" ? "whatsapp" : "email")}
+                      onChange={(event) => void chooseChannel(event.target.value as "email" | "whatsapp")}
+                      className="h-7 shrink-0 rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink"
+                    >
+                      <option value="email">Reply by email</option>
+                      <option value="whatsapp">Reply on WhatsApp</option>
+                    </select>
+                  )}
                 </p>
+                {!internal && channels?.note && <p className="basis-full text-xs text-note-ink max-sm:order-last">{channels.note}</p>}
                 {reviewing && (
                   <button type="button" className={pillButton} disabled={sending} onClick={() => setReviewing(false)}>
                     Edit
@@ -799,7 +842,7 @@ export function Conversation(props: Props) {
                       : primaryPill
                   }`}
                 >
-                  {mode === "internal" ? "Add note" : !reviewing ? "Review reply" : emailed ? "Send reply and email" : "Post reply"}
+                  {mode === "internal" ? "Add note" : !reviewing ? "Review reply" : goesTo === "whatsapp" ? "Send on WhatsApp" : emailed ? "Send reply and email" : "Post reply"}
                   {mode === "public" && reviewing && <SendHorizontal size={15} aria-hidden="true" />}
                 </button>
               </div>

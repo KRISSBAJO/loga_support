@@ -1396,7 +1396,36 @@ POST /v1/agent/customers/:id/merge   { "other_id": "uuid" }
 
 Needs `customers.manage`. Merges `other_id` into `:id`. Every request, message, file, rating, WhatsApp record and help-center sign-in moves to `:id`. Its name, email and number are kept, and the other's fill in whatever is missing. It returns `{ moved_requests, customer }`, where `customer` is the profile. Each moved request gets a `customer.merged` event (`data: { from_contact_id, into_contact_id }`), so open desks refresh. There is no undo. Merging an employee is `422 employee`.
 
-## 27. Not available yet
+## 27. Reply by email or WhatsApp
+
+A request is answered where it came from: on WhatsApp if it came by WhatsApp, by email otherwise. When the customer has both a usable email address and a WhatsApp number (linked as in section 26), someone on the team can choose the other channel for a request. Later replies on that request follow the choice. Writing the reply doesn't change: `POST /v1/agent/tickets/:id/messages`.
+
+```http
+GET /v1/agent/tickets/:id/reply-by
+```
+
+```json
+{
+  "reply_by": null, "automatic": true,
+  "next": "whatsapp",
+  "note": null,
+  "email": "ngozi@example.com", "phone": "+2348012345678",
+  "whatsapp_window_ends_at": "2026-12-04T09:12:00.000Z",
+  "can_choose": true
+}
+```
+
+- `next` is where the next reply will actually go: `email`, `whatsapp`, or `help_center` (it can't be sent to them, and they read it in the help center). Say it beside the Send button, for example "Sent to Ngozi on WhatsApp".
+- `note` explains when the next reply doesn't go as chosen, or goes as the WhatsApp template (more than 24 hours since they last wrote there). Show it when it isn't `null`.
+- `can_choose` is true only when both channels can be used. Offer the choice only then.
+
+```http
+PUT /v1/agent/tickets/:id/reply-by   { "reply_by": "email" | "whatsapp" | null }
+```
+
+Needs `requests.work`. `null` goes back to answering where the request came from. Choosing a channel the customer can't be reached on is `422 no_whatsapp` or `422 no_email`. It returns the same shape as the GET, and records a `ticket.reply_channel_changed` event (`data: { reply_by }`), so open desks refresh.
+
+## 28. Not available yet
 
 So nobody builds against something that is not there:
 
