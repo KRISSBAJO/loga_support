@@ -56,7 +56,7 @@ export async function usageOverview(tx: Tx) {
     tx,
     `SELECT count(*) FILTER (WHERE erased_at IS NULL)::int AS total,
             count(*) FILTER (WHERE erased_at IS NULL AND created_at >= ${month})::int AS new_this_month
-       FROM contacts`,
+       FROM contacts WHERE merged_into_id IS NULL`,
   );
   const emails = await one<{ sent: number; failed: number }>(
     tx,
