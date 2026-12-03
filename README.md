@@ -166,6 +166,14 @@ Each customer message becomes a request, or joins the customer's latest request 
 
 **SMS** is in the same settings page. The company connects its own Twilio number that can receive texts (account SID, auth token, number). We check the number with Twilio and point its incoming texts at `/v1/sms/<workspace>/inbound`; Twilio signs each request with the auth token. A texter is known by their phone number, the same field WhatsApp uses, so one number is one customer on both. Replies go back by text at any time. Twilio's delivery reports mark a failed text on the request; the worker needs `PUBLIC_API_URL` to ask for them. Migration `0066_sms_customers.sql`.
 
+**Phone calls** use the same Twilio number (**Set up calls** under SMS).
+- **Incoming:** a call plays the greeting and rings whoever is on call now on the chosen rotas, at the numbers they have confirmed. The person who answers hears who is calling.
+- **Voicemail:** if nobody answers, the caller can leave a voicemail. It plays from the request; the sound stays in Twilio and is fetched when played.
+- **On the request:** every call is written on the caller's open request, or a new one, as a message on the `phone` channel. Written replies go by text where possible, and the AI agent stays out.
+- **Calling back:** **Call the customer** on a request rings the team member's own phone first, then connects them, and leaves a team-only note.
+
+Migration `0067_phone_calls.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.
