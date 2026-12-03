@@ -1065,12 +1065,19 @@ export interface AppDelivery {
   replay_of: string | null;
   replayed_by: string | null;
 }
+export type SocialChannel = "messenger" | "instagram" | "telegram";
+export type ReplyChannel = "email" | "whatsapp" | SocialChannel;
+
 export interface ReplyChannels {
   /** Chosen for this request; null answers where it came from. */
-  reply_by: "email" | "whatsapp" | null;
+  reply_by: ReplyChannel | null;
   automatic: boolean;
   /** Where the next reply will actually go. */
-  next: "email" | "whatsapp" | "help_center";
+  next: ReplyChannel | "help_center";
+  /** Every channel a reply could go on; a choice is offered when there are two or more. */
+  options: ReplyChannel[];
+  /** Their Messenger, Instagram and Telegram accounts. */
+  accounts: { channel: SocialChannel; handle: string | null }[];
   /** Why the next reply goes somewhere other than chosen, or as the template. */
   note: string | null;
   email: string | null;
@@ -1091,8 +1098,36 @@ export interface CustomerSummary {
 
 export interface CustomerProfile extends CustomerSummary {
   employee: boolean;
+  accounts: { channel: SocialChannel; handle: string | null }[];
   recent_requests: { id: string; reference: string; subject: string; status: string; channel: string | null; created_at: string }[];
   possible_matches: (CustomerSummary & { reason: "email" | "name" })[];
+}
+
+interface ChannelHealth {
+  application_id: string;
+  application_name: string;
+  connected_at: string;
+  connected_by: string | null;
+  last_inbound_at: string | null;
+  last_ok_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+}
+
+export interface SocialOverview {
+  meta: (ChannelHealth & {
+    page_id: string;
+    page_name: string | null;
+    instagram_id: string | null;
+    instagram_username: string | null;
+    messenger_enabled: boolean;
+    instagram_enabled: boolean;
+    verify_token: string;
+  }) | null;
+  telegram: (ChannelHealth & { bot_id: string; bot_username: string }) | null;
+  applications: { id: string; name: string }[];
+  last_30_days: Record<SocialChannel, { received: number; sent: number; failed: number }>;
+  meta_webhook_url: string;
 }
 
 export interface WhatsAppOverview {
@@ -1637,11 +1672,17 @@ export const api = {
 
   slack: () => request<SlackOverview>("/v1/admin/slack"),
   whatsapp: () => request<WhatsAppOverview>("/v1/admin/whatsapp"),
+  social: () => request<SocialOverview>("/v1/admin/social"),
+  saveMetaPage: (input: { page_id?: string; access_token?: string; app_secret?: string; application_id?: string; messenger_enabled?: boolean; instagram_enabled?: boolean }) =>
+    request<SocialOverview>("/v1/admin/social/meta", { method: "PUT", body: input }),
+  disconnectMetaPage: () => request<void>("/v1/admin/social/meta", { method: "DELETE" }),
+  saveTelegram: (input: { bot_token?: string; application_id?: string }) => request<SocialOverview>("/v1/admin/social/telegram", { method: "PUT", body: input }),
+  disconnectTelegram: () => request<void>("/v1/admin/social/telegram", { method: "DELETE" }),
   saveWhatsApp: (input: WhatsAppSetup) => request<WhatsAppOverview>("/v1/admin/whatsapp", { method: "PUT", body: input }),
   disconnectWhatsApp: () => request<void>("/v1/admin/whatsapp", { method: "DELETE" }),
   ticketWhatsApp: (id: string) => request<TicketWhatsApp>(`/v1/agent/tickets/${id}/whatsapp`),
   replyChannels: (ticketId: string) => request<ReplyChannels>(`/v1/agent/tickets/${ticketId}/reply-by`),
-  setReplyChannel: (ticketId: string, replyBy: "email" | "whatsapp" | null) =>
+  setReplyChannel: (ticketId: string, replyBy: ReplyChannel | null) =>
     request<ReplyChannels>(`/v1/agent/tickets/${ticketId}/reply-by`, { method: "PUT", body: { reply_by: replyBy } }),
   customer: (id: string) => request<CustomerProfile | { merged_into_id: string }>(`/v1/agent/customers/${id}`),
   setCustomerAddresses: (id: string, input: { email?: string | null; phone?: string | null }) =>

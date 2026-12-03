@@ -1,6 +1,9 @@
 import { EmployeePanels } from "./EmployeePanels.tsx";
 import { MessageCircle, Route, Video } from "lucide-react";
-import type { ReplyChannels } from "../lib/api.ts";
+import type { ReplyChannel, ReplyChannels } from "../lib/api.ts";
+
+/** Chat apps a customer can write from, as a message's channel says them. */
+const CHAT_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram" };
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
 import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
@@ -245,7 +248,8 @@ export function Conversation(props: Props) {
   }, [ticket.id, ticket, ticket.employee]);
   const goesTo = channels?.next ?? (!ticket.customer_email_undeliverable && ticket.customer_email ? "email" : "help_center");
   const emailed = goesTo === "email";
-  async function chooseChannel(choice: "email" | "whatsapp") {
+  const onChat = goesTo !== "email" && goesTo !== "help_center";
+  async function chooseChannel(choice: ReplyChannel) {
     try {
       setChannels(await api.setReplyChannel(ticket.id, choice));
     } catch (caught) {
@@ -490,10 +494,10 @@ export function Conversation(props: Props) {
                       ) : (
                         <span>{fromCustomer ? who : `Reply to ${who.toLowerCase()}`}</span>
                       )}
-                      {message.channel === "whatsapp" && (
+                      {CHAT_CHANNEL[message.channel] && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-stage px-2 py-0.5 text-[11px] font-medium">
                           <MessageCircle size={10} aria-hidden="true" />
-                          on WhatsApp
+                          on {CHAT_CHANNEL[message.channel]}
                         </span>
                       )}
                       {message.channel === "email" && (
@@ -714,9 +718,11 @@ export function Conversation(props: Props) {
                   <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">Read it once more. This is what {customer} will see</p>
                   <div className="mt-2.5 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-line bg-stage px-4 py-3 text-[15px] leading-relaxed">{draft.trim()}</div>
                   <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                    <Mail size={12} className="shrink-0" aria-hidden="true" />
+                    {onChat ? <MessageCircle size={12} className="shrink-0" aria-hidden="true" /> : <Mail size={12} className="shrink-0" aria-hidden="true" />}
                     {goesTo === "whatsapp"
                       ? `${customer} gets it on WhatsApp at ${channels?.phone ?? "their number"}.`
+                      : onChat
+                        ? `${customer} gets it on ${CHAT_CHANNEL[goesTo]}.`
                       : emailed
                         ? `${customer} is emailed at ${channels?.email ?? ticket.customer_email}.`
                         : `Shown in the help center only. It can't be sent to them.`}
@@ -801,7 +807,7 @@ export function Conversation(props: Props) {
                 <p className={`flex min-w-0 items-center gap-1.5 text-xs max-sm:order-last max-sm:basis-full sm:flex-1 sm:basis-48 sm:justify-end ${internal ? "font-medium text-note-ink" : "text-muted"}`}>
                   {internal ? (
                     <Lock size={12} className="shrink-0" aria-hidden="true" />
-                  ) : goesTo === "whatsapp" ? (
+                  ) : onChat ? (
                     <MessageCircle size={12} className="shrink-0" aria-hidden="true" />
                   ) : (
                     <Mail size={12} className="shrink-0" aria-hidden="true" />
@@ -809,8 +815,8 @@ export function Conversation(props: Props) {
                   <span className="min-w-0">
                     {internal
                       ? "Team only. The customer never sees this."
-                      : goesTo === "whatsapp"
-                        ? `Sent to ${customer} on WhatsApp.`
+                      : onChat
+                        ? `Sent to ${customer} on ${CHAT_CHANNEL[goesTo]}.`
                         : goesTo === "email"
                           ? `Visible to ${customer}, who is notified by email.`
                           : `Visible to ${customer} in the help center. It can't be sent to them.`}
@@ -818,12 +824,15 @@ export function Conversation(props: Props) {
                   {!internal && channels?.can_choose && (
                     <select
                       aria-label="Reply by"
-                      value={channels.reply_by ?? (goesTo === "whatsapp" ? "whatsapp" : "email")}
-                      onChange={(event) => void chooseChannel(event.target.value as "email" | "whatsapp")}
+                      value={channels.reply_by ?? (goesTo === "help_center" ? "email" : goesTo)}
+                      onChange={(event) => void chooseChannel(event.target.value as ReplyChannel)}
                       className="h-7 shrink-0 rounded-full border border-line bg-surface px-2 text-xs font-medium text-ink"
                     >
-                      <option value="email">Reply by email</option>
-                      <option value="whatsapp">Reply on WhatsApp</option>
+                      {channels.options.map((option) => (
+                        <option key={option} value={option}>
+                          {option === "email" ? "Reply by email" : `Reply on ${CHAT_CHANNEL[option]}`}
+                        </option>
+                      ))}
                     </select>
                   )}
                 </p>
@@ -842,7 +851,7 @@ export function Conversation(props: Props) {
                       : primaryPill
                   }`}
                 >
-                  {mode === "internal" ? "Add note" : !reviewing ? "Review reply" : goesTo === "whatsapp" ? "Send on WhatsApp" : emailed ? "Send reply and email" : "Post reply"}
+                  {mode === "internal" ? "Add note" : !reviewing ? "Review reply" : onChat ? `Send on ${CHAT_CHANNEL[goesTo]}` : emailed ? "Send reply and email" : "Post reply"}
                   {mode === "public" && reviewing && <SendHorizontal size={15} aria-hidden="true" />}
                 </button>
               </div>

@@ -11,6 +11,8 @@ import {
 import type { EmailTransport } from "./email.ts";
 import { portalSignInUrl, type PortalAddress } from "./portalUrl.ts";
 import { sendOnWhatsApp, type WhatsAppDeps } from "./whatsappReply.ts";
+import { sendOnSocial } from "./socialReply.ts";
+import type { SocialChannel } from "@logaxp/db";
 
 /** A customer may open the email days later. The link still works once. */
 const NOTIFICATION_LINK_MINUTES = 7 * 24 * 60;
@@ -57,7 +59,8 @@ export async function deliverNotification(
       message_id: string;
       phone: string | null;
       via_whatsapp: boolean;
-      reply_by: "email" | "whatsapp" | null;
+      reply_by: "email" | "whatsapp" | SocialChannel | null;
+      via_social: SocialChannel | null;
       last_in: Date | null;
       files: number;
     }>(
@@ -69,6 +72,7 @@ export async function deliverNotification(
               n.ticket_id, n.message_id, c.phone,
               EXISTS (SELECT 1 FROM whatsapp_messages wm WHERE wm.ticket_id = n.ticket_id AND wm.direction = 'in') AS via_whatsapp,
               t.reply_by,
+              (SELECT s.channel FROM social_messages s WHERE s.ticket_id = n.ticket_id AND s.direction = 'in' ORDER BY s.created_at DESC LIMIT 1) AS via_social,
               (SELECT max(wm.created_at) FROM whatsapp_messages wm WHERE wm.contact_id = n.contact_id AND wm.direction = 'in') AS last_in,
               (SELECT count(*) FROM attachments a WHERE a.message_id = n.message_id)::int AS files
          FROM notifications n
@@ -93,7 +97,26 @@ export async function deliverNotification(
 
     // A request is answered where it came from, unless someone chose the other
     // channel for it: WhatsApp for one that came by WhatsApp, email otherwise.
-    const onWhatsApp = notification.reply_by ? notification.reply_by === "whatsapp" : notification.via_whatsapp;
+    const answerOn = notification.reply_by ?? (notification.via_whatsapp ? "whatsapp" : (notification.via_social ?? "email"));
+    const onWhatsApp = answerOn === "whatsapp";
+
+    // One that came by Messenger, Instagram or Telegram is answered there.
+    if (whatsapp && answerOn !== "email" && answerOn !== "whatsapp" && !notification.erased && notification.body !== null) {
+      const sent = await sendOnSocial(tx, { secretsKey: whatsapp.secretsKey, fetch: whatsapp.fetch, graphBase: whatsapp.apiBase, telegramBase: whatsapp.telegramBase }, {
+        channel: answerOn,
+        notificationId: payload.notificationId,
+        workspaceId: payload.workspaceId,
+        ticketId: notification.ticket_id,
+        messageId: notification.message_id,
+        contactId: notification.contact_id,
+        body: notification.body,
+        link: signInLink,
+        files: notification.files,
+        canEmail,
+      });
+      if ("failure" in sent) return { failure: sent.failure };
+      if (sent.done !== "email") return {};
+    }
     if (whatsapp && onWhatsApp && notification.phone && !notification.erased && notification.body !== null) {
       const sent = await sendOnWhatsApp(tx, whatsapp, {
         notificationId: payload.notificationId,

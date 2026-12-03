@@ -14,6 +14,9 @@ export const CHANNEL_LABEL: Record<string, string> = {
   widget: "Chat widget",
   email: "Email",
   whatsapp: "WhatsApp",
+  messenger: "Messenger",
+  instagram: "Instagram",
+  telegram: "Telegram",
   api: "Your app",
   desk: "Desk",
 };
@@ -45,6 +48,15 @@ export function CustomerLinks(props: { contactId: string; ticketId: string; canM
           <span className="truncate">{profile.phone}</span>
         </p>
       )}
+      {profile.accounts.map((account) => (
+        <p key={`${account.channel}-${account.handle}`} className="flex items-center gap-1.5 text-muted">
+          <MessageCircle size={12} className="shrink-0" aria-hidden="true" />
+          <span className="truncate">
+            {channelLabel(account.channel)}
+            {account.handle ? ` @${account.handle}` : ""}
+          </span>
+        </p>
+      ))}
       {profile.channels.length > 0 && (
         <div>
           <p className="text-xs text-muted">Has written by</p>

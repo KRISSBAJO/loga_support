@@ -1425,7 +1425,34 @@ PUT /v1/agent/tickets/:id/reply-by   { "reply_by": "email" | "whatsapp" | null }
 
 Needs `requests.work`. `null` goes back to answering where the request came from. Choosing a channel the customer can't be reached on is `422 no_whatsapp` or `422 no_email`. It returns the same shape as the GET, and records a `ticket.reply_channel_changed` event (`data: { reply_by }`), so open desks refresh.
 
-## 28. Not available yet
+## 28. Messenger, Instagram and Telegram with customers
+
+A workspace connects its Facebook Page (Messenger, plus the Instagram professional account linked to the page) and its own Telegram bot. A customer's message becomes a request, or joins their latest request on that channel while it can still be answered. A reply to one of our messages joins that message's request. Replies written on the desk, by the AI agent or by an automation go back on the same channel. Nothing changes in how a reply is written.
+
+**Messages.** A customer's message has `channel` set to `messenger`, `instagram` or `telegram`. Show it with that label ("on Messenger"), as for WhatsApp. Photos and files arrive as attachments. Voice notes, videos and stickers arrive as a line of text that says what was sent.
+
+**Customers.** These channels know a customer by an ID of their own, not an email or phone. `GET /v1/agent/customers/:id` (section 26) now includes `accounts: [{ channel, handle }]`, where `handle` is the Instagram or Telegram @username when there is one. Merging two customers carries their accounts along.
+
+**Replying.** `GET /v1/agent/tickets/:id/reply-by` (section 27) now also has:
+
+- `options`: every channel a reply could go on, such as `["email", "telegram"]`. Offer a choice when there are two or more.
+- `accounts`: the customer's Messenger, Instagram and Telegram accounts.
+- `next` and `reply_by` can also be `messenger`, `instagram` or `telegram`.
+
+`PUT` takes any channel in `options`; any other is `422 no_<channel>`. Telegram takes a reply at any time. Messenger and Instagram take one freely for 24 hours after the customer last wrote. After that, for up to seven days, the reply goes as a person's reply (Meta's human agent tag, which the Meta app must be approved for), and `note` says so. Past seven days, the reply is emailed if there is an address; otherwise it isn't delivered.
+
+**Settings** (`settings.manage`):
+
+- `GET /v1/admin/social` returns `{ meta, telegram, applications, last_30_days: { messenger, instagram, telegram }, meta_webhook_url }`.
+  - `meta` includes `page_id`, `page_name`, `instagram_id`, `instagram_username`, `messenger_enabled`, `instagram_enabled` and `verify_token`.
+  - `telegram` includes `bot_id` and `bot_username`.
+  - Neither ever includes a token or secret.
+- `PUT /v1/admin/social/meta` takes any of `page_id`, `access_token` (a long-lived page token), `app_secret`, `application_id`, `messenger_enabled` and `instagram_enabled`. The page is checked with Meta and the app is subscribed to it; a refusal is `422 meta_refused`. `DELETE` disconnects it.
+- `PUT /v1/admin/social/telegram` takes `bot_token` and `application_id`. The bot is checked with Telegram and our address is registered as its webhook; a refusal is `422 telegram_refused`. `DELETE` disconnects it and removes the webhook.
+
+Meta calls `GET` and `POST /v1/meta/:workspace/webhook` for the Page and Instagram objects, signed with the app secret. Telegram calls `POST /v1/telegram/:workspace/webhook` with the secret registered for it. An unsigned call is refused.
+
+## 29. Not available yet
 
 So nobody builds against something that is not there:
 
