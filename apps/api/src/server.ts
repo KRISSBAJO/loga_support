@@ -50,6 +50,7 @@ import { registerWhatsAppApi } from "./routes/whatsapp.ts";
 import { registerCustomerLinksApi } from "./routes/customerLinks.ts";
 import { registerReplyByApi } from "./routes/replyBy.ts";
 import { registerSocialApi } from "./routes/social.ts";
+import { registerVoiceApi } from "./routes/voice.ts";
 import { registerAiAgentApi } from "./routes/aiAgent.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
@@ -152,6 +153,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerCustomerLinksApi(app, pool, config);
   registerReplyByApi(app, pool, config);
   registerSocialApi(app, pool, config, store, options.socialFetch);
+  registerVoiceApi(app, pool, config, options.socialFetch);
   registerAiAgentApi(app, pool, config, ai);
   registerKnowledgeApi(app, pool, config);
   registerIncidentsApi(app, pool, config);

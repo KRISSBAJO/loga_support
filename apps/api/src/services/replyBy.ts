@@ -27,6 +27,7 @@ interface Facts {
   connected: boolean;
   template_set: boolean;
   sms_connected: boolean;
+  via_phone: boolean;
   contact_id: string;
 }
 
@@ -39,7 +40,8 @@ async function facts(tx: Tx, ticketId: string): Promise<Facts> {
             (SELECT max(w.created_at) FROM whatsapp_messages w WHERE w.contact_id = t.contact_id AND w.direction = 'in') AS last_in,
             EXISTS (SELECT 1 FROM whatsapp_connections) AS connected,
             EXISTS (SELECT 1 FROM whatsapp_connections WHERE template_name IS NOT NULL) AS template_set,
-            EXISTS (SELECT 1 FROM sms_connections) AS sms_connected
+            EXISTS (SELECT 1 FROM sms_connections) AS sms_connected,
+            EXISTS (SELECT 1 FROM phone_calls p WHERE p.ticket_id = t.id AND p.direction = 'in') AS via_phone
        FROM tickets t JOIN contacts c ON c.workspace_id = t.workspace_id AND c.id = t.contact_id
       WHERE t.id = $1`,
     [ticketId],
@@ -80,7 +82,8 @@ export async function replyChannels(tx: Tx, ticketId: string) {
     ...(smsOk ? (["sms"] as const) : []),
     ...social.map((entry) => entry.channel),
   ];
-  const own: ReplyChannel = f.via_whatsapp ? "whatsapp" : (f.via_social ?? "email");
+  // A request that started as a phone call is answered by text where it can be.
+  const own: ReplyChannel = f.via_whatsapp ? "whatsapp" : (f.via_social ?? (f.via_phone && smsOk ? "sms" : "email"));
   const wanted: ReplyChannel = f.reply_by ?? own;
 
   // What the worker will do with the next reply, as it decides it.
