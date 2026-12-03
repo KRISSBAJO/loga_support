@@ -48,6 +48,7 @@ import { registerCallsApi } from "./routes/calls.ts";
 import { registerRatingsApi } from "./routes/ratings.ts";
 import { registerWhatsAppApi } from "./routes/whatsapp.ts";
 import { registerCustomerLinksApi } from "./routes/customerLinks.ts";
+import { registerReplyByApi } from "./routes/replyBy.ts";
 import { registerAiAgentApi } from "./routes/aiAgent.ts";
 import { registerCalendarApi } from "./routes/calendar.ts";
 import { registerOpsApi } from "./routes/ops.ts";
@@ -146,6 +147,7 @@ export async function buildApp(pool: Pool, config: Config, options: AppOptions =
   registerRatingsApi(app, pool, config);
   registerWhatsAppApi(app, pool, config, store, options.whatsappFetch);
   registerCustomerLinksApi(app, pool, config);
+  registerReplyByApi(app, pool, config);
   registerAiAgentApi(app, pool, config, ai);
   registerKnowledgeApi(app, pool, config);
   registerIncidentsApi(app, pool, config);
