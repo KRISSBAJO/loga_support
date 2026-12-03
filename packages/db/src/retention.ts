@@ -64,7 +64,7 @@ async function sweep(tx: Tx, workspaceId: string, months: number): Promise<Swept
   );
   const contacts = forgotten.rows.map((row) => row.id);
   if (contacts.length > 0) {
-    for (const table of ["portal_sessions", "portal_login_tokens", "contact_identities", "organization_memberships"]) {
+    for (const table of ["portal_sessions", "portal_login_tokens", "contact_identities", "channel_identities", "organization_memberships"]) {
       await tx.query(`DELETE FROM ${table} WHERE contact_id = ANY ($1)`, [contacts]);
     }
     await tx.query("UPDATE notifications SET status = 'suppressed' WHERE contact_id = ANY ($1) AND status = 'pending'", [contacts]);
