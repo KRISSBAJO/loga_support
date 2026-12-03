@@ -18,6 +18,7 @@ import {
   telegramUpdate,
   type SocialOptions,
 } from "../services/social.ts";
+import { connectSms, disconnectSms, fromTwilio, smsInbound, smsInboundUrl, smsOverview, smsStatus, type SmsOptions } from "../services/sms.ts";
 
 // Facebook Messenger, Instagram and Telegram with customers.
 //
@@ -28,7 +29,11 @@ import {
 //   DELETE /v1/admin/social/telegram    disconnect it
 //   GET    /v1/meta/:workspace/webhook       Meta checks the address (once)
 //   POST   /v1/meta/:workspace/webhook       Meta posts Messenger and Instagram messages, signed
+//   PUT    /v1/admin/social/sms         connect the Twilio number customers text, or change it
+//   DELETE /v1/admin/social/sms         disconnect it
 //   POST   /v1/telegram/:workspace/webhook   Telegram posts updates, with our secret
+//   POST   /v1/sms/:workspace/inbound        Twilio posts texts, signed with the auth token
+//   POST   /v1/sms/:workspace/status         Twilio reports on texts we sent, signed the same way
 
 const metaBody = z.object({
   page_id: z.string().trim().regex(/^[0-9]{5,30}$/, "The Page ID is a long number, found in the page's About section or Meta Business settings.").optional(),
@@ -40,6 +45,12 @@ const metaBody = z.object({
 });
 const telegramBody = z.object({
   bot_token: z.string().trim().regex(/^[0-9]{5,20}:[A-Za-z0-9_-]{20,100}$/, "A bot token looks like 123456789:AA… and comes from @BotFather.").optional(),
+  application_id: z.uuid().optional(),
+});
+const smsBody = z.object({
+  account_sid: z.string().trim().regex(/^AC[0-9a-f]{32}$/, "The account SID starts with AC, on the Twilio console's home page.").optional(),
+  auth_token: z.string().trim().regex(/^[0-9a-f]{32}$/, "The auth token is 32 letters and numbers, under the account SID in Twilio.").optional(),
+  phone_number: z.string().trim().max(40).optional(),
   application_id: z.uuid().optional(),
 });
 const workspaceParams = z.object({ workspace: z.uuid() });
@@ -54,8 +65,9 @@ export function registerSocialApi(app: FastifyInstance, pool: Pool, config: Conf
     publicApiUrl: config.publicApiUrl,
   };
   const actor = (request: FastifyRequest) => ({ workspaceId: request.staff!.workspaceId, membershipId: request.staff!.membershipId });
+  const sms: SmsOptions = { secretsKey: config.secretsKey, fetch: fetchImpl, twilioBase: config.twilioApiUrl, publicApiUrl: config.publicApiUrl };
   const overview = (request: FastifyRequest) =>
-    withWorkspace(pool, request.staff!.workspaceId, (tx) => socialOverview(tx, options, request.staff!.workspaceId));
+    withWorkspace(pool, request.staff!.workspaceId, async (tx) => ({ ...(await socialOverview(tx, options, request.staff!.workspaceId)), sms: await smsOverview(tx) }));
 
   app.get("/v1/admin/social", admin, overview);
   app.put("/v1/admin/social/meta", admin, async (request) => {
@@ -75,6 +87,43 @@ export function registerSocialApi(app: FastifyInstance, pool: Pool, config: Conf
   app.delete("/v1/admin/social/telegram", admin, async (request, reply) => {
     await withWorkspace(pool, request.staff!.workspaceId, (tx) => disconnectTelegram(tx, actor(request), options));
     return reply.code(204).send();
+  });
+
+  app.put("/v1/admin/social/sms", admin, async (request) => {
+    const body = smsBody.parse(request.body);
+    await withWorkspace(pool, request.staff!.workspaceId, (tx) => connectSms(tx, actor(request), sms, body));
+    return overview(request);
+  });
+  app.delete("/v1/admin/social/sms", admin, async (request, reply) => {
+    await withWorkspace(pool, request.staff!.workspaceId, (tx) => disconnectSms(tx, actor(request)));
+    return reply.code(204).send();
+  });
+
+  // ---- Twilio calls us, form-encoded and signed over the address and the fields. ----
+  app.register(async (scope) => {
+    scope.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string", bodyLimit: 256 * 1024 }, (_request, body, done) =>
+      done(null, Object.fromEntries(new URLSearchParams(String(body)))),
+    );
+    const admit = async (request: FastifyRequest, path: "inbound" | "status") => {
+      const { workspace } = workspaceParams.parse(request.params);
+      const params = (request.body && typeof request.body === "object" ? request.body : {}) as Record<string, string>;
+      const query = request.url.includes("?") ? request.url.slice(request.url.indexOf("?")) : "";
+      const url = `${path === "inbound" ? smsInboundUrl(config.publicApiUrl, workspace) : `${config.publicApiUrl}/v1/sms/${workspace}/status`}${query}`;
+      const connection = await fromTwilio(pool, config.secretsKey, workspace, url, params, request.headers["x-twilio-signature"] as string | undefined);
+      if (!connection) throw unauthorized("That request is not signed by Twilio for this workspace.");
+      return { workspace, params, connection };
+    };
+    // An empty answer: we reply from the desk, not automatically.
+    scope.post("/v1/sms/:workspace/inbound", async (request, reply) => {
+      const { workspace, params, connection } = await admit(request, "inbound");
+      await smsInbound(pool, sms, store, workspace, connection, params);
+      return reply.type("text/xml").send("<Response/>");
+    });
+    scope.post("/v1/sms/:workspace/status", async (request, reply) => {
+      const { workspace, params } = await admit(request, "status");
+      await smsStatus(pool, workspace, params);
+      return reply.code(204).send();
+    });
   });
 
   // ---- Meta and Telegram call us. Meta's body is kept as sent: the signature is over those bytes. ----

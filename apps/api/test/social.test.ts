@@ -237,7 +237,7 @@ describe("Messenger and Instagram", () => {
     await ownerPool.query("UPDATE social_messages SET created_at = now() - interval '2 days' WHERE contact_id = $1 AND direction = 'in'", [contactId]);
     sent = await reply(a, ticketId, "Following up.");
     assert.equal(sent.sends[0]!.body!.messaging_type, "MESSAGE_TAG");
-    assert.equal(sent.sends[0]!.body!.tag, "HUMAN_AGENT");
+    assert.equal((sent.sends[0]!.body as Record<string, unknown>).tag, "HUMAN_AGENT");
 
     await ownerPool.query("UPDATE social_messages SET created_at = now() - interval '8 days' WHERE contact_id = $1 AND direction = 'in'", [contactId]);
     sent = await reply(a, ticketId, "Still there?");

@@ -92,7 +92,7 @@ export async function socialOverview(tx: Tx, options: Pick<SocialOptions, "publi
   );
   const applications = await tx.query<{ id: string; name: string }>("SELECT id, name FROM applications WHERE slug <> 'employee-portal' ORDER BY created_at");
   const zero = { received: 0, sent: 0, failed: 0 };
-  const last30 = Object.fromEntries((["messenger", "instagram", "telegram"] as const).map((channel) => {
+  const last30 = Object.fromEntries((["messenger", "instagram", "telegram", "sms"] as const).map((channel) => {
     const row = counts.rows.find((entry) => entry.channel === channel);
     return [channel, row ? { received: row.received, sent: row.sent, failed: row.failed } : zero];
   }));
@@ -232,7 +232,7 @@ export async function disconnectTelegram(tx: Tx, actor: Actor, options: SocialOp
 // Messages in
 // ---------------------------------------------------------------------------
 
-interface Incoming {
+export interface Incoming {
   channel: SocialChannel;
   externalUserId: string;
   name: string | null;
@@ -247,20 +247,32 @@ interface Incoming {
 
 type Ticket = TicketState & { id: string };
 
-/** One customer message on Messenger, Instagram or Telegram. True when it was taken. */
-async function takeChannelMessage(pool: Pool, store: ObjectStore, workspaceId: string, applicationId: string, incoming: Incoming): Promise<boolean> {
+/**
+ * One customer message on Messenger, Instagram, Telegram or SMS. True when it
+ * was taken. A texter is known by their phone number, like a WhatsApp
+ * customer; the others by the channel's own ID.
+ */
+export async function takeChannelMessage(pool: Pool, store: ObjectStore, workspaceId: string, applicationId: string, incoming: Incoming): Promise<boolean> {
   return withWorkspace(pool, workspaceId, async (tx) => {
     await tx.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`social:${workspaceId}:${incoming.channel}:${incoming.externalUserId}`]);
     const seen = await tx.query("SELECT 1 FROM social_messages WHERE channel = $1 AND external_message_id = $2", [incoming.channel, incoming.messageId]);
     if (seen.rowCount) return false;
 
+    const byPhone = incoming.channel === "sms";
     let contact = (await tx.query<{ id: string; erased: boolean; display_name: string | null }>(
-      `SELECT c.id, (c.erased_at IS NOT NULL) AS erased, c.display_name FROM channel_identities i
-         JOIN contacts c ON c.workspace_id = i.workspace_id AND c.id = i.contact_id
-        WHERE i.channel = $1 AND i.external_id = $2`,
-      [incoming.channel, incoming.externalUserId],
+      byPhone
+        ? "SELECT c.id, (c.erased_at IS NOT NULL) AS erased, c.display_name FROM contacts c WHERE c.phone = $1 AND $2::text = 'sms'"
+        : `SELECT c.id, (c.erased_at IS NOT NULL) AS erased, c.display_name FROM channel_identities i
+             JOIN contacts c ON c.workspace_id = i.workspace_id AND c.id = i.contact_id
+            WHERE i.external_id = $1 AND i.channel = $2`,
+      [incoming.externalUserId, incoming.channel],
     )).rows[0];
-    if (!contact) {
+    if (!contact && byPhone) {
+      contact = (await tx.query<{ id: string; erased: boolean; display_name: string | null }>(
+        "INSERT INTO contacts (workspace_id, display_name, phone) VALUES ($1, $2, $3) RETURNING id, false AS erased, display_name",
+        [workspaceId, incoming.name, incoming.externalUserId],
+      )).rows[0]!;
+    } else if (!contact) {
       contact = (await tx.query<{ id: string; erased: boolean; display_name: string | null }>(
         "INSERT INTO contacts (workspace_id, display_name) VALUES ($1, $2) RETURNING id, false AS erased, display_name",
         [workspaceId, incoming.name],
@@ -311,7 +323,7 @@ async function takeChannelMessage(pool: Pool, store: ObjectStore, workspaceId: s
       const environment = (await tx.query<{ id: string }>("SELECT id FROM environments WHERE application_id = $1 ORDER BY (name = 'production') DESC LIMIT 1", [applicationId])).rows[0];
       if (!environment) throw new Error("The channel's application has no environment");
       const firstLine = (incoming.body.split("\n").find((line) => line.trim()) ?? "").trim();
-      const words: Record<SocialChannel, string> = { messenger: "Messenger", instagram: "Instagram", telegram: "Telegram" };
+      const words: Record<SocialChannel, string> = { messenger: "Messenger", instagram: "Instagram", telegram: "Telegram", sms: "Text" };
       const subject = firstLine && !firstLine.startsWith("(")
         ? firstLine.length > 80 ? `${firstLine.slice(0, 77)}...` : firstLine
         : `${words[incoming.channel]} message from ${contact.display_name ?? incoming.name ?? incoming.handle ?? "a customer"}`;
@@ -336,7 +348,8 @@ async function takeChannelMessage(pool: Pool, store: ObjectStore, workspaceId: s
        VALUES ($1, $2, $3, 'in', $4, $5, $6, 'received')`,
       [workspaceId, incoming.channel, incoming.messageId, contact.id, ticketId, messageId],
     );
-    await tx.query(`UPDATE ${incoming.channel === "telegram" ? "telegram_connections" : "meta_page_connections"} SET last_inbound_at = now()`);
+    const connection = incoming.channel === "telegram" ? "telegram_connections" : incoming.channel === "sms" ? "sms_connections" : "meta_page_connections";
+    await tx.query(`UPDATE ${connection} SET last_inbound_at = now()`);
     return true;
   });
 }
