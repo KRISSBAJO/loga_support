@@ -1,6 +1,6 @@
+import {RelayLoading} from "./RelayLoading";
 import React, { useEffect, useRef, useState } from "react";
-import {NotificationPreferences} from "./NotificationPreferences";
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { AppState, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { ApiError, type Profile } from "./agentApi";
 import { disablePush, enablePush, phonePushEnabled } from "./mobilePush";
 
@@ -58,7 +58,7 @@ export function PhoneNotificationSetting({ origin, profile }: { origin:string; p
         <Text style={styles.description}>Mentions and workspace alerts on this phone.</Text>
       </View>
       {enabled === undefined && !message
-        ? <ActivityIndicator accessibilityLabel="Checking notifications" color="#705484"/>
+        ? <RelayLoading size="inline" compact label="Checking notifications"/>
         : <Switch accessibilityLabel="Allow notifications on this phone" value={enabled ?? false}
             disabled={busy || enabled === undefined} onValueChange={change}
             trackColor={{false:"#DBD6DC",true:"#8465AB"}}/>}
@@ -69,12 +69,11 @@ export function PhoneNotificationSetting({ origin, profile }: { origin:string; p
         <Text style={styles.retry}>Check again</Text>
       </Pressable>}
     </View>}
-    <NotificationPreferences key={profile.membership_id} origin={origin} readOnly={!!profile.support||profile.demo||profile.billing.paused}/>
   </View>;
 }
 
 const styles = StyleSheet.create({
-  section:{paddingHorizontal:18,paddingTop:18,paddingBottom:22},
+  section:{paddingTop:14,paddingBottom:18},
   row:{flexDirection:"row",alignItems:"center",gap:16,padding:16,backgroundColor:"#FFFFFF",borderRadius:16,borderWidth:StyleSheet.hairlineWidth,borderColor:"#DDD8DD"},
   copy:{flex:1,gap:5},
   label:{fontSize:17,fontWeight:"600",color:"#302732"},

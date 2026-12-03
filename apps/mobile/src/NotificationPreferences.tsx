@@ -1,9 +1,10 @@
+import {RelayLoading} from "./RelayLoading";
 import React, {useEffect,useRef,useState} from "react";
 import {Switch,Text,View} from "react-native";
 import {request} from "./agentApi";
 import {Action,Field,ui} from "./WorkspaceFeeds";
 
-type Settings={quiet_from:string|null;quiet_to:string|null;timezone:string;urgent_breaks_quiet:boolean;dnd_now:boolean;dnd_until:string|null};
+type Settings={my_timezone:string|null;clock:string;quiet_from:string|null;quiet_to:string|null;timezone:string;urgent_breaks_quiet:boolean;dnd_now:boolean;dnd_until:string|null};
 type Delivery={route:string;status:string;reason:string|null;device_label?:string};
 type Notice={id:string;title:string;opened_at:string|null;deliveries:Delivery[]};
 function describe(d:Delivery) {
@@ -13,12 +14,14 @@ export function NotificationPreferences({origin,readOnly}:{origin:string;readOnl
   const [settings,setSettings]=useState<Settings>(),[from,setFrom]=useState(""),[to,setTo]=useState("");
   const [error,setError]=useState(""),[busy,setBusy]=useState(false),[revision,reload]=useState(0);
   const [recent,setRecent]=useState<Notice[]>(),[test,setTest]=useState<Delivery[]>();
+  const [zone,setZone]=useState("");
+  const deviceZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const action=useRef<AbortController|null>(null);
   useEffect(()=>{
     const controller=new AbortController();
     request<Settings>(origin,"staff/notifications/settings",controller.signal).then(s=>{
       if(!s||controller.signal.aborted)return;
-      setSettings(s);setFrom(s.quiet_from??"");setTo(s.quiet_to??"");setError("");
+      setSettings(s);setZone(s.my_timezone??"");setFrom(s.quiet_from??"");setTo(s.quiet_to??"");setError("");
     }).catch(e=>{if(!controller.signal.aborted)setError(e.message);});
     return ()=>{controller.abort();action.current?.abort();};
   },[origin,revision]);
@@ -33,6 +36,7 @@ export function NotificationPreferences({origin,readOnly}:{origin:string;readOnl
       const s=await request<Settings>(origin,"staff/notifications/settings",signal,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(changes)});
       if(s&&!signal.aborted){
         setSettings(s);
+        if("my_timezone" in changes)setZone(s.my_timezone??"");
         if("quiet_from" in changes){setFrom(s.quiet_from??"");setTo(s.quiet_to??"");}
       }
     });
@@ -42,8 +46,15 @@ export function NotificationPreferences({origin,readOnly}:{origin:string;readOnl
   const locked=busy||readOnly;
   return <View style={ui.section}>
     {!!error && <Text accessibilityRole="alert">{error}</Text>}
-    {!settings && <Action label="Reload notification settings" press={()=>reload(n=>n+1)}/>}
-    {settings && <><View style={ui.group}><Text style={ui.main}>Quiet hours</Text><Text style={ui.meta}>Workspace time · {settings.timezone}</Text>
+    {!settings && !error && <RelayLoading/>}
+    {!settings && !!error && <Action label="Reload notification settings" press={()=>reload(n=>n+1)}/>}
+    {settings && <><View style={ui.group}><Text style={ui.main}>Your time zone</Text>
+      <Text style={ui.meta}>Calendar, quiet hours and morning summary · {settings.clock}</Text>
+      <Field label="Time zone, e.g. America/Chicago" value={zone} change={setZone} max={64}/>
+      <View style={ui.actions}><Action label="Save time zone" disabled={locked||!zone.trim()||zone.trim()===settings.my_timezone} press={()=>save({my_timezone:zone.trim()})}/>
+      <Action label={"Use device · "+deviceZone} disabled={locked||settings.my_timezone===deviceZone} press={()=>save({my_timezone:deviceZone})}/>
+      <Action label="Use desk time" disabled={locked||!settings.my_timezone} press={()=>save({my_timezone:null})}/></View>
+    </View><View style={ui.group}><Text style={ui.main}>Quiet hours</Text><Text style={ui.meta}>Your clock · {settings.clock}</Text>
       <Field label="Start (HH:MM)" value={from} change={setFrom} max={5}/><Field label="End (HH:MM)" value={to} change={setTo} max={5}/>
       <View style={ui.actions}><Action label="Save hours" disabled={locked||!valid} press={()=>save({quiet_from:from||null,quiet_to:to||null})}/>
       <Action label="Clear hours" disabled={locked} press={()=>save({quiet_from:null,quiet_to:null})}/></View>

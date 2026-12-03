@@ -1,3 +1,4 @@
+import {RelayLoading} from "./RelayLoading";
 import React, { useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Brand } from "./Brand";
@@ -6,8 +7,8 @@ import { request } from "./agentApi";
 type Options = { form_token: string; terms_url: string | null; privacy_url: string | null };
 const sizes = ["1-9", "10-49", "50-99", "100-249", "250-499", "500-999", "1000-4999", "5000+"];
 const titles = ["What's your work email?", "What's your name?", "What is your company called?", "How large is your company?", "Who will you support?", "Review your workspace"];
-export function AuthButton({ label, onPress, disabled, secondary }: { label: string; onPress: () => void; disabled?: boolean; secondary?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled:!!disabled}} disabled={disabled} onPress={onPress} style={[auth.button,secondary && auth.secondary,disabled && {opacity:.5}]}><Text style={auth.label}>{label}</Text></Pressable>;
+export function AuthButton({ label, onPress, disabled, secondary, pending }: { label: string; onPress: () => void; disabled?: boolean; secondary?: boolean; pending?:string }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{disabled:!!disabled}} disabled={disabled} onPress={onPress} style={[auth.button,secondary && auth.secondary,disabled && {opacity:.5}]}>{pending?<RelayLoading size="inline" inverse={!secondary} label={pending}/>:<Text style={[auth.label,secondary && auth.secondaryLabel]}>{label}</Text>}</Pressable>;
 }
 export const validEmail = (email:string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 export function Register({origin,back}:{origin:string;back:()=>void}) {
@@ -21,17 +22,26 @@ export function Register({origin,back}:{origin:string;back:()=>void}) {
   }
   const ready=[validEmail(email),!!(first.trim()&&last.trim()),!!company.trim(),!!size,!!use,!!options&&(!options.terms_url||terms)][step];
   const field=(label:string,value:string,change:(s:string)=>void,isEmail=false)=><View key={label}><Text>{label}</Text><TextInput accessibilityLabel={label} style={auth.field} value={value} onChangeText={change} keyboardType={isEmail?"email-address":"default"} autoCapitalize={isEmail?"none":"words"}/></View>;
+  function choices(values:string[],selected:string,choose:(value:string)=>void,label:string) {
+    return <View accessibilityRole="radiogroup" accessibilityLabel={label} style={auth.choices}>
+      {values.map(value=><Pressable key={value} accessibilityRole="radio" accessibilityState={{checked:value===selected}}
+        onPress={()=>choose(value)} style={[auth.choice,value===selected&&auth.chosen]}>
+        <Text style={auth.secondaryLabel}>{value==="both"?"Both":value.charAt(0).toUpperCase()+value.slice(1)}</Text>
+      </Pressable>)}
+    </View>;
+  }
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={auth.container}><View style={auth.panel}><Brand/>
     {step<6&&<Text>Step {step+1} of 6</Text>}<Text accessibilityRole="header" style={auth.title}>{titles[step]??"Check your email"}</Text>
     {step===0&&field("Work email",email,setEmail,true)}
     {step===1&&<>{field("First name",first,setFirst)}{field("Last name",last,setLast)}</>}
     {step===2&&field("Company name",company,setCompany)}
-    {step===3&&sizes.map(v=><AuthButton key={v} label={v} secondary={size!==v} onPress={()=>setSize(v)}/>)}
-    {step===4&&["customers","employees","both"].map(v=><AuthButton key={v} label={v} secondary={use!==v} onPress={()=>setUse(v)}/>)}
+    {step===3&&choices(sizes,size,setSize,"Company size")}
+    {step===4&&choices(["customers","employees","both"],use,setUse,"Support audience")}
     {step===5&&<><Text>{first} {last} · {email}</Text><Text>{company} · {size} people · {use}</Text>{options?.terms_url&&<><AuthButton secondary label="Read terms" onPress={()=>void Linking.openURL(options.terms_url!).catch(()=>setError("Unable to open terms."))}/><AuthButton label={terms?"Terms accepted":"Accept terms"} secondary={!terms} onPress={()=>setTerms(!terms)}/></>}{options?.privacy_url&&<AuthButton secondary label="Privacy policy" onPress={()=>void Linking.openURL(options.privacy_url!).catch(()=>setError("Unable to open privacy policy."))}/>}</>}
-    {step===6?<><Text>Open the verification email for {email} to finish creating your workspace, then sign in here.</Text><AuthButton secondary label={resent?"Email requested again":"Resend verification email"} disabled={busy||resent} onPress={()=>void submit(true)}/></>:<AuthButton label={step===5?"Create workspace":"Continue"} disabled={busy||!ready} onPress={()=>step===5?void submit():go(step+1)}/>}
+    {step===5 && !options && !error && <RelayLoading/>}
+    {step===6?<><Text>Open the verification email for {email} to finish creating your workspace, then sign in here.</Text><AuthButton pending={busy?"Requesting email":undefined} secondary label={resent?"Email requested again":"Resend verification email"} disabled={busy||resent} onPress={()=>void submit(true)}/></>:<AuthButton pending={busy?"Creating workspace":undefined} label={step===5?"Create workspace":"Continue"} disabled={busy||!ready} onPress={()=>step===5?void submit():go(step+1)}/>}
     {!!error&&<Text accessibilityRole="alert">{error}</Text>}{!options&&!!error&&<AuthButton label="Retry registration" onPress={()=>retry(attempt+1)}/>}
     <AuthButton secondary disabled={busy} label={step===0||step===6?"Back to sign in":"Back"} onPress={()=>step===0||step===6?back():go(step-1)}/>
   </View></ScrollView>
 }
-export const auth=StyleSheet.create({container:{flexGrow:1,backgroundColor:"white",padding:24,alignItems:"center"},panel:{width:"100%",maxWidth:448,gap:18,paddingVertical:32},title:{fontSize:30,fontWeight:"700",color:"#17141B"},button:{backgroundColor:"#C6A8FA",borderRadius:15,padding:14,minHeight:48,alignItems:"center"},label:{fontWeight:"600",color:"#201827"},secondary:{backgroundColor:"#F6F3F8"},field:{marginTop:6,minHeight:48,borderWidth:1,borderColor:"#817888",borderRadius:8,paddingHorizontal:12,color:"#151218",backgroundColor:"white"}});
+export const auth=StyleSheet.create({container:{flexGrow:1,backgroundColor:"white",padding:24,alignItems:"center"},panel:{width:"100%",maxWidth:448,gap:18,paddingVertical:32},title:{fontSize:30,fontWeight:"700",color:"#17141B"},button:{backgroundColor:"#29252D",borderRadius:15,padding:14,minHeight:48,alignItems:"center"},label:{fontWeight:"600",fontSize:16,color:"white"},secondaryLabel:{color:"#302A35"},choices:{flexDirection:"row",flexWrap:"wrap",gap:8},choice:{minHeight:44,minWidth:76,paddingHorizontal:16,justifyContent:"center",alignItems:"center",borderWidth:1,borderColor:"#D9D5DC",borderRadius:15},chosen:{backgroundColor:"#EFEBF6",borderColor:"#795D92"},secondary:{backgroundColor:"#F6F3F8"},field:{marginTop:6,minHeight:48,borderWidth:1,borderColor:"#817888",borderRadius:8,paddingHorizontal:12,color:"#151218",backgroundColor:"white"}});

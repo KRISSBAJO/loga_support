@@ -120,9 +120,19 @@ test("an agent signs in, opens a genuinely assigned ticket and follows a mention
       assert.equal(notes.length, 1);
       assert.equal(notes[0].visibility, "internal");
     }
-    await client.post("tickets/"+id+"/messages",{body:"We have the details",visibility:"public"});
+    const publicReply={body:"We have the details",visibility:"public",attachment_ids:[]};
+    const publicKey=randomUUID();
+    globalThis.fetch=async (...args)=>{
+      const accepted=await connected(...args);
+      assert.equal(accepted.status,201);
+      throw new TypeError("Cellular response lost");
+    };
+    try{await assert.rejects(client.post(path,publicReply,publicKey),/response lost/);}
+    finally{globalThis.fetch=connected;}
+    await client.post(path,publicReply,publicKey);
     const detail=await loadPage(client,{screen:"Ticket",id,desk:"customer"});
     assert.ok(detail.kind==="ticket" && detail.ticket.waiting_on==="customer" && detail.ticket.messages.some(m=>m.visibility==="internal"));
+    assert.equal(detail.ticket.messages.filter(m=>m.visibility==="public"&&m.body===publicReply.body).length,1);
     const activity=await loadPage(client,{screen:"Activity"});
     assert.ok(activity.kind==="activity" && activity.items.some(a=>a.where?.type==="channel" && a.where.thread_id===post.id));
     await client.post("channels/"+ch.id+"/posts",{body:"Received",parent_id:post.id});
@@ -145,6 +155,37 @@ test("an agent signs in, opens a genuinely assigned ticket and follows a mention
     const unrelated=await loadPage(client,{screen:"Customer history",desk:"customer",contactId:randomUUID()});
     assert.ok(unrelated.kind==="search" && !unrelated.tickets.length);
     await request(origin,"staff/sessions",signal,{method:"DELETE"});
+    await assert.rejects(loadPage(client,{screen:"Inbox"}),{status:401});
+
+    // Exercise the native API contract independently of the browser cookie jar.
+    const session=await request<{token:string}>(origin,"staff/app-sessions",signal,{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:agent,password,workspace:slug})
+    });
+    assert.ok(session?.token.startsWith("lxp_st_"));
+    globalThis.fetch=(url,options)=>{
+      const headers=new Headers(options?.headers);
+      headers.set("Authorization","Bearer "+session.token);
+      return nativeFetch(url,{...options,headers,credentials:"omit"});
+    };
+    const members={member_ids:[fixture.memberships[peer]]};
+    const dm=await client.post("direct",members) as {id:string;label:string;kind:string};
+    assert.equal(dm.kind,"direct");
+    assert.equal(dm.label,"Peer");
+    assert.equal((await client.post("direct",members) as {id:string}).id,dm.id);
+    const message=await client.post("channels/"+dm.id+"/posts",{body:"Can you review?",ticket_id:id}) as {id:string};
+    const postPath="posts/"+message.id;
+    const reaction=await client.post(postPath+"/reactions",{emoji:"👍",on:true}) as {reactions:{mine:boolean;count:number}[]};
+    assert.equal(reaction.reactions[0]?.mine,true);
+    assert.equal(reaction.reactions[0]?.count,1);
+    await client.post(postPath+"/reactions",{emoji:"👍",on:false});
+    await client.mutate("PATCH",postPath,{body:"Review complete"});
+    await client.mutate("PATCH",postPath,{ticket_id:null});
+    const updated=await loadPage(client,{screen:"Thread",id:message.id,channel:dm.label});
+    assert.ok(updated.kind==="posts" && updated.posts[0]?.body==="Review complete");
+    assert.equal(updated.posts[0]?.record,null);
+    assert.deepEqual(updated.posts[0]?.reactions,[]);
+    await client.mutate("PUT","channels/"+dm.id+"/notify",{notify:"none"});
+    await request(origin,"staff/app-sessions",signal,{method:"DELETE"});
     await assert.rejects(loadPage(client,{screen:"Inbox"}),{status:401});
   } finally {
     globalThis.fetch=nativeFetch;

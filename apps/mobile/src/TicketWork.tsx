@@ -1,3 +1,4 @@
+import {RelayLoading} from "./RelayLoading";
 import React, {useState} from "react";
 import {Linking, Pressable, StyleSheet, Text, TextInput, View} from "react-native";
 import {getDocumentAsync} from "expo-document-picker";
@@ -11,13 +12,13 @@ export function Tool({label,press,disabled}:{label:string;press:()=>void;disable
 }
 export const scanLabel = (file:FileInfo) => ({pending:"Scanning",clean:"Ready",quarantined:"Blocked"})[file.scan_status];
 
-export function TicketContext({ticket,canWork,ai,run,busy,portal}:{ticket:TicketDetail;canWork:boolean;ai:boolean;portal?:string}&Actions) {
+export function TicketContext({ticket,canWork,ai,run,busy,portal,openOrganization}:{openOrganization:(id:string)=>void;ticket:TicketDetail;canWork:boolean;ai:boolean;portal?:string}&Actions) {
   const [task,setTask]=useState("");
   const [summary,setSummary]=useState("");
   const employee=ticket.employee;
   return <View style={s.group}>
-    <Text style={s.heading}>{ticket.customer_name}</Text>
-    {ticket.organization && <Text>{ticket.organization.name} · {ticket.organization.other_open} other open requests</Text>}
+    <Text style={s.heading}>{ticket.customer_name || ticket.customer_email || "Customer"}</Text>
+    {ticket.organization && <Tool label={ticket.organization.name+" · "+ticket.organization.other_open+" other open requests"} press={()=>openOrganization(ticket.organization!.id)}/>}
     {!!ticket.organization?.notes && <Text>{ticket.organization.notes}</Text>}
     {!!ticket.verified_context?.fields.length && <View style={s.group}>
       <Text style={s.heading}>{ticket.application_name ?? "Application"} facts</Text>
@@ -51,6 +52,7 @@ export function ReplyTools({id,origin,desk,signal,ai,publicReply,files,onFiles,i
   const [articles,setArticles]=useState<Article[]>([]);
   const [query,setQuery]=useState("");
   const [progress,setProgress]=useState("");
+  const [uploadIssue,setUploadIssue]=useState("");
   async function check(c:Client,file:FileInfo):Promise<FileInfo> {
     try {await c.read("attachments/"+file.id+"/link");return {...file,scan_status:"clean"};}
     catch(e){if(e instanceof ApiError && e.code==="attachment_quarantined") return {...file,scan_status:"quarantined"};
@@ -63,6 +65,7 @@ export function ReplyTools({id,origin,desk,signal,ai,publicReply,files,onFiles,i
       {ai && publicReply && <Tool label="Suggest reply" disabled={busy} press={()=>run(async c=>{const a=await c.post("tickets/"+id+"/ai/draft",{}) as {text:string};insert(a.text);})}/>}
       <Tool label="Attach file" disabled={busy||files.length>=5} press={()=>run(async()=>{
         const uploadSignal=signal();
+        setUploadIssue("");
         const picked=await getDocumentAsync({copyToCacheDirectory:true,multiple:false,base64:false});
         if(picked.canceled || uploadSignal.aborted) return;
         const asset=picked.assets[0];
@@ -74,10 +77,14 @@ export function ReplyTools({id,origin,desk,signal,ai,publicReply,files,onFiles,i
             method:"POST",headers:{"Content-Type":"application/octet-stream","x-desk":desk},body});
           if(!uploaded) throw new Error("Upload did not return a file.");
           onFiles([...files,uploaded]);
+        } catch(error){
+          if(!uploadSignal.aborted)setUploadIssue(asset.name+" was not added to this draft. Choose the file again to retry.");
+          throw error;
         } finally {setProgress("");}
       })}/>
     </View>
-    {!!progress && <Text accessibilityLiveRegion="polite">{progress}</Text>}
+    {!!progress && <RelayLoading size="inline" label={progress}/>}
+    {!!uploadIssue && <Text accessibilityRole="alert">{uploadIssue}</Text>}
     {files.map(f=><View key={f.id}><Text>{f.filename} · {scanLabel(f)}</Text>
       <Tool label={"Remove "+f.filename} disabled={busy} press={()=>onFiles(files.filter(item=>item.id!==f.id))}/></View>)}
     {files.some(f=>f.scan_status==="pending") && <Tool label="Check scan status" disabled={busy} press={()=>run(async c=>{

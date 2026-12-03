@@ -1,4 +1,5 @@
-import { Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
+import { notificationReply, reserveReply, sendNotificationReply } from "./notificationReply";
 import { ApiError, request, type Profile } from "./agentApi";
 import { resolvePushTap } from "./resolvePushTap";
 import { agentClient, type Route } from "./liveData";
@@ -67,11 +68,11 @@ async function register(origin:string, profile:Profile, signal:AbortSignal, prom
   if (prior && prior.id !== device.id) await request(origin,"staff/devices/"+encodeURIComponent(prior.id),signal,{method:"DELETE"});
 }
 
-export function disablePush(origin:string, membership:string, signal:AbortSignal, signingOut=false) {
+export function disablePush(origin:string, membership:string, signal:AbortSignal) {
   return withDeviceLock(async () => {
   if (Platform.OS === "web") return;
   const store = await import("expo-secure-store");
-  if (!signingOut) await store.deleteItemAsync("logarelay.push.allow." + membership);
+    await store.deleteItemAsync("logarelay.push.allow." + membership);
   const device = await savedDevice();
   if (!device || device.origin !== origin || device.membership !== membership) return;
   await request(origin,"staff/devices/"+encodeURIComponent(device.id),signal,{method:"DELETE"});
@@ -79,18 +80,122 @@ export function disablePush(origin:string, membership:string, signal:AbortSignal
   });
 }
 
+let foregroundActivity: ((tag:string)=>void) | undefined;
+
+// Register outside React so an action delivered while the desk is unmounted
+// can complete using the device's current session.
+export async function listenForNotificationActions(origin:string) {
+  if (Platform.OS==="web") return;
+  const notifications=await import("expo-notifications");
+  const inFlight=new Set<string>();
+  async function handle(response:import("expo-notifications").NotificationResponse|null) {
+    if (response?.actionIdentifier === "reply") {
+      const message = response.notification.request;
+      if (inFlight.has(message.identifier)) return;
+      inFlight.add(message.identifier);
+      try {
+        const reply = notificationReply(response);
+        const signal = new AbortController().signal;
+        const device = await savedDevice();
+        if (!reply || !device || device.origin !== origin) return;
+        const profile = await request<Profile>(origin,"staff/me",signal);
+        if (!profile || profile.membership_id !== device.membership) return;
+        const store = await import("expo-secure-store");
+        const key = "logarelay.reply." + device.membership;
+        const reserved = await reserveReply(reply.id, () => store.getItemAsync(key), value => store.setItemAsync(key,value));
+        const clearResponse = () => {
+          const last = notifications.getLastNotificationResponse();
+          if (last?.actionIdentifier === "reply" && last.notification.request.identifier === message.identifier)
+            notifications.clearLastNotificationResponse();
+        };
+        if (!reserved) { clearResponse(); return; }
+        let outcome;
+        try {
+          outcome = await sendNotificationReply(() => request(origin,"agent/activity/"+reply.id+"/reply",signal,{
+            method:"POST", headers:{"Content-Type":"application/json","x-desk":profile.desk},
+            body:JSON.stringify({body:reply.body}),
+          },201));
+        } catch {
+          outcome = "unconfirmed";
+        }
+        if (outcome !== "sent") {
+          const tag = "activity-" + reply.id;
+          const title = outcome === "desk" ? "Open LogaRelay to reply" : "Check reply delivery in LogaRelay";
+          if (foregroundActivity && AppState.currentState === "active") {
+            Alert.alert(title, undefined, [{text:"Close"},{text:"Open conversation",onPress:()=>foregroundActivity?.(tag)}]);
+          } else {
+            await notifications.scheduleNotificationAsync({content:{title,data:{tag}},trigger:null});
+          }
+        }
+        if (outcome !== "unconfirmed") await notifications.dismissNotificationAsync(message.identifier);
+        clearResponse();
+        if (outcome === "sent") {
+          const counts = await agentClient(origin,profile.desk,signal).read<{unread:number}>("activity/unread");
+          if (Number.isInteger(counts.unread) && counts.unread >= 0) await notifications.setBadgeCountAsync(counts.unread);
+        }
+      } finally { inFlight.delete(message.identifier); }
+      return;
+    }
+    if(response?.actionIdentifier!=="acknowledge")return;
+    const message=response.notification.request;
+    const id=message.content.data?.alert_id;
+    if(message.content.categoryIdentifier!=="alert" || typeof id!=="string" || !id || inFlight.has(message.identifier))return;
+    inFlight.add(message.identifier);
+    try {
+      const signal=new AbortController().signal;
+      const device=await savedDevice();
+      if(!device || device.origin!==origin)return;
+      const me=await request<Profile>(origin,"staff/me",signal);
+      if(!me || me.membership_id!==device.membership)return;
+      await agentClient(origin,me.desk,signal).post("alerts/"+encodeURIComponent(id)+"/acknowledge",{acknowledged:true});
+      if(notifications.getLastNotificationResponse()?.notification.request.identifier===message.identifier)
+        notifications.clearLastNotificationResponse();
+    } finally { inFlight.delete(message.identifier); }
+  }
+  const receive=(response:import("expo-notifications").NotificationResponse|null)=>{
+    void handle(response).catch(()=>{/* Retain the OS response for retry on launch. */});
+  };
+  notifications.addNotificationResponseReceivedListener(receive);
+  receive(notifications.getLastNotificationResponse());
+  await notifications.setNotificationCategoryAsync("reply", [{
+    identifier:"reply", buttonTitle:"Reply to team",
+    textInput:{submitButtonTitle:"Send", placeholder:"Reply\u2026"},
+    options:{isAuthenticationRequired:true, opensAppToForeground:false},
+  }]);
+
+}
+
 export async function listenForPush(origin:string, profile:Profile, signal:AbortSignal, open:(route:Route)=>void) {
   if (Platform.OS === "web" || signal.aborted) return;
   const notifications = await import("expo-notifications");
   if (signal.aborted) return;
+  await notifications.setNotificationCategoryAsync("alert", [{
+    identifier:"acknowledge",buttonTitle:"Acknowledge",
+    options:{opensAppToForeground:false, isAuthenticationRequired:true},
+  }]);
+  if(signal.aborted)return;
+  const received=notifications.addNotificationReceivedListener(notification=>{
+    const count=notification.request.content.badge;
+    if(Platform.OS==="android" && typeof count==="number" && count>=0)
+      void notifications.setBadgeCountAsync(count).catch(()=>{});
+  });
+  signal.addEventListener("abort",()=>received.remove(),{once:true});
   const refresh = (token?:import("expo-notifications").DevicePushToken) =>
     withDeviceLock(() => register(origin,profile,signal,false,token)).catch(() => {});
   void refresh();
   const tokens = notifications.addPushTokenListener(token => { void refresh(token); });
   signal.addEventListener("abort",()=>tokens.remove(),{once:true});
+  const openActivity = (tag:string) => {
+    const client = agentClient(origin,profile.desk,signal);
+    void resolvePushTap(tag,cursor=>client.read("activity?limit=100"+(cursor ? "&before="+encodeURIComponent(cursor) : "")))
+      .then(target=>{if (!signal.aborted) open(target.route);})
+      .catch(()=>{if (!signal.aborted) open({screen:"Activity"});});
+  };
+  foregroundActivity = openActivity;
+  signal.addEventListener("abort",()=>{if (foregroundActivity === openActivity) foregroundActivity = undefined;},{once:true});
   const seen = new Set<string>();
   async function tapped(response: import("expo-notifications").NotificationResponse | null) {
-    if (!response || response.actionIdentifier !== notifications.DEFAULT_ACTION_IDENTIFIER || signal.aborted) return;
+    if (!response || response.actionIdentifier!==notifications.DEFAULT_ACTION_IDENTIFIER || signal.aborted)return;
     const message = response.notification.request;
     if (seen.has(message.identifier)) return;
     seen.add(message.identifier);

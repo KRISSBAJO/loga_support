@@ -290,7 +290,7 @@ function Desk() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      {apiOrigin !== undefined ? <SafeAreaView style={s.screen}><WorkspaceAccount origin={apiOrigin === "same-origin" ? "" : apiOrigin} /></SafeAreaView> : <Desk />}
+      {apiOrigin !== undefined ? <SafeAreaView style={[s.screen,{backgroundColor:"white"}]}><WorkspaceAccount origin={apiOrigin === "same-origin" ? "" : apiOrigin} /></SafeAreaView> : <Desk />}
     </SafeAreaProvider>
   );
 }

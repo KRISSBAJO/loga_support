@@ -1,3 +1,4 @@
+import {nativeSession,sessionToken,forgetToken} from "./sessionTransport";
 import {useEffect} from "react";
 import {AppState} from "react-native";
 import {fetch as streamFetch} from "expo/fetch";
@@ -16,7 +17,11 @@ export function useWorkspaceStream(origin:string, desk:string, update:(event:str
       if(disposed||current||AppState.currentState==="background"||AppState.currentState==="inactive")return;
       const ctrl=new AbortController();current=ctrl;
       try{
-        const res=await streamFetch(origin+"/v1/agent/stream?desk="+encodeURIComponent(desk),{credentials:"include",headers:{Accept:"text/event-stream"},signal:ctrl.signal});
+        const token=await sessionToken(origin);
+        const headers:Record<string,string>={Accept:"text/event-stream"};
+        if(token) headers.Authorization="Bearer "+token;
+        const res=await streamFetch(origin+"/v1/agent/stream?desk="+encodeURIComponent(desk),{credentials:nativeSession?"omit":"include",headers,signal:ctrl.signal});
+        if(res.status===401 && token && !ctrl.signal.aborted) await forgetToken(origin,token);
         if(!res.ok||!res.body||!res.headers.get("content-type")?.includes("text/event-stream"))return;
         const reader=res.body.getReader(), decoder=new TextDecoder();
         let buffer="";

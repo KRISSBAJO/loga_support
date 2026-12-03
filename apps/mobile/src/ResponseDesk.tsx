@@ -3,7 +3,7 @@ import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import type {Profile} from "./agentApi";
 import {Sheet} from "./FeedChrome";
 import {alertStates, type AlertState, type RecordDetail, type Route, type SearchHit} from "./liveData";
-import {Action, Field, ui, type Actions} from "./WorkspaceFeeds";
+import {Action, Field, SubmitAction, ui, type Actions} from "./WorkspaceFeeds";
 
 type ListRoute = Extract<Route,{screen:"Alerts"|"Incidents"}>;
 type Schedule = {id:string;name:string;on_call:{id:string;name:string}|null};
@@ -78,7 +78,7 @@ export function ResponseRecord({detail:r,screen,desk,profile,error,open,run,writ
     <Text accessibilityRole="header" style={styles.title}>{r.title}</Text>
     {!!r.summary && <Text style={ui.copy}>{r.summary}</Text>}
     <View style={styles.line}><Text style={ui.copy}>{alert?"Owner":"Lead"} · {(alert?r.owner_name:r.lead_name)??"Unassigned"}</Text>
-      {writable && <Action label="Change" disabled={busy} press={assign}/>}</View>
+      {writable && <Action label={alert?"Change owner":"Change lead"} disabled={busy} press={assign}/>}</View>
     <View style={ui.actions}>
       {alert && writable && r.status==="firing" && <>
         <Action selected={!r.acknowledged_at} disabled={busy} label={r.acknowledged_at?"Undo acknowledgement":"Acknowledge"} press={()=>run(async c=>{await c.post(path+"/acknowledge",{acknowledged:!r.acknowledged_at});})}/>
@@ -98,15 +98,16 @@ export function ResponseRecord({detail:r,screen,desk,profile,error,open,run,writ
     <View style={styles.line}><Text style={styles.heading}>Timeline</Text>{!alert && writable && <Action label="Post update" press={()=>{setReview(false);setPanel("update");}}/>}</View>
     {r.history?.map(h=><View key={h.id} style={ui.line}><Text style={ui.copy}>{h.kind}{h.actor?" · "+h.actor:""}</Text><Text style={ui.meta}>{new Date(h.occurred_at).toLocaleString()}</Text></View>)}
     {r.updates?.map(u=><View key={u.id} style={ui.line}><Text style={ui.meta}>{[u.author,u.audience,new Date(u.created_at).toLocaleString()].filter(Boolean).join(" · ")}</Text><Text style={ui.copy}>{u.body}</Text></View>)}
-    <Sheet title={panel==="assign"?(alert?"Choose owner":"Choose lead"):panel==="link"?"Link a request":panel==="incident"?"Create incident":panel==="close"?"Close this alert?":"Timeline update"} visible={panel!==null} close={()=>{if(!busy)setPanel(null);}}>
+    <Sheet title={panel==="assign"?(alert?"Choose owner":"Choose lead"):panel==="link"?"Link a request":panel==="incident"?"Create incident":panel==="close"?"Close this alert?":"Timeline update"} visible={panel!==null} close={()=>{if(!busy)setPanel(null);}} footer={panel==="update" ? (<SubmitAction label={audience==="team"?"Post team update":review?"Send customer update":"Review customer update"} disabled={busy||!writable||!body.trim()||(audience==="customers"&&!publicAllowed)}
+          press={()=>audience==="customers"&&!review?setReview(true):update()}/>) : undefined}>
       {!!error && <Text accessibilityRole="alert" style={ui.copy}>{error}</Text>}
       {panel==="assign" && <><Text style={styles.heading}>On call now</Text>
         {!coverage.length && <Text style={ui.meta}>No schedules configured.</Text>}
         {coverage.map(c=><Text key={c.id} style={ui.copy}>{c.name} · {c.on_call?.name??"No coverage"}</Text>)}
         <Field label="Find a responder" value={term} change={setTerm}/>{members.filter(m=>m.display_name.toLowerCase().includes(term.toLowerCase())).map(m=><Action key={m.id} label={m.display_name} disabled={busy||!writable} press={()=>choose(m.id)}/>)}
         <Action label="Leave unassigned" disabled={busy||!writable} press={()=>choose(null)}/></>}
-      {panel==="close" && <><Text style={ui.copy}>{r.title}</Text><Action label="Confirm closure" disabled={busy||!writable} press={()=>run(async c=>{await c.post(path+"/close",{});setPanel(null);})}/></>}
-      {panel==="incident" && <><Field label="Incident title" value={title} change={setTitle} max={200}/><Action label="Create and open" disabled={busy||!writable||!title.trim()} press={()=>run(async c=>{
+      {panel==="close" && <><Text style={ui.copy}>{r.title}</Text><SubmitAction label="Close alert" disabled={busy||!writable} press={()=>run(async c=>{await c.post(path+"/close",{});setPanel(null);})}/></>}
+      {panel==="incident" && <><Field label="Incident title" value={title} change={setTitle} max={200}/><SubmitAction label="Create incident" disabled={busy||!writable||!title.trim()} press={()=>run(async c=>{
         const incident=await c.post(path+"/incident",{title:title.trim()}) as {id:string};setPanel(null);open({screen:"Incident",id:incident.id,desk});
       })}/></>}
       {panel==="link" && <><Field label="Request title or reference" value={term} change={v=>{setTerm(v);setHits(undefined);}}/><Action label="Search requests" disabled={busy||term.trim().length<2}
@@ -115,12 +116,13 @@ export function ResponseRecord({detail:r,screen,desk,profile,error,open,run,writ
         {hits?.map(h=>h.open.kind==="request" && <Action key={h.id} label={"Link "+h.title} disabled={busy||!writable||r.linked?.some(t=>t.id===h.id)} press={()=>run(async c=>{
           if(h.open.kind==="request") await c.mutate("PUT",path+"/tickets/"+h.open.ticket_id,{});setPanel(null);
         })}/>)}</>}
-      {panel==="update" && <>{!review && <><Field label="Timeline update" value={body} change={setBody} max={5000}/>
+      {panel==="update" && <>{!review && <><Text style={ui.main}>Audience</Text>
         <View style={ui.actions}><Action label="Team only" selected={audience==="team"} press={()=>setAudience("team")}/>{publicAllowed && <Action label="Customers" selected={audience==="customers"} press={()=>setAudience("customers")}/>}</View>
+        <Text style={ui.meta}>{audience==="team"?"Only your team can read this update.":"This update goes to the linked open requests."}</Text>
+        <Field multiline label="Write an incident update" value={body} change={setBody} max={5000}/>
         <Text style={ui.meta}>Incident status</Text><View style={ui.actions}>{["","investigating","identified","monitoring","resolved"].map(v=><Action key={v} label={v||"Keep current"} selected={stage===v} press={()=>setStage(v)}/>)}</View></>}
         {review && <><Text style={ui.copy}>{body}</Text><Text style={ui.meta}>Send to {r.open_requests??0} linked open requests{stage?" · "+stage:""}</Text><Action label="Edit update" press={()=>setReview(false)}/></>}
-        <Action selected label={audience==="team"?"Post team update":review?"Send customer update":"Review customer update"} disabled={busy||!writable||!body.trim()||(audience==="customers"&&!publicAllowed)}
-          press={()=>audience==="customers"&&!review?setReview(true):update()}/></>}
+      </>}
     </Sheet>
   </View>;
 }

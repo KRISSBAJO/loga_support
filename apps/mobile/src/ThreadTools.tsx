@@ -17,8 +17,8 @@ export function LaterList({items,run,open,writable,busy}:{items:Reminder[]}&Acti
     }
     return <View style={ui.line} key={r.id}><Text style={ui.main}>{target?(r.subject||r.channel_name||r.alert_title||r.incident_title):"Item unavailable"}</Text>
       {target&&!!r.note&&<Text style={ui.copy}>{r.note}</Text>}<Text style={ui.meta}>{r.due_at?new Date(r.due_at).toLocaleString():"Saved for later"}</Text><View style={ui.actions}>
-      {target&&<Action label="Open" press={()=>target&&open(target)}/>}
-      {writable&&<><Action disabled={busy} label="In one hour" press={()=>run(async c=>{await c.mutate("PATCH","reminders/"+r.id,{due_at:later(1)});})}/><Action disabled={busy} label="Done" press={()=>run(async c=>{await c.mutate("PATCH","reminders/"+r.id,{done:true});})}/></>}
+      {target&&<Action label={"Open "+target.screen.toLowerCase()} press={()=>target&&open(target)}/>}
+      {writable&&<><Action disabled={busy} label="Snooze 1 hour" press={()=>run(async c=>{await c.mutate("PATCH","reminders/"+r.id,{due_at:later(1)});})}/><Action disabled={busy} label="Mark done" press={()=>run(async c=>{await c.mutate("PATCH","reminders/"+r.id,{done:true});})}/></>}
     </View></View>;
   })}</View>;
 }

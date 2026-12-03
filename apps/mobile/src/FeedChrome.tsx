@@ -2,7 +2,7 @@ import React from "react";
 import {KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {serif} from "./Editorial";
 
-export function Sheet({title,visible,close,children}:{title:string;visible:boolean;close:()=>void;children:React.ReactNode}){
+export function Sheet({title,visible,close,children,footer}:{footer?:React.ReactNode;title:string;visible:boolean;close:()=>void;children:React.ReactNode}){
   return <Modal transparent visible={visible} animationType="slide" onRequestClose={close}>
     <KeyboardAvoidingView style={s.overlay} behavior={Platform.OS==="ios"?"padding":undefined}>
       <Pressable accessible={false} onPress={close} style={StyleSheet.absoluteFill}/>
@@ -10,6 +10,7 @@ export function Sheet({title,visible,close,children}:{title:string;visible:boole
         <View style={s.handle}/>
         <View style={s.head}><Text accessibilityRole="header" style={s.sheetTitle}>{title}</Text><IconButton icon="close" label="Close" press={close}/></View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.sheetBody}>{children}</ScrollView>
+        {footer && <View style={s.footer}>{footer}</View>}
       </View>
     </KeyboardAvoidingView>
   </Modal>;
@@ -34,6 +35,7 @@ export const s=StyleSheet.create({
   sheet:{maxHeight:"86%",backgroundColor:"white",borderTopLeftRadius:24,borderTopRightRadius:24,paddingHorizontal:22,paddingTop:8,paddingBottom:26},
   handle:{width:34,height:4,borderRadius:3,backgroundColor:"#dbd7dc",alignSelf:"center",marginBottom:6},
   sheetBody:{gap:8,paddingVertical:12,paddingBottom:18},
+  footer:{paddingTop:10,borderTopWidth:StyleSheet.hairlineWidth,borderColor:"#DFDFE3"},
   sheetTitle:{fontSize:20,fontWeight:"600",flex:1,color:"#272329"},
   head:{flexDirection:"row",alignItems:"center",gap:4},
   heading:{flex:1,fontFamily:serif,fontSize:34,lineHeight:42,letterSpacing:-1.1,color:"#272329"},

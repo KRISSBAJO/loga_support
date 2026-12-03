@@ -18,7 +18,7 @@ export function QueueTag({ name, color, onPress }: { onPress?: () => void; name?
     ? QUEUE_COLORS[color as keyof typeof QUEUE_COLORS] : QUEUE_COLORS.slate;
   const tag = <View accessible accessibilityLabel={"Queue: " + name} style={[s.tag, { backgroundColor: tone.soft }]}>
     <View style={[s.dot, { backgroundColor: tone.dot }]} />
-    <Text numberOfLines={1} style={[s.name, { color: tone.ink }]}>{name}</Text>
+    <Text style={[s.name, { color: tone.ink }]}>{name}</Text>
   </View>;
   return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={"Open " + name + " queue"} onPress={onPress} style={{minHeight:44,justifyContent:"center",alignSelf:"flex-start"}}>{tag}</Pressable> : tag;
 }

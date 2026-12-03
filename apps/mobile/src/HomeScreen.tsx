@@ -1,3 +1,5 @@
+import { serif } from "./Editorial";
+import {channelLabel} from "./channelLabel";
 import { QueueTag } from "./QueueTag";
 import React from "react";
 import { Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -34,11 +36,13 @@ export type HomeSummary = {
   alerts: HomeAlert[];
   on_call: { me: { schedule_id: string; schedule_name: string; until: string }[]; others: { schedule_id: string; schedule_name: string; name: string | null; until: string }[] };
   activity: Activity[];
-  channels: { id: string; name: string; visibility: "workspace" | "private"; unread: number }[];
+  channels: { id: string; name: string; label?:string;kind?:string; visibility: "workspace" | "private"; unread: number }[];
   quiet: { dnd_now: boolean; dnd_until: string | null; quiet_now: boolean; quiet_to: string | null };
 };
 
 type Props = {
+  openCalendar?:()=>void;
+  openShift?:()=>void;
   summary: HomeSummary;
   /** Whether this person may change things now: not offline, not a demo, not paused. */
   canAct: boolean;
@@ -48,6 +52,7 @@ type Props = {
   openQueue?: (ticketId:string, teamId?:string|null) => void;
   openInbox: (view: "mine" | "unassigned") => void;
   openActivity: () => void;
+  openReports?: () => void;
   openActivityItem: (item: Activity) => void;
   openAlert: (id: string) => void;
   openAlerts?: () => void;
@@ -97,6 +102,7 @@ export function greeting(hour: number): string {
 export function activityLine(item: Pick<Activity, "kind" | "actors" | "events" | "where" | "note">): string {
   const who = item.actors.length > 1 ? `${item.actors[0]} and ${item.actors.length - 1} more` : (item.actors[0] ?? "Someone");
   const where = item.where;
+  if(where?.type==="channel" && where.direct) return (item.actors[0] || where.channel_name || who)+" sent you "+(item.events>1?item.events+" messages":"a message");
   const place = !where ? "something you can no longer open" : where.type === "channel" ? `#${where.channel_name}` : where.type === "ticket" ? where.subject : where.title;
   switch (item.kind) {
     case "mention":
@@ -194,16 +200,6 @@ export function HomeScreen(props: Props) {
   const tickets = filter === "unassigned" ? summary.unassigned : filter === "due"
     ? summary.next.filter(ticket => ticket.due === "overdue" || ticket.due === "soon")
     : summary.next;
-  const groups = new Map<string, HomeTicket[]>();
-  for (const ticket of tickets) {
-    const at = ticket.next_response_due_at ? new Date(ticket.next_response_due_at) : null;
-    const label = ticket.due === "overdue" ? "Overdue" : ticket.due === "soon" ? "Due within an hour"
-      : at ? (at.toDateString() === now.toDateString() ? "Later today" : "Upcoming") : "No deadline";
-    const group = groups.get(label) ?? [];
-    group.push(ticket);
-    groups.set(label, group);
-  }
-  const inboxCount = filter === "unassigned" ? counts.unassigned : counts.mine;
   const partial = filter === "unassigned" ? summary.partial?.unassignedMore : summary.partial?.mineMore;
   const empty = filter === "unassigned" ? "No unassigned requests." : filter === "due"
     ? "Nothing overdue or due in the next hour." : "No assigned requests waiting on your reply.";
@@ -217,7 +213,27 @@ export function HomeScreen(props: Props) {
         <Text style={s.subhello}>{summary.workspace.name} · {now.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}</Text>
       </View>
 
-      <View style={s.search}>
+      <View style={s.shortcuts}>
+        {[
+          { label: "Shift", action: props.openShift, icon: null },
+          { label: "Calendar", action: props.openCalendar, icon: null },
+          { label: "My inbox", action: () => props.openInbox("mine"), icon: require("./inbox.png") },
+          { label: "Alerts", action: props.openAlerts, icon: require("./notification-bell.png") },
+          { label: "Reports", action: props.openReports, icon: null },
+        ].map(({ label, action, icon }) => action && (
+          <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+            onPress={action} style={({ pressed }) => [s.shortcut, pressed && { opacity: 0.65 }]}>
+            <View style={[s.shortcutCircle, label === "Shift" && s.shiftCircle]}>
+              {label === "Calendar" ? <View style={{borderWidth:1.5,borderColor:"#514955",borderRadius:3,width:19,height:18,alignItems:"center",justifyContent:"center",borderTopWidth:4}}><Text style={{fontSize:9,fontWeight:"700"}}>{new Date().getDate()}</Text></View> : icon ? <Image accessible={false} source={icon} style={s.shortcutIcon} /> :
+                label === "Reports" ? <View accessible={false} style={{flexDirection:"row",alignItems:"flex-end",gap:2,height:18}}>
+                  {[8,15,11].map(height=><View key={height} style={{height,width:4,borderRadius:1,backgroundColor:"#514955"}}/>)}
+                </View> : <View style={s.clockFace}><View style={s.clockHands} /></View>}
+            </View>
+            <Text style={s.shortcutLabel}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+        <View style={s.search}>
         <Pressable accessibilityRole="button" accessibilityLabel="Search tickets" onPress={submitSearch} style={s.searchButton}>
           <View accessible={false} style={s.glass}>
             <View style={s.glassHandle} />
@@ -249,17 +265,33 @@ export function HomeScreen(props: Props) {
       )}
 
       {/* On call. */}
-      {summary.on_call.me.map((turn) => (
-        <View key={turn.schedule_id} style={s.onCall} accessible accessibilityLabel={`You are on call for ${turn.schedule_name} until ${untilLabel(turn.until)}`}>
-          <Pulse color="#2F9E6B" />
-          <View style={s.grow}>
-            <Text style={s.onCallTitle}>You're on call</Text>
-            <Text style={s.onCallDetail}>
-              {turn.schedule_name} · until {untilLabel(turn.until)}
-            </Text>
+      {summary.on_call.me.length > 0 && (
+        <View style={s.onCall}>
+          <View style={s.coverHeader}>
+            <View style={s.coverPill}>
+              <View style={s.signalHalo}><View style={s.coverDot}/></View>
+              <Text accessibilityRole="header" style={s.coverLabel}>On call now</Text>
+            </View>
+            {props.openShift && <Pressable accessibilityRole="button" onPress={props.openShift} style={s.shiftLink}>
+              <Text style={s.shiftLinkText}>View shift  ›</Text>
+            </Pressable>}
           </View>
+          {[...summary.on_call.me].sort((a,b)=>Date.parse(a.until)-Date.parse(b.until)).map((turn,index,turns)=>{
+            const minutesLeft=Math.max(0,Math.ceil((Date.parse(turn.until)-Date.now())/60000));
+            const hours=Math.floor(minutesLeft/60);
+            const remaining=minutesLeft===0?"Ending now":minutesLeft<60?minutesLeft+"m left":hours<24?
+              [hours+"h",minutesLeft%60?minutesLeft%60+"m":""].filter(Boolean).join(" ")+" left":Math.floor(hours/24)+"d left";
+            return <View key={turn.schedule_id} style={s.coverRow} accessible accessibilityLabel={turn.schedule_name+", until "+untilLabel(turn.until)+", "+remaining}>
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.timeline}><View style={[s.track,index===0 && s.firstTrack,index===turns.length-1 && s.lastTrack]}/><View style={[s.stop,index===0 && s.firstStop]}/></View>
+              <View style={s.coverName}>
+                <Text style={s.onCallTitle}>{turn.schedule_name}</Text>
+                <Text style={s.onCallDetail}>Until {untilLabel(turn.until)}</Text>
+              </View>
+              <Text style={[s.timeLeft,minutesLeft<120 && s.endingSoon]}>{remaining}</Text>
+            </View>;
+          })}
         </View>
-      ))}
+      )}
       {summary.on_call.me.length === 0 && summary.on_call.others.filter((turn) => turn.name).length > 0 && (
         <View style={s.onCallQuiet}>
           <View style={s.onCallQuietDot} />
@@ -341,10 +373,10 @@ export function HomeScreen(props: Props) {
           <SectionHead title="Channels" />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.channels} style={s.bleed}>
             {summary.channels.map((channel) => (
-              <Tap key={channel.id} label={`${channel.name}, ${channel.unread} unread`} onPress={() => props.openChannel(channel.id, channel.name)} style={s.channel}>
+              <Tap key={channel.id} label={`${channelLabel(channel)}, ${channel.unread} unread`} onPress={() => props.openChannel(channel.id, channelLabel(channel))} style={s.channel}>
                 <Text style={s.channelHash}>{channel.visibility === "private" ? "•" : "#"}</Text>
                 <Text style={s.channelName} numberOfLines={1}>
-                  {channel.name}
+                  {channelLabel(channel)}
                 </Text>
                 <View style={s.count}>
                   <Text style={s.countText}>{channel.unread > 99 ? "99+" : channel.unread}</Text>
@@ -365,35 +397,27 @@ export function HomeScreen(props: Props) {
           ))}
         </View>
         <SectionHead title={filter === "mine" ? "Needs attention" : filter === "due" ? "Upcoming and overdue" : "Needs an owner"}
-          action={filter === "unassigned" ? "View all " + inboxCount + (partial ? "+" : "") + " unassigned" : "View all " + inboxCount + (partial ? "+" : "") + " assigned"} onAction={() => props.openInbox(filter === "unassigned" ? "unassigned" : "mine")} />
+          action={filter==="due"?"Assigned inbox":"View all"} onAction={() => props.openInbox(filter === "unassigned" ? "unassigned" : "mine")} />
         <View style={s.card}>
           {tickets.length === 0 && <Text style={s.empty}>{partial ? "No matching requests in this preview. Open Inbox for the full queue." : empty}</Text>}
-          {Array.from(groups, ([label, rows]) => {
-            const commonTime = label === "Later today" && rows.length > 1 && rows.every(t => dueLabel(t) === dueLabel(rows[0]));
-            return <View key={label}>
-              <Text accessibilityRole="header" style={s.groupLabel}>{commonTime ? dueLabel(rows[0]) : label}</Text>
-              {rows.map((ticket, index) => (
-            <View key={ticket.id} style={[s.ticketRow, index > 0 && s.lineRule]}>
-              <Pressable accessibilityRole="button" onPress={() => props.openTicket(ticket.id, ticket.desk)} style={s.ticketLink}>
+          {tickets.map((ticket,index)=>(
+            <View key={ticket.id} style={[s.ticketRow,index>0 && s.lineRule]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={[ticket.subject,ticket.customer_name,dueLabel(ticket)].filter(Boolean).join(", ")}
+                onPress={()=>props.openTicket(ticket.id,ticket.desk)} style={s.ticketLink}>
                 <View style={s.grow}>
-                  <Text style={s.lineTitle} numberOfLines={2}>{ticket.subject}</Text>
+                  <Text style={s.lineTitle}>{ticket.subject}</Text>
                   <Text style={s.lineBody}>{ticket.customer_name}</Text>
-                  {ticket.priority === "urgent" && <Text style={s.urgent}>Urgent</Text>}
-                  {ticket.due && !commonTime && <Text style={[s.deadline, { color: DUE_TONE[ticket.due].ink }]}>{dueLabel(ticket)}</Text>}
                 </View>
-                <Text accessible={false} style={s.chevron}>›</Text>
+                <View accessible={false} style={s.rowChevron}/>
               </Pressable>
-              <QueueTag name={ticket.team_name} color={ticket.team_color} onPress={props.openQueue ? () => props.openQueue!(ticket.id,ticket.team_id) : undefined}/>
-              {filter === "unassigned" && props.take && (
-                <Tap label={"Take " + ticket.subject} disabled={!canAct || busy} onPress={() => props.take!(ticket.id)} style={s.take}>
-                  <Text style={s.takeText}>Take</Text>
-                </Tap>
-              )}
+              <View style={s.ticketMeta}>
+                <QueueTag name={ticket.team_name} color={ticket.team_color} onPress={props.openQueue?()=>props.openQueue!(ticket.id,ticket.team_id):undefined}/>
+                {ticket.priority==="urgent" && <Text style={s.urgent}>Urgent</Text>}
+                {ticket.due && <Text style={[s.deadline,{color:DUE_TONE[ticket.due].ink}]}>{dueLabel(ticket)}</Text>}
+                {filter==="unassigned" && props.take && <Tap label={"Take "+ticket.subject} disabled={!canAct||busy} onPress={()=>props.take!(ticket.id)} style={s.take}><Text style={s.takeText}>Take</Text></Tap>}
+              </View>
             </View>
-              ))}
-            </View>;
-          })}
-        </View>
+          ))}        </View>
       </View>
 
       {/* Why the phone is silent. */}
@@ -415,37 +439,6 @@ export function HomeScreen(props: Props) {
 }
 
 /** What is shown while the first load is on its way: the page's own shape, breathing. */
-export function HomeSkeleton() {
-  const glow = React.useRef(new Animated.Value(0.45)).current;
-  React.useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glow, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: Platform.OS !== "web" }),
-        Animated.timing(glow, { toValue: 0.45, duration: 800, easing: Easing.inOut(Easing.quad), useNativeDriver: Platform.OS !== "web" }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [glow]);
-  const bar = (width: number | `${number}%`, height: number, radius = 8) => <View style={{ width, height, borderRadius: radius, backgroundColor: "#E9E2EC" }} />;
-  return (
-    <Animated.View accessibilityLabel="Loading your day" style={[s.page, { opacity: glow }]}>
-      <View style={{ gap: 10 }}>
-        {bar(120, 10)}
-        {bar("72%", 30)}
-        {bar("48%", 12)}
-      </View>
-      {bar("100%", 52, 26)}
-      {bar("100%", 44)}
-      <View style={{ gap: 14 }}>
-        {bar(110, 20)}
-        {bar("100%", 64, 18)}
-        {bar("100%", 64, 18)}
-      </View>
-    </Animated.View>
-  );
-}
-
 /** The demo's sample tickets, shaped as a home summary, so the same screen is shown before anyone signs in. */
 export function previewSummary(tickets: PreviewTicket[], unread: boolean): HomeSummary {
   const waiting = tickets.filter((ticket) => ticket.messages.filter((message) => message.audience === "Customer").at(-1)?.author !== "You");
@@ -481,6 +474,14 @@ const LINE = "#ECE6EE";
 const lift = { shadowColor: "#3B2A45", shadowOffset: { width: 0, height: 6 }, shadowRadius: 16, shadowOpacity: 0.06, elevation: 2 };
 
 const s = StyleSheet.create({
+  shortcuts: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  shortcut: { flex: 1, minHeight: 48, alignItems: "center", gap: 5 },
+  shortcutCircle: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#F1EEF2", alignItems: "center", justifyContent: "center" },
+  shiftCircle: { backgroundColor: "#EDE4F8" },
+  shortcutIcon: { width: 18, height: 18, tintColor: "#514955" },
+  clockFace: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.6, borderColor: "#604374", alignItems: "center", justifyContent: "center" },
+  clockHands: { width: 5, height: 6, marginLeft: 3, marginBottom: 3, borderLeftWidth: 1.6, borderBottomWidth: 1.6, borderColor: "#604374" },
+  shortcutLabel: { textAlign: "center", fontSize: 12, fontWeight: "500", color: "#413A46" },
   page: { gap: 22, paddingTop: 6, paddingBottom: 12 },
   grow: { flex: 1, minWidth: 0 },
   fill: { flex: 1 },
@@ -506,9 +507,24 @@ const s = StyleSheet.create({
   pulseRing: { position: "absolute", width: 10, height: 10, borderRadius: 5 },
   pulseDot: { width: 10, height: 10, borderRadius: 5 },
 
-  onCall: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 18, paddingVertical: 14, borderRadius: 20, backgroundColor: "#E8F5EE", borderWidth: 1, borderColor: "#CFE9DB" },
-  onCallTitle: { fontSize: 15, fontWeight: "600", color: "#17573A" },
-  onCallDetail: { fontSize: 13, color: "#2F6E52", marginTop: 2 },
+  onCall: { paddingHorizontal:18, paddingBottom:9, borderRadius:20, borderWidth:StyleSheet.hairlineWidth, borderColor:"#CBDAD0", backgroundColor:"#FEFFFD", shadowColor:"#183C2C", shadowOpacity:0.055, shadowOffset:{width:0,height:3}, shadowRadius:9, elevation:1 },
+  coverHeader: { minHeight:55, flexDirection:"row", flexWrap:"wrap", alignItems:"center", justifyContent:"space-between", borderBottomWidth:StyleSheet.hairlineWidth, borderBottomColor:"#E0E7E1", paddingVertical:3, gap:6 },
+  coverPill: { flexDirection:"row", alignItems:"center", gap:9, paddingVertical:6 },
+  signalHalo: { width:17,height:17,borderRadius:9,backgroundColor:"#E3F1E8",alignItems:"center",justifyContent:"center" },
+  coverDot: { width:7, height:7, borderRadius:4, backgroundColor:"#23805B" },
+  coverLabel: { fontFamily:serif, color:"#193E2E", fontSize:21, letterSpacing:-0.35 },
+  shiftLink: { minHeight:44, justifyContent:"center", paddingHorizontal:2 },
+  shiftLinkText: { color:"#694497", fontSize:13, fontWeight:"600" },
+  coverRow: { flexDirection:"row", alignItems:"center", gap:9, minHeight:56, paddingLeft:17 },
+  timeline: { position:"absolute", left:0, top:0, bottom:0, width:8, alignItems:"center", justifyContent:"center" },
+  track: { position:"absolute", width:1, top:0, bottom:0, backgroundColor:"#CCDCD1" },
+  firstTrack: {top:"50%"}, lastTrack: {bottom:"50%"},
+  stop: {width:7,height:7,borderRadius:4,borderWidth:1.5,borderColor:"#86A590",backgroundColor:"#FEFFFD"}, firstStop: {backgroundColor:"#337553",borderColor:"#337553"},
+  coverName: { flex:1, minWidth:0, paddingVertical:10, gap:3 },
+  onCallTitle: { fontSize:15, fontWeight:"600", color:"#252329" },
+  onCallDetail: { fontSize:13, color:"#615E66" },
+  timeLeft: { fontSize:12, fontWeight:"500", color:"#42564C", backgroundColor:"#F1F6F3", borderRadius:7, overflow:"hidden", paddingHorizontal:8, paddingVertical:4 },
+  endingSoon: { color:"#855200", backgroundColor:"#FFF4DC" },
   onCallQuiet: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 4, marginTop: -8 },
   onCallQuietDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#B4A9BA" },
   onCallQuietText: { flex: 1, fontSize: 13, color: SOFT },
@@ -531,12 +547,14 @@ const s = StyleSheet.create({
   activeFilter: { borderColor: "#9874BC" },
   filterText: { color: SOFT, fontSize: 13, fontWeight: "500", textAlign: "center" },
   selectedText: { color: INK, fontWeight: "600" },
-  ticketRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  ticketLink: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 16, minHeight: 64 },
+  ticketRow: { paddingTop: 12, paddingBottom: 5 },
+  ticketMeta: { flexDirection:"row",alignItems:"center",flexWrap:"wrap",columnGap:12 },
+  rowChevron: { width:8,height:8,marginHorizontal:4,borderRightWidth:1.5,borderTopWidth:1.5,borderColor:"#968E99",transform:[{rotate:"45deg"}] },
+  ticketLink: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   queueMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 4 },
   groupLabel: { color: SOFT, fontWeight: "500", paddingTop: 14, fontSize: 13 },
   urgent: { color: "#953E31", fontSize: 12, fontWeight: "500", marginTop: 4 },
-  deadline: { fontSize: 12, marginTop: 7, fontWeight: "600" },
+  deadline: { fontSize: 12, fontWeight: "500" },
   empty: { paddingVertical: 20, fontSize: 14, color: SOFT },
 
   sectionHead: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12, paddingHorizontal: 2 },

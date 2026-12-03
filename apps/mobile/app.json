@@ -2,6 +2,7 @@
   "expo": {
     "name": "LogaSupport",
     "owner": "gatherplus",
+    "scheme": "logarelay",
     "slug": "logasupport-mobile",
     "version": "0.1.0",
     "ios": {

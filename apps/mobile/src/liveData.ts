@@ -1,4 +1,7 @@
+import {customerProfile,type Customer,type ReplyBy,type Calls} from "./customerChannels";
+import {loadInsights,type Insights,type Reports} from "./requestInsights";
 import type {Reminder} from "./ThreadTools";
+import {loadShift,type ShiftRoute,type ShiftPage} from "./shiftData";
 import { ApiError, request, type Profile } from "./agentApi";
 import type { HomeSummary } from "./HomeScreen";
 
@@ -10,8 +13,12 @@ export type InboxCounts = {all_open:number; mine:number; unassigned:number; wait
 type SavedView = {id:string; name:string; record:"requests"|"alerts"|"incidents"; shared:boolean; mine:boolean};
 type ViewRow = {id:string; subject?:string; title?:string; reference?:string; desk?:string; status?:string};
 export type Route =
-    | { screen: Tab; view?: InboxView; teamId?: string; cursor?: string; query?: string; filter?: ActivityFilter; archived?: boolean }
+  | {screen:"Customer";id:string;desk:string;fromTicket?:string}
+  | {screen:"Reports"}
+  | ShiftRoute
+    | { screen: Tab; view?: InboxView; teamId?: string; cursor?: string; query?: string; filter?: ActivityFilter; archived?: boolean; direct?:boolean }
   | { screen: "Customer history"; contactId: string; desk: string; cursor?: string }
+  | { screen:"Organization"; id:string }
   | { screen:"Saved views" } | { screen:"Saved view"; id:string }
   | { screen:"Reminders" }
   | {screen:"Alerts"; state?:AlertState} | {screen:"Incidents"}
@@ -39,15 +46,15 @@ export function hitRoute(hit:SearchHit):Route {
     case "article": return {screen:"Article",id:o.article_id};
   }
 }
-export type TicketDetail = Ticket & { organization?:{name:string;notes:string|null;other_open:number}|null;
+export type TicketDetail = Omit<Ticket,"customer_name"> & {customer_name:string|null} & { organization?:{id:string;name:string;notes:string|null;other_open:number}|null;
   verified_context?:{source:string;captured_at:string;fields:{key:string;label:string;value:string|number|boolean}[]}|null;
   employee?:{service:{name:string};answers:{label:string;value:string|boolean}[];approval:{status:string;approver:string|null}|null;tasks:{id:string;title:string;done_at:string|null}[]}|null;
   application_name?:string; contact_id: string; customer_email: string | null; customer_email_notifications: boolean; customer_email_undeliverable: boolean; assignee_id: string | null; assignee_name: string | null; resolution_reason: string | null; messages: Message[] };
-type Message = {attachments?:FileInfo[]; delivery?:{status:string}|null; id: string; author_name: string; visibility: "public" | "internal"; body: string | null; redacted: boolean; reply_to_id: string | null };
+type Message = {channel?:string; author_type?:string; attachments?:FileInfo[]; delivery?:{status:string}|null; id: string; author_name: string|null; visibility: "public" | "internal"; body: string | null; redacted: boolean; reply_to_id: string | null };
 export type Member = {id:string; display_name:string; role:string};
-export type Channel = {visibility:"workspace"|"private"; my_notify:"all"|"mentions"|"none"|null; my_role:"owner"|"member"|null; member_count:number; members?:Member[]; id: string; name: string; topic: string | null; unread: number; archived_at: string | null };
-export type Post = {parent_id?:string|null;author_id:string|null; pinned_at:string|null; following:boolean; created_at:string; edited_at:string|null; id: string; channel_id: string; body: string | null; author_name: string; deleted: boolean; reply_count: number; record: { visible: boolean; type: string; subject?: string; reference?: string; desk?: string; id: string } | null };
-type Where = {type:"alert"; alert_id:string; title:string} | {type:"incident"; incident_id:string; title:string; desk:string} | { type: "ticket"; ticket_id: string; desk: string; subject: string; message_id: string | null } | { type: "channel"; channel_name: string; thread_id: string; post_id?: string | null };
+export type Channel = {kind?:"channel"|"direct"; label?:string;visibility:"workspace"|"private"; my_notify:"all"|"mentions"|"none"|null; my_role:"owner"|"member"|null; member_count:number; members?:Member[]; id: string; name: string; topic: string | null; unread: number; archived_at: string | null };
+export type Post = {reactions?:{emoji:string;count:number;mine:boolean;people:string[]}[];parent_id?:string|null;author_id:string|null; pinned_at:string|null; following:boolean; created_at:string; edited_at:string|null; id: string; channel_id: string; body: string | null; author_name: string; deleted: boolean; reply_count: number; record: { visible: boolean; type: string; subject?: string; reference?: string; desk?: string; id: string } | null };
+type Where = {type:"alert"; alert_id:string; title:string} | {type:"incident"; incident_id:string; title:string; desk:string} | { type: "ticket"; ticket_id: string; desk: string; subject: string; message_id: string | null } | { type: "channel"; direct?:boolean; channel_name: string; thread_id: string; post_id?: string | null };
 export type Activity = {note?:string|null; updated_at:string; id: string; kind: string; accessible: boolean; events: number; actors: string[]; read: boolean; excerpt: string | null; where: Where | null };
 export function activityDestination(item: Pick<Activity, "accessible" | "where"> & {id?:string}): Route | undefined {
   if (!item.accessible || !item.where) return;
@@ -71,6 +78,7 @@ export type RecordDetail = {
   updates?:{id:string;body:string;author:string|null;audience:string;kind:string;created_at:string}[];
 };
 type Data =
+  | ShiftPage
   | {kind:"home"; summary:HomeSummary}
   | {kind:"reminders";items:Reminder[]}
   | {kind:"responseList";rows:RecordDetail[]}
@@ -78,10 +86,13 @@ type Data =
   | { kind: "search"; tickets: Ticket[]; next_cursor?: string | null }
   | {kind:"article";article:Article}
   | {kind:"workspaceSearch";results:SearchHit[];counts:Record<string,number>}
+  | {kind:"organization"; organization:{name:string;notes:string|null;open_requests:number;recent:{id:string;subject:string;reference:string;status:string}[]}}
   | {kind:"views"; views:SavedView[]}
   | {kind:"view"; view:SavedView; rows:ViewRow[]; total:number}
   | { kind: "queue"; counts:InboxCounts; tickets: Ticket[]; next_cursor?: string | null }
-  | { kind: "ticket"; ticket: TicketDetail }
+  | {kind:"customer";customer:Customer}
+  | {kind:"reports"; report:Reports}
+  | { kind: "ticket"; ticket: TicketDetail; insights:Insights; replyBy?:ReplyBy|null; calls?:Calls|null }
   | { kind: "channels"; channels: Channel[] }
   | { kind: "posts"; posts: Post[]; channel:Channel; pinned:Post[]; next?:string|null; archived: boolean }
   | { kind: "activity"; items: Activity[]; next?:string|null };
@@ -91,6 +102,7 @@ export const plain = (body: string) => body.replace(/@\[([^\]\n]{1,80})\]\((memb
 export function agentClient(origin: string, desk: string, signal: AbortSignal) {
   const headers = { "x-desk": desk, "Content-Type": "application/json" };
   return {
+    serviceTargets:()=>request<{response_target_minutes:number}>(origin,"admin/sla",signal,{headers}),
     async read<T>(path: string): Promise<T> {
       const value = await request<T>(origin, "agent/" + path, signal, { headers });
       if (value === undefined) throw new Error("Missing workspace response.");
@@ -108,6 +120,7 @@ export function agentClient(origin: string, desk: string, signal: AbortSignal) {
 export async function loadPage(client: ReturnType<typeof agentClient>, route: Route, profile?:Profile): Promise<Data> {
   const read = client.read;
   switch (route.screen) {
+    case "Shift overview": case "Shift handoff": case "Shift records": return loadShift(client,route,profile);
     case "Customer history": {
       const query = route.cursor ? "?cursor=" + encodeURIComponent(route.cursor) : "";
       return { kind: "search", ...(await read<{ tickets: Ticket[]; next_cursor: string | null }>("contacts/" + route.contactId + "/tickets" + query)) };
@@ -120,7 +133,15 @@ export async function loadPage(client: ReturnType<typeof agentClient>, route: Ro
     }
     // One call says what the home screen shows: counts, what is next, alerts, on call, Activity, channels.
     case "Home": {
-      try { return {kind:"home", summary:await read<HomeSummary>("home")}; }
+      try {
+        const summary=await read<HomeSummary>("home");
+        if(summary.channels.some(c=>!c.label && c.name.startsWith("dm-"))) {
+          const {channels}=await read<{channels:Channel[]}>("channels");
+          const labels=new Map(channels.map(c=>[c.id,c.label]));
+          summary.channels=summary.channels.map(c=>({...c,label:c.label??labels.get(c.id)}));
+        }
+        return {kind:"home",summary};
+      }
       catch(error) {
         if (!(error instanceof ApiError) || error.status !== 404 || !profile) throw error;
       }
@@ -159,9 +180,24 @@ export async function loadPage(client: ReturnType<typeof agentClient>, route: Ro
       ]);
       return {kind:"queue", ...page, counts};
     }
+    case "Organization": return {kind:"organization",organization:await read<Extract<Data,{kind:"organization"}>["organization"]>("organizations/"+route.id)};
     case "Saved views": return {kind:"views", ...(await read<{views:SavedView[]}>("views"))};
     case "Saved view": return {kind:"view", ...(await read<{view:SavedView; rows:ViewRow[]; total:number}>("views/"+route.id+"/results"))};
-    case "Ticket": return { kind: "ticket", ticket: await read<TicketDetail>("tickets/" + route.id) };
+    case "Customer":return {kind:"customer",customer:await customerProfile(read,route.id)};
+    case "Reports":
+      if(!profile?.permissions.includes("reports.view"))throw new ApiError(403,"Report access is required.");
+      return {kind:"reports",report:await read<Reports>("reports")};
+    case "Ticket": {
+      const ticket=await read<TicketDetail>("tickets/"+route.id);
+      const base="tickets/"+route.id+"/";
+      async function optional<T>(path:string){
+        if(route.screen!=="Ticket" || route.desk!=="customer")return;
+        try{return await read<T>(base+path);}
+        catch(e){if(e instanceof ApiError && e.status===401)throw e;return null;}
+      }
+      const [insights,replyBy,calls]=await Promise.all([loadInsights(read,ticket),optional<ReplyBy>("reply-by"),optional<Calls>("calls")]);
+      return {kind:"ticket",ticket,insights,replyBy,calls};
+    }
     case "Alerts": return {kind:"responseList",rows:(await read<{alerts:RecordDetail[]}>("alerts?state="+(route.state??"open"))).alerts};
     case "Incidents": return {kind:"responseList",rows:(await read<{incidents:RecordDetail[]}>("incidents")).incidents};
     case "Alert": case "Incident": return {kind:"record",detail:await read<RecordDetail>((route.screen==="Alert"?"alerts/":"incidents/")+route.id)};
