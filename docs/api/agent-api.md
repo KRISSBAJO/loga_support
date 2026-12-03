@@ -1360,7 +1360,43 @@ A workspace connects its own WhatsApp Business number (Meta's WhatsApp Cloud API
 
 Meta calls `GET` and `POST /v1/whatsapp/:workspace/webhook` (the `webhook_url` above). The POST is signed with the app secret (`X-Hub-Signature-256`), and an unsigned one is refused.
 
-## 26. Not available yet
+## 26. One customer across channels
+
+The same person may write by email, the help center, the widget, your apps and WhatsApp, and each may have made a separate customer. Someone on the team links them by giving a customer their other email address or WhatsApp number, or by merging two customers into one. After that, a WhatsApp message from that number and a help-center sign-in with that email reach the one customer. Employees are not merged here.
+
+```http
+GET /v1/agent/customers/:id
+```
+
+Any member of staff. `:id` is a request's `contact_id`.
+
+```json
+{
+  "id": "uuid", "name": "Ngozi Eze", "email": "ngozi@example.com", "phone": "+2348012345678",
+  "requests": 3, "channels": ["email", "portal", "whatsapp"],
+  "employee": false,
+  "recent_requests": [{ "id": "uuid", "reference": "OMO-K2H7Q", "subject": "…", "status": "open", "channel": "whatsapp", "created_at": "…" }],
+  "possible_matches": [{ "id": "uuid", "name": "Ngozi", "email": null, "phone": "+2348099990000", "requests": 1, "channels": ["whatsapp"], "reason": "name" }]
+}
+```
+
+- `channels` lists where they have written from: `portal` (help center), `widget`, `email`, `whatsapp`, `api`. `recent_requests` holds the latest 20, newest first; `channel` is where each one started.
+- `possible_matches` lists up to five other customers who may be the same person. `reason` is `email` (the same email address: almost certainly them) or `name` (the same name: perhaps).
+- For a customer merged into another, the answer is `{ "merged_into_id": "uuid" }`. Open that customer instead.
+
+```http
+PATCH /v1/agent/customers/:id   { "email"?: string | null, "phone"?: string | null }
+```
+
+Needs `customers.manage`. Gives the customer an email address or WhatsApp number; `null` removes one. A number must have its country code (`+234 801 234 5678`); without it the answer is `422 phone_needs_country_code`. When another customer already has that address or number, nothing changes and the answer is `409 customer_exists` with `error.details.other` (the same shape as a possible match, without `reason`), so the app can offer to merge them. It returns the profile.
+
+```http
+POST /v1/agent/customers/:id/merge   { "other_id": "uuid" }
+```
+
+Needs `customers.manage`. Merges `other_id` into `:id`. Every request, message, file, rating, WhatsApp record and help-center sign-in moves to `:id`. Its name, email and number are kept, and the other's fill in whatever is missing. It returns `{ moved_requests, customer }`, where `customer` is the profile. Each moved request gets a `customer.merged` event (`data: { from_contact_id, into_contact_id }`), so open desks refresh. There is no undo. Merging an employee is `422 employee`.
+
+## 27. Not available yet
 
 So nobody builds against something that is not there:
 

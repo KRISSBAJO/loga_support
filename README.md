@@ -150,6 +150,10 @@ Settings, **WhatsApp**. The company connects its own WhatsApp Business number fr
 
 A message from a number not seen before makes a customer with that number and their WhatsApp name. Each message joins the customer's latest WhatsApp request while it can still be answered, or the request they swiped to reply to; otherwise it starts a new request. Photos and PDFs come in as files. Replies from the desk, the AI agent and automations go back on WhatsApp (in the worker, with the same notification as an email). For 24 hours after the customer last wrote, a reply goes as written. After that WhatsApp accepts only a template Meta has approved; the workspace names one with a single variable, which carries the reply. With no template, the reply is emailed if there is an address, and otherwise marked as not delivered on the request. On a request, the **WhatsApp** panel shows the number, how long replies can go as written, and whether the latest reply was delivered or read. Migration `0060_whatsapp_customers.sql`.
 
+## One customer across channels
+
+On a request, the **Customer** panel shows every channel the customer has written from, their other requests, and anyone who may be the same person (the same email address, or the same name). People who manage customers can **Link email or WhatsApp** to give the customer their other address, or merge two customers who are the same person. A merge moves every request, message, file, rating, WhatsApp record and help-center sign-in to the customer kept. The other is left only as a pointer to it, with no address of its own. After that, a WhatsApp message from the number and a help-center sign-in with the email both reach the one customer. Migration `0063_linked_customers.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.

@@ -243,7 +243,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   // In the drawer on a phone, the rail is always shown in full.
   const collapsed = railCollapsed && !phone.open;
   return (
-    <div className="flex h-full flex-col gap-3 overflow-hidden bg-surface p-3 text-sm">
+    <div className={`flex h-full flex-col gap-3 overflow-hidden bg-surface p-3 text-sm ${selectedId ? "max-md:p-0" : ""}`}>
       {showPreferences && <Preferences onClose={() => setShowPreferences(false)} />}
       <BillingNotice me={me} onChoosePlan={() => onOpenSettings("billing")} />
       {!selectedId && <PhoneBar nav={phone} title={heading} subtitle={me.workspace.name} />}
@@ -417,7 +417,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
         </nav>}
       </section>
 
-      <div className={`${PANEL} min-w-0 flex-1 ${selectedId ? "flex" : "hidden md:flex"}`}>
+      <div className={`${PANEL} min-w-0 flex-1 max-md:rounded-none max-md:border-0 ${selectedId ? "flex" : "hidden md:flex"}`}>
         {selectedId && detail ? (
           <Conversation
             key={detail.id}

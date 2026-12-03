@@ -1065,6 +1065,22 @@ export interface AppDelivery {
   replay_of: string | null;
   replayed_by: string | null;
 }
+export interface CustomerSummary {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  requests: number;
+  /** Where they have written from: portal, widget, email, whatsapp, api. */
+  channels: string[];
+}
+
+export interface CustomerProfile extends CustomerSummary {
+  employee: boolean;
+  recent_requests: { id: string; reference: string; subject: string; status: string; channel: string | null; created_at: string }[];
+  possible_matches: (CustomerSummary & { reason: "email" | "name" })[];
+}
+
 export interface WhatsAppOverview {
   connection: {
     phone_number_id: string;
@@ -1610,6 +1626,11 @@ export const api = {
   saveWhatsApp: (input: WhatsAppSetup) => request<WhatsAppOverview>("/v1/admin/whatsapp", { method: "PUT", body: input }),
   disconnectWhatsApp: () => request<void>("/v1/admin/whatsapp", { method: "DELETE" }),
   ticketWhatsApp: (id: string) => request<TicketWhatsApp>(`/v1/agent/tickets/${id}/whatsapp`),
+  customer: (id: string) => request<CustomerProfile | { merged_into_id: string }>(`/v1/agent/customers/${id}`),
+  setCustomerAddresses: (id: string, input: { email?: string | null; phone?: string | null }) =>
+    request<CustomerProfile>(`/v1/agent/customers/${id}`, { method: "PATCH", body: input }),
+  mergeCustomers: (id: string, otherId: string) =>
+    request<{ moved_requests: number; customer: CustomerProfile }>(`/v1/agent/customers/${id}/merge`, { method: "POST", body: { other_id: otherId } }),
   connectSlack: (input: { bot_token: string; signing_secret: string }) => request<void>("/v1/admin/slack", { method: "PUT", body: input }),
   disconnectSlack: () => request<void>("/v1/admin/slack", { method: "DELETE" }),
   saveSlackRoute: (routeId: string | null, route: SlackRouteInput) => request<void>(`/v1/admin/slack/routes${routeId ? `/${routeId}` : ""}`, { method: routeId ? "PUT" : "POST", body: route }),
