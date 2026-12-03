@@ -61,6 +61,7 @@ export async function deliverNotification(
       via_whatsapp: boolean;
       reply_by: "email" | "whatsapp" | SocialChannel | null;
       via_social: SocialChannel | null;
+      via_phone: boolean;
       last_in: Date | null;
       files: number;
     }>(
@@ -72,6 +73,7 @@ export async function deliverNotification(
               n.ticket_id, n.message_id, c.phone,
               EXISTS (SELECT 1 FROM whatsapp_messages wm WHERE wm.ticket_id = n.ticket_id AND wm.direction = 'in') AS via_whatsapp,
               t.reply_by,
+              EXISTS (SELECT 1 FROM phone_calls p WHERE p.ticket_id = n.ticket_id AND p.direction = 'in') AND EXISTS (SELECT 1 FROM sms_connections) AS via_phone,
               (SELECT s.channel FROM social_messages s WHERE s.ticket_id = n.ticket_id AND s.direction = 'in' ORDER BY s.created_at DESC LIMIT 1) AS via_social,
               (SELECT max(wm.created_at) FROM whatsapp_messages wm WHERE wm.contact_id = n.contact_id AND wm.direction = 'in') AS last_in,
               (SELECT count(*) FROM attachments a WHERE a.message_id = n.message_id)::int AS files
@@ -97,7 +99,8 @@ export async function deliverNotification(
 
     // A request is answered where it came from, unless someone chose the other
     // channel for it: WhatsApp for one that came by WhatsApp, email otherwise.
-    const answerOn = notification.reply_by ?? (notification.via_whatsapp ? "whatsapp" : (notification.via_social ?? "email"));
+    // A request that started as a phone call is answered by text, when texts can be sent.
+    const answerOn = notification.reply_by ?? (notification.via_whatsapp ? "whatsapp" : (notification.via_social ?? (notification.via_phone && notification.phone ? "sms" : "email")));
     const onWhatsApp = answerOn === "whatsapp";
 
     // One that came by Messenger, Instagram or Telegram is answered there.
