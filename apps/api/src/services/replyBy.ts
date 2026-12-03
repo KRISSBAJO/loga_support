@@ -11,7 +11,7 @@ import { recordEvent } from "./tickets.ts";
 
 export type ReplyChannel = "email" | "whatsapp" | SocialChannel;
 
-const WORDS: Record<ReplyChannel, string> = { email: "email", whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram" };
+const WORDS: Record<ReplyChannel, string> = { email: "email", whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram", sms: "SMS" };
 
 interface Facts {
   reply_by: ReplyChannel | null;
@@ -26,6 +26,7 @@ interface Facts {
   last_in: Date | null;
   connected: boolean;
   template_set: boolean;
+  sms_connected: boolean;
   contact_id: string;
 }
 
@@ -37,7 +38,8 @@ async function facts(tx: Tx, ticketId: string): Promise<Facts> {
             (SELECT s.channel FROM social_messages s WHERE s.ticket_id = t.id AND s.direction = 'in' ORDER BY s.created_at DESC LIMIT 1) AS via_social,
             (SELECT max(w.created_at) FROM whatsapp_messages w WHERE w.contact_id = t.contact_id AND w.direction = 'in') AS last_in,
             EXISTS (SELECT 1 FROM whatsapp_connections) AS connected,
-            EXISTS (SELECT 1 FROM whatsapp_connections WHERE template_name IS NOT NULL) AS template_set
+            EXISTS (SELECT 1 FROM whatsapp_connections WHERE template_name IS NOT NULL) AS template_set,
+            EXISTS (SELECT 1 FROM sms_connections) AS sms_connected
        FROM tickets t JOIN contacts c ON c.workspace_id = t.workspace_id AND c.id = t.contact_id
       WHERE t.id = $1`,
     [ticketId],
@@ -66,6 +68,8 @@ export async function replyChannels(tx: Tx, ticketId: string) {
   const f = await facts(tx, ticketId);
   const emailOk = !f.erased && Boolean(f.email) && !f.undeliverable && f.wants_email;
   const whatsappOk = !f.erased && !f.employee_desk && f.connected && Boolean(f.phone);
+  // A text goes to their phone number, the one WhatsApp uses too.
+  const smsOk = !f.erased && !f.employee_desk && f.sms_connected && Boolean(f.phone);
   const social = f.erased || f.employee_desk ? [] : await socialReach(tx, f.contact_id);
   const windowEnds = f.last_in ? new Date(f.last_in.getTime() + WHATSAPP_WINDOW_MS) : null;
   const windowOpen = Boolean(windowEnds && windowEnds.getTime() > Date.now());
@@ -73,6 +77,7 @@ export async function replyChannels(tx: Tx, ticketId: string) {
   const options: ReplyChannel[] = [
     ...(emailOk ? (["email"] as const) : []),
     ...(whatsappOk ? (["whatsapp"] as const) : []),
+    ...(smsOk ? (["sms"] as const) : []),
     ...social.map((entry) => entry.channel),
   ];
   const own: ReplyChannel = f.via_whatsapp ? "whatsapp" : (f.via_social ?? "email");
@@ -88,6 +93,8 @@ export async function replyChannels(tx: Tx, ticketId: string) {
       : f.template_set
         ? { next: "whatsapp", note: "More than 24 hours since they last wrote on WhatsApp, so it goes as your approved template." }
         : fallback("WhatsApp won't take it: more than 24 hours since they last wrote there, and no template is set.");
+  } else if (wanted === "sms" && smsOk) {
+    outcome = { next: "sms", note: null };
   } else if (wanted === "telegram" && social.some((entry) => entry.channel === "telegram")) {
     outcome = { next: "telegram", note: null };
   } else if ((wanted === "messenger" || wanted === "instagram") && social.some((entry) => entry.channel === wanted)) {
