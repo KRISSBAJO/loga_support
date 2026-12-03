@@ -18,6 +18,7 @@ import { RATING_FACE, RATING_TONE, RatingDetails, useTicketRating } from "./Tick
 import { Smile } from "lucide-react";
 import { AiAgentActivity, useAiAgentActivity } from "./AiAgentActivity.tsx";
 import { useTicketWhatsApp, WhatsAppPanel } from "./WhatsAppPanel.tsx";
+import { CustomerLinks } from "./CustomerLinks.tsx";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -228,6 +229,8 @@ export function Conversation(props: Props) {
   // A reply to the customer is read back once before it goes: what they will see, and whether they are emailed.
   // Notes for the team go at once. Changing the text or the mode goes back to writing.
   const [reviewing, setReviewing] = useState(false);
+  // On a phone the reply box starts as one line, so the conversation has the room; it opens when tapped.
+  const [composing, setComposing] = useState(false);
   useEffect(() => setReviewing(false), [draft, mode, ticket.id]);
   const emailed = !ticket.customer_email_undeliverable && !!ticket.customer_email;
 
@@ -253,27 +256,28 @@ export function Conversation(props: Props) {
 
   const replying = others.filter((viewer) => viewer.state === "typing");
   const viewing = others.filter((viewer) => viewer.state === "viewing");
+  const expanded = composing || draft.trim() !== "" || reviewing || uploads.files.length > 0 || aiDraft !== null;
   const notices = aiError !== null || (summary !== null && summary !== "loading") || others.length > 0 || resolving;
 
   return (
     <>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="shrink-0 border-b border-line px-4 pb-4 pt-4 sm:px-8 sm:pb-5 sm:pt-6">
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+        <header className="shrink-0 border-b border-line px-3 pb-2.5 pt-2.5 sm:px-8 sm:pb-5 sm:pt-6">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2.5 sm:gap-y-4">
             <div className="flex min-w-0 flex-1 basis-64 items-start gap-2">
               <IconButton label="Back to inbox" onClick={props.onBack} className="-ml-2 text-muted hover:bg-ink/5 hover:text-ink lg:hidden">
                 <ChevronLeft size={18} />
               </IconButton>
               <div className="min-w-0">
                 <p className="inline-flex items-center rounded-full bg-stage px-2.5 py-0.5 font-mono text-[11px] font-medium text-muted">{ticket.reference}</p>
-                <h2 className="mt-2 text-[1.25rem] font-semibold leading-tight tracking-[-0.025em] sm:text-[1.5rem]">{ticket.subject}</h2>
+                <h2 title={ticket.subject} className="mt-1 line-clamp-2 text-[1.0625rem] font-semibold leading-snug tracking-[-0.02em] sm:mt-2 sm:line-clamp-none sm:text-[1.5rem] sm:leading-tight sm:tracking-[-0.025em]">{ticket.subject}</h2>
               </div>
             </div>
-            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 sm:shrink-0">
+            <div className="flex min-w-0 max-w-full items-center gap-1.5 max-sm:w-full max-sm:pl-7 sm:shrink-0 sm:flex-wrap sm:gap-2">
               {open && !props.paused && ticket.assignee_id !== me.membership_id && (
-                <button onClick={() => void props.onClaim()} className={pillButton}>
+                <button onClick={() => void props.onClaim()} className={`${pillButton} max-sm:h-9 max-sm:px-3`} title="Assign to me">
                   <UserPlus size={15} aria-hidden="true" />
-                  Assign to me
+                  <span className="max-sm:sr-only">Assign to me</span>
                 </button>
               )}
               {callsOn && open && !props.paused && can(me, "requests.work") && (
@@ -283,7 +287,7 @@ export function Conversation(props: Props) {
                     void startCallAndJoin({ ticket_id: ticket.id }, (caught) => setAiError(caught instanceof Error ? caught.message : "The call could not be started.")).then(() => setCalling(false));
                   }}
                   disabled={calling}
-                  className={pillButton}
+                  className={`${pillButton} max-sm:h-9 max-sm:px-3`}
                   title="Start a call on Patvero with whoever owns this request. A team-only note keeps the link."
                 >
                   <Video size={15} aria-hidden="true" />
@@ -291,13 +295,13 @@ export function Conversation(props: Props) {
                 </button>
               )}
               {aiOn && !props.paused && (
-                <button onClick={() => void summarize()} disabled={summary === "loading"} className={pillButton}>
+                <button onClick={() => void summarize()} disabled={summary === "loading"} className={`${pillButton} max-sm:h-9 max-sm:px-3`} title="Summarize">
                   <Sparkles size={15} aria-hidden="true" />
-                  {summary === "loading" ? "Summarizing…" : "Summarize"}
+                  <span className="max-sm:sr-only">{summary === "loading" ? "Summarizing…" : "Summarize"}</span>
                 </button>
               )}
               {open && !resolving && !props.paused && (
-                <button onClick={() => setResolving(true)} className={darkPill}>
+                <button onClick={() => setResolving(true)} className={`${darkPill} max-sm:ml-auto max-sm:h-9`}>
                   <Check size={15} aria-hidden="true" />
                   Resolve
                 </button>
@@ -305,13 +309,13 @@ export function Conversation(props: Props) {
               <IconButton
                 label="Show details"
                 onClick={() => setShowDetails(true)}
-                className="border border-line-strong text-ink hover:bg-canvas min-[1400px]:hidden"
+                className="border border-line-strong text-ink hover:bg-canvas max-sm:size-9 min-[1400px]:hidden"
               >
                 <PanelRight size={16} />
               </IconButton>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 sm:mt-4 sm:gap-2">
+          <div className="-mx-3 mt-2.5 flex items-center gap-1.5 overflow-x-auto px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-sm:[&>*]:shrink-0 sm:mx-0 sm:mt-4 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0">
             <HeaderFact
               label="Owner"
               lead={
@@ -352,7 +356,7 @@ export function Conversation(props: Props) {
         </header>
 
         {notices && (
-          <div className="shrink-0 px-6 pt-5 sm:px-8">
+          <div className="shrink-0 px-3 pt-3 sm:px-8 sm:pt-5">
             <div className="mx-auto max-w-3xl space-y-2.5">
               {aiError && (
                 <p role="alert" className="flex items-center justify-between gap-3 rounded-2xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
@@ -420,7 +424,7 @@ export function Conversation(props: Props) {
           </div>
         )}
 
-        <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-6 py-8 sm:px-8">
+        <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-8 sm:py-8">
           <div className="mx-auto max-w-3xl space-y-6">
             {ticket.messages.map((message) => {
               const note = message.visibility === "internal";
@@ -530,7 +534,7 @@ export function Conversation(props: Props) {
         </div>
 
         {props.paused && (
-          <div className="shrink-0 px-6 pb-6 sm:px-8">
+          <div className="shrink-0 px-3 pb-3 sm:px-8 sm:pb-6">
             <div className="mx-auto flex max-w-3xl items-start gap-4 rounded-3xl border border-line bg-stage px-5 py-4">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface text-muted" aria-hidden="true">
                 <Lock size={16} />
@@ -563,13 +567,20 @@ export function Conversation(props: Props) {
         )}
 
         {!props.paused && ticket.status !== "closed" && (
-          <form onSubmit={send} className="shrink-0 px-6 pb-6 sm:px-8">
+          <form
+            onSubmit={send}
+            onFocus={() => setComposing(true)}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !draft.trim() && uploads.files.length === 0 && !reviewing) setComposing(false);
+            }}
+            className="shrink-0 px-3 pb-3 sm:px-8 sm:pb-6"
+          >
             <div
-              className={`mx-auto max-w-3xl rounded-3xl border transition-colors ${
+              className={`mx-auto max-w-3xl rounded-2xl border transition-colors sm:rounded-3xl ${
                 internal ? "border-note-line bg-note/60" : "border-line-strong bg-surface shadow-card focus-within:border-ink/40"
               }`}
             >
-              <div className="flex flex-wrap items-center gap-2 px-3.5 pt-3.5">
+              <div className={`flex-wrap items-center gap-2 px-3 pt-3 sm:px-3.5 sm:pt-3.5 ${expanded ? "flex" : "hidden sm:flex"}`}>
                 <div
                   role="tablist"
                   aria-label="Message type"
@@ -699,7 +710,9 @@ export function Conversation(props: Props) {
                   rows={3}
                   label={mode === "public" ? `Reply to ${who.toLowerCase()}` : "Internal note"}
                   placeholder={mode === "public" ? `Write a reply to ${customer}…` : "Write a note only your team can see. Type @ to ask a colleague or a team."}
-                  className="bare block max-h-64 min-h-24 w-full resize-y bg-transparent px-5 py-3.5 text-[15px] leading-relaxed outline-none placeholder:text-muted"
+                  className={`bare block w-full bg-transparent text-[15px] leading-relaxed outline-none placeholder:text-muted sm:max-h-64 sm:min-h-24 sm:resize-y sm:px-5 sm:py-3.5 ${
+                    expanded ? "max-h-48 min-h-20 resize-none px-4 py-3" : "h-12 min-h-0 resize-none overflow-hidden px-4 py-3"
+                  }`}
                 />
               )}
 
@@ -754,7 +767,7 @@ export function Conversation(props: Props) {
                 </div>
               )}
 
-              <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-3.5 py-3 ${internal ? "border-note-line/70" : "border-line"}`}>
+              <div className={`flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-2.5 sm:px-3.5 sm:py-3 ${expanded ? "flex" : "hidden sm:flex"} ${internal ? "border-note-line/70" : "border-line"}`}>
                 <AttachButton labels={FILE_LABELS} uploading={uploads.uploading} onPick={(files) => void uploads.add(files)} />
                 {aiOn && open && (
                   <button type="button" disabled={drafting} onClick={() => void draftWithAi()} className={quietButton}>
@@ -762,7 +775,7 @@ export function Conversation(props: Props) {
                     {drafting ? "Drafting…" : "Draft with AI"}
                   </button>
                 )}
-                <p className={`flex min-w-0 flex-1 basis-48 items-center justify-end gap-1.5 text-xs ${internal ? "font-medium text-note-ink" : "text-muted"}`}>
+                <p className={`flex min-w-0 items-center gap-1.5 text-xs max-sm:order-last max-sm:basis-full sm:flex-1 sm:basis-48 sm:justify-end ${internal ? "font-medium text-note-ink" : "text-muted"}`}>
                   {internal ? <Lock size={12} className="shrink-0" aria-hidden="true" /> : <Mail size={12} className="shrink-0" aria-hidden="true" />}
                   <span className="min-w-0">
                     {internal
@@ -780,11 +793,11 @@ export function Conversation(props: Props) {
                 <button
                   type="submit"
                   disabled={sending || !draft.trim()}
-                  className={
+                  className={`max-sm:ml-auto ${
                     internal
                       ? "inline-flex h-9 shrink-0 items-center gap-2 rounded-full bg-note-ink px-4 text-sm font-semibold text-white transition-colors hover:bg-note-ink/90 disabled:opacity-50"
                       : primaryPill
-                  }
+                  }`}
                 >
                   {mode === "internal" ? "Add note" : !reviewing ? "Review reply" : emailed ? "Send reply and email" : "Post reply"}
                   {mode === "public" && reviewing && <SendHorizontal size={15} aria-hidden="true" />}
@@ -831,6 +844,9 @@ export function Conversation(props: Props) {
                 <p className="mt-3 rounded-xl bg-danger-soft px-3 py-2 text-xs leading-relaxed text-danger">
                   Email to this address is failing. The customer can still read replies in the help center.
                 </p>
+              )}
+              {!ticket.employee && (
+                <CustomerLinks contactId={ticket.contact_id} ticketId={ticket.id} canManage={can(me, "customers.manage") && !props.paused} refresh={ticket} onWork={props.onTask} />
               )}
               {ticket.employee && (ticket.employee.requester.department || ticket.employee.requester.manager) && (
                 <dl className="mt-3 border-t border-line pt-3">
