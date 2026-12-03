@@ -57,6 +57,7 @@ export async function deliverNotification(
       message_id: string;
       phone: string | null;
       via_whatsapp: boolean;
+      reply_by: "email" | "whatsapp" | null;
       last_in: Date | null;
       files: number;
     }>(
@@ -67,6 +68,7 @@ export async function deliverNotification(
               ${CUSTOM_DOMAIN_SQL} AS custom_domain,
               n.ticket_id, n.message_id, c.phone,
               EXISTS (SELECT 1 FROM whatsapp_messages wm WHERE wm.ticket_id = n.ticket_id AND wm.direction = 'in') AS via_whatsapp,
+              t.reply_by,
               (SELECT max(wm.created_at) FROM whatsapp_messages wm WHERE wm.contact_id = n.contact_id AND wm.direction = 'in') AS last_in,
               (SELECT count(*) FROM attachments a WHERE a.message_id = n.message_id)::int AS files
          FROM notifications n
@@ -89,8 +91,10 @@ export async function deliverNotification(
     };
     const canEmail = Boolean(notification.email) && !notification.erased && !notification.undeliverable && notification.wants_email;
 
-    // A request that came by WhatsApp is answered on WhatsApp.
-    if (whatsapp && notification.via_whatsapp && notification.phone && !notification.erased && notification.body !== null) {
+    // A request is answered where it came from, unless someone chose the other
+    // channel for it: WhatsApp for one that came by WhatsApp, email otherwise.
+    const onWhatsApp = notification.reply_by ? notification.reply_by === "whatsapp" : notification.via_whatsapp;
+    if (whatsapp && onWhatsApp && notification.phone && !notification.erased && notification.body !== null) {
       const sent = await sendOnWhatsApp(tx, whatsapp, {
         notificationId: payload.notificationId,
         workspaceId: payload.workspaceId,
