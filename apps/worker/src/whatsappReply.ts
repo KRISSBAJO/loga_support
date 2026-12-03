@@ -20,7 +20,10 @@ import {
 export interface WhatsAppDeps {
   secretsKey: string;
   fetch?: typeof fetch;
+  /** Meta's Graph API: WhatsApp, and Messenger and Instagram. */
   apiBase?: string;
+  /** Telegram's Bot API. */
+  telegramBase?: string;
 }
 
 export interface WhatsAppNotification {
