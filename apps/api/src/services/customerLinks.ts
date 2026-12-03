@@ -85,9 +85,12 @@ export async function customerProfile(tx: Tx, id: string) {
       LIMIT 5`,
     [id, row.email, row.display_name],
   );
+  const accounts = await tx.query<{ channel: string; handle: string | null }>("SELECT channel, handle FROM channel_identities WHERE contact_id = $1 ORDER BY channel", [id]);
   return {
     ...(await summary(tx, row)),
     employee: row.employee,
+    // Their Messenger, Instagram and Telegram accounts.
+    accounts: accounts.rows,
     recent_requests: requests.rows.map((request) => ({ ...request, created_at: request.created_at.toISOString() })),
     possible_matches: await Promise.all(others.rows.map(async (other) => ({ ...(await summary(tx, other)), reason: other.reason }))),
   };
@@ -194,6 +197,8 @@ export async function mergeCustomers(pool: Pool, actor: Actor, keepId: string, o
       ["attachments", "uploaded_by_contact_id"],
       ["satisfaction_ratings", "contact_id"],
       ["whatsapp_messages", "contact_id"],
+      ["social_messages", "contact_id"],
+      ["channel_identities", "contact_id"],
       ["contact_identities", "contact_id"],
       ["portal_sessions", "contact_id"],
       ["portal_login_tokens", "contact_id"],

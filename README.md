@@ -156,6 +156,14 @@ On a request, the **Customer** panel shows every channel the customer has writte
 
 A customer with both an email address and a WhatsApp number can be answered on either. A request is answered where it came from, and the reply box offers **Reply by email** or **Reply on WhatsApp** to change that for the request. Beside Send it says where the reply will actually go, including when WhatsApp's 24-hour rule sends it as the template or by email instead. Migration `0064_reply_channel.sql`.
 
+## Messenger, Instagram and Telegram with customers
+
+Settings, **Messenger, Instagram, Telegram**.
+- **Messenger and Instagram:** the company connects its Facebook Page in its own Meta app, with the Page ID, a long-lived page access token and the app secret. The Instagram professional account linked to the page comes with it, and either channel can be switched off. Settings shows the callback URL and verify token to enter under Webhooks for the Page and Instagram objects.
+- **Telegram:** the company connects its own bot with the token from @BotFather, and we register our webhook with Telegram, with a secret.
+
+Each customer message becomes a request, or joins the customer's latest request on that channel. The customer is known by the channel's own ID (kept in `channel_identities`, carried along by a merge). Replies go back on the same channel from the worker. Telegram takes them at any time. Messenger and Instagram take them for 24 hours after the customer last wrote, then for up to seven days as a person's reply (Meta's human agent tag), and after that the reply is emailed where possible. **Reply by** offers every channel the customer can be reached on. Migration `0065_social_channels.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.

@@ -115,7 +115,7 @@ const runner = await run({
   taskList: {
     [JOBS.deliverNotification]: async (payload) => {
       if (!isDeliverNotificationPayload(payload)) throw new Error("Malformed deliver_notification payload");
-      await deliverNotification(appPool, transport, portal, inboundEmailDomain, payload, { secretsKey: requireEnv("SECRETS_KEY"), ...(process.env.WHATSAPP_API_URL ? { apiBase: process.env.WHATSAPP_API_URL } : {}) });
+      await deliverNotification(appPool, transport, portal, inboundEmailDomain, payload, { secretsKey: requireEnv("SECRETS_KEY"), ...(process.env.WHATSAPP_API_URL ? { apiBase: process.env.WHATSAPP_API_URL } : {}), ...(process.env.TELEGRAM_API_URL ? { telegramBase: process.env.TELEGRAM_API_URL } : {}) });
     },
     [JOBS.scanAttachment]: async (payload, helpers) => {
       if (!isScanPayload(payload)) throw new Error("Malformed scan_attachment payload");

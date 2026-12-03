@@ -164,7 +164,7 @@ export function WhatsAppSettings({ me, onError }: { me: Me; onError: (caught: un
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
+export function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div>

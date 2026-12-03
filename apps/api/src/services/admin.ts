@@ -351,6 +351,7 @@ export async function eraseContact(tx: Tx, actor: Actor, contactId: string) {
   await tx.query("DELETE FROM portal_sessions WHERE contact_id = $1", [contactId]);
   await tx.query("DELETE FROM portal_login_tokens WHERE contact_id = $1", [contactId]);
   await tx.query("DELETE FROM contact_identities WHERE contact_id = $1", [contactId]);
+  await tx.query("DELETE FROM channel_identities WHERE contact_id = $1", [contactId]);
   await tx.query("DELETE FROM organization_memberships WHERE contact_id = $1", [contactId]);
   await tx.query(
     `UPDATE contacts

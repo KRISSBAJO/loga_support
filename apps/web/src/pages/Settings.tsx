@@ -1,4 +1,4 @@
-import { AppWindow, MessageCircle, Video, Smile, Bot, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
+import { AppWindow, MessageCircle, Send, Video, Smile, Bot, ArrowLeft, RefreshCw, Timer, Zap, ScrollText, CalendarClock, ClipboardList, IdCard, Check, CircleAlert, CircleCheck, CircleDashed, Copy, CreditCard, Globe, KeyRound, Mail, PenLine, Download, Gauge, Layers, Palette, Plug, Plus, ShieldCheck, SlidersHorizontal, Sparkles, TriangleAlert, UsersRound, Webhook, BellRing, MessagesSquare, LifeBuoy, PhoneCall, BellDot } from "lucide-react";
 import { Loading } from "../components/Loading.tsx";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eyebrow, NavHeading, NavItem, PageHeading, PANEL, RAIL, RailBrand } from "../components/Rail.tsx";
@@ -27,6 +27,7 @@ import { ServiceTargetsSettings } from "./settings/ServiceTargets.tsx";
 import { CustomerRatingsSettings } from "./settings/CustomerRatings.tsx";
 import { AiAgentSettingsPage } from "./settings/AiAgent.tsx";
 import { WhatsAppSettings } from "./settings/WhatsApp.tsx";
+import { SocialChannelsSettings } from "./settings/SocialChannels.tsx";
 import { SingleSignOnSettings } from "./settings/SingleSignOn.tsx";
 import { UsageSettings } from "./settings/Usage.tsx";
 import { WebhooksSettings } from "./settings/Webhooks.tsx";
@@ -92,6 +93,7 @@ const ALL_SECTIONS = [
   { id: "video", group: "Integrations", needs: "developer.manage", label: "Video calls", icon: Video },
   { id: "widget", group: "Integrations", needs: "settings.manage", label: "Widget", icon: AppWindow },
   { id: "whatsapp", group: "Integrations", needs: "settings.manage", label: "WhatsApp", icon: MessageCircle },
+  { id: "social", group: "Integrations", needs: "settings.manage", label: "Messenger, Instagram, Telegram", icon: Send },
   { id: "usage", group: "Plan", needs: "billing.manage", label: "Usage", icon: Gauge },
   { id: "billing", group: "Plan", needs: "billing.manage", label: "Billing", icon: CreditCard },
   { id: "data", group: "Data and security", needs: "data.manage", label: "Your data", icon: Download },
@@ -235,6 +237,8 @@ export function Settings({ me, initialSection, billingReturn, onBillingChanged, 
             <AutomationSettings key={me.desk} me={me} onError={fail} />
           ) : section === "whatsapp" ? (
             <WhatsAppSettings me={me} onError={fail} />
+          ) : section === "social" ? (
+            <SocialChannelsSettings me={me} onError={fail} />
           ) : section === "ai-agent" ? (
             <AiAgentSettingsPage me={me} onError={fail} onOpenSection={setSection} />
           ) : section === "ratings" ? (
