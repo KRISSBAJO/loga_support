@@ -1,4 +1,4 @@
-import { Link2, MessagesSquare, Send, Webhook } from "lucide-react";
+import { Link2, MessagesSquare, Send, Smartphone, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Loading } from "../../components/Loading.tsx";
 import { PageHeading } from "../../components/Rail.tsx";
@@ -33,7 +33,7 @@ function HealthPill({ health }: { health: Health }) {
 
 export function SocialChannelsSettings({ me, onError }: { me: Me; onError: (caught: unknown) => void }) {
   const [overview, setOverview] = useState<SocialOverview | null>(null);
-  const [page, setPage] = useState<"main" | "meta" | "telegram">("main");
+  const [page, setPage] = useState<"main" | "meta" | "telegram" | "sms">("main");
   const load = useCallback(() => api.social().then(setOverview, onError), [onError]);
   useEffect(() => {
     void load();
@@ -50,18 +50,20 @@ export function SocialChannelsSettings({ me, onError }: { me: Me; onError: (caug
 
   if (page === "meta" && overview) return <ConnectMeta overview={overview} onBack={back} onError={onError} />;
   if (page === "telegram" && overview) return <ConnectTelegram overview={overview} onBack={back} onError={onError} />;
+  if (page === "sms" && overview) return <ConnectSms overview={overview} onBack={back} onError={onError} />;
 
   const metaPage = overview?.meta;
   const bot = overview?.telegram;
-  const counts = (channel: "messenger" | "instagram" | "telegram") => {
+  const texts = overview?.sms;
+  const counts = (channel: "messenger" | "instagram" | "telegram" | "sms") => {
     const entry = overview?.last_30_days[channel];
     return entry ? `${entry.received} in, ${entry.sent} out${entry.failed ? `, ${entry.failed} not delivered` : ""}` : "";
   };
 
   return (
     <>
-      <PageHeading trail={`${me.workspace.name} / Settings`} title="Messenger, Instagram and Telegram">
-        Customers message your Facebook Page, your Instagram account or your Telegram bot, and each conversation becomes a request here. Replies
+      <PageHeading trail={`${me.workspace.name} / Settings`} title="Messenger, Instagram, Telegram and SMS">
+        Customers message your Facebook Page, your Instagram account, your Telegram bot or your text number, and each conversation becomes a request here. Replies
         from the desk, the AI agent and automations go back where they wrote.
       </PageHeading>
       {overview === null && <Loading />}
@@ -192,6 +194,48 @@ export function SocialChannelsSettings({ me, onError }: { me: Me; onError: (caug
               </CardSection>
             )}
           </section>
+
+          <section className={SETTINGS_CARD}>
+            <CardHeader
+              icon={Smartphone}
+              tone={texts ? "good" : "primary"}
+              title={texts ? `SMS: ${texts.phone_number}` : "SMS: not connected"}
+              description={
+                texts ? (
+                  <>
+                    Twilio account {texts.account_sid}. Connected {timeAgo(texts.connected_at)}
+                    {texts.connected_by ? ` by ${texts.connected_by}` : ""}. New requests are filed under {texts.application_name}. Last 30 days: {counts("sms")}.
+                    Someone who texts and uses WhatsApp from the same number is one customer.
+                  </>
+                ) : (
+                  "Customers text your company's number. You need a Twilio number that can receive texts in your country; Twilio charges for each text."
+                )
+              }
+              meta={texts ? <HealthPill health={texts} /> : undefined}
+              aside={
+                <>
+                  <button type="button" className={texts ? pillButton : primaryPill} onClick={() => setPage("sms")}>
+                    {!texts && <Link2 size={14} aria-hidden="true" />}
+                    {texts ? "Change setup" : "Connect SMS"}
+                  </button>
+                  {texts && (
+                    <ConfirmButton
+                      label="Disconnect"
+                      question="Disconnect SMS? Texts stop coming in, and replies to those requests are emailed where the customer has an address."
+                      onConfirm={() => act(api.disconnectSms(), "Disconnected")}
+                    />
+                  )}
+                </>
+              }
+            />
+            {texts && failing(texts) && (
+              <CardSection>
+                <p className="rounded-2xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
+                  <span className="font-semibold">Latest problem:</span> {texts.last_error}
+                </p>
+              </CardSection>
+            )}
+          </section>
         </div>
       )}
     </>
@@ -258,7 +302,7 @@ function ConnectMeta(props: { overview: SocialOverview; onBack: () => void; onEr
   const ready = pageId.trim() && (existing || (token.trim() && secret.trim()));
   return (
     <FormPage
-      back={{ label: "Messenger, Instagram and Telegram", onClick: props.onBack }}
+      back={{ label: "Messenger, Instagram, Telegram and SMS", onClick: props.onBack }}
       icon={MessagesSquare}
       tone="good"
       title={existing ? "Change the Facebook Page setup" : "Connect your Facebook Page"}
@@ -324,7 +368,7 @@ function ConnectTelegram(props: { overview: SocialOverview; onBack: () => void; 
   }
   return (
     <FormPage
-      back={{ label: "Messenger, Instagram and Telegram", onClick: props.onBack }}
+      back={{ label: "Messenger, Instagram, Telegram and SMS", onClick: props.onBack }}
       icon={Send}
       tone="good"
       title={existing ? "Change the Telegram setup" : "Connect Telegram"}
@@ -355,6 +399,72 @@ function ConnectTelegram(props: { overview: SocialOverview; onBack: () => void; 
       />
       <Field label="Bot token" optional={!!existing}>
         <input type="password" autoComplete="off" className={`${fieldClass} h-11 font-mono text-[13px]`} value={token} onChange={(event) => setToken(event.target.value)} placeholder={existing ? "Unchanged" : "123456789:AA…"} required={!existing} />
+      </Field>
+      <ApplicationField overview={props.overview} value={application} onChange={setApplication} />
+    </FormPage>
+  );
+}
+
+function ConnectSms(props: { overview: SocialOverview; onBack: () => void; onError: (caught: unknown) => void }) {
+  const existing = props.overview.sms;
+  const [sid, setSid] = useState("");
+  const [token, setToken] = useState("");
+  const [number, setNumber] = useState(existing?.phone_number ?? "");
+  const [application, setApplication] = useState(existing?.application_id ?? props.overview.applications[0]?.id ?? "");
+  const [busy, setBusy] = useState(false);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api.saveSms({
+        ...(sid.trim() ? { account_sid: sid.trim() } : {}),
+        ...(token.trim() ? { auth_token: token.trim() } : {}),
+        ...(number.trim() && number.trim() !== existing?.phone_number ? { phone_number: number.trim() } : {}),
+        ...(application ? { application_id: application } : {}),
+      });
+      toast.success(existing ? "Saved" : "SMS connected");
+      props.onBack();
+    } catch (error) {
+      props.onError(error);
+      setBusy(false);
+    }
+  }
+  return (
+    <FormPage
+      back={{ label: "Messenger, Instagram, Telegram and SMS", onClick: props.onBack }}
+      icon={Smartphone}
+      tone="good"
+      title={existing ? "Change the SMS setup" : "Connect SMS"}
+      description="Your own Twilio number. We check it with Twilio and point its incoming texts here for you."
+      onSubmit={save}
+      wide
+      note={existing ? "Leave the SID and token empty to keep the ones you gave before." : "The auth token is kept encrypted and never shown again."}
+      actions={
+        <>
+          <button type="button" className={pillButton} onClick={props.onBack}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy || (!existing && (!sid.trim() || !token.trim() || !number.trim()))} className={primaryPill}>
+            {existing ? "Save" : "Connect"}
+          </button>
+        </>
+      }
+    >
+      <Steps
+        steps={[
+          <>In Twilio, buy a number that can receive SMS in your country (Phone Numbers, Buy a number, with SMS ticked).</>,
+          <>On the Twilio console's home page, copy the <span className="font-medium text-ink">Account SID</span> and the <span className="font-medium text-ink">Auth token</span>.</>,
+          <>Under Messaging, Geographic permissions, allow the countries your customers text from.</>,
+        ]}
+      />
+      <Field label="Account SID" optional={!!existing}>
+        <input autoComplete="off" className={`${fieldClass} h-11 font-mono text-[13px]`} value={sid} onChange={(event) => setSid(event.target.value)} placeholder={existing ? existing.account_sid : "AC…"} required={!existing} />
+      </Field>
+      <Field label="Auth token" optional={!!existing}>
+        <input type="password" autoComplete="off" className={`${fieldClass} h-11 font-mono text-[13px]`} value={token} onChange={(event) => setToken(event.target.value)} placeholder={existing ? "Unchanged" : ""} required={!existing} />
+      </Field>
+      <Field label="The number customers text" hint="With the country code, for example +234 901 234 5678.">
+        <input type="tel" autoComplete="off" className={`${fieldClass} h-11`} value={number} onChange={(event) => setNumber(event.target.value)} placeholder="+234 901 234 5678" required />
       </Field>
       <ApplicationField overview={props.overview} value={application} onChange={setApplication} />
     </FormPage>

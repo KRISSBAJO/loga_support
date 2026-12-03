@@ -12,7 +12,7 @@ import { replyChannels, setReplyChannel } from "../services/replyBy.ts";
 //   PUT /v1/agent/tickets/:id/reply-by   { "reply_by": "email" | "whatsapp" | "messenger" | "instagram" | "telegram" | null }  (requests.work)
 
 const idParams = z.object({ id: z.uuid() });
-const body = z.object({ reply_by: z.enum(["email", "whatsapp", "messenger", "instagram", "telegram"]).nullable() });
+const body = z.object({ reply_by: z.enum(["email", "whatsapp", "messenger", "instagram", "telegram", "sms"]).nullable() });
 
 export function registerReplyByApi(app: FastifyInstance, pool: Pool, config: Config): void {
   const staff = { preHandler: [requireStaff(pool, config)] };

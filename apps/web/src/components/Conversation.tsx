@@ -3,7 +3,7 @@ import { MessageCircle, Route, Video } from "lucide-react";
 import type { ReplyChannel, ReplyChannels } from "../lib/api.ts";
 
 /** Chat apps a customer can write from, as a message's channel says them. */
-const CHAT_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram" };
+const CHAT_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram", sms: "SMS" };
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
 import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";

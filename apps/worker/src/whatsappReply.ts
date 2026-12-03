@@ -24,6 +24,10 @@ export interface WhatsAppDeps {
   apiBase?: string;
   /** Telegram's Bot API. */
   telegramBase?: string;
+  /** Twilio's REST API, for texts. */
+  twilioBase?: string;
+  /** Where the API is reached, so Twilio can report a text that could not be delivered. */
+  publicApiUrl?: string;
 }
 
 export interface WhatsAppNotification {

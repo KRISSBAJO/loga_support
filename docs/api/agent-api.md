@@ -1452,7 +1452,25 @@ A workspace connects its Facebook Page (Messenger, plus the Instagram profession
 
 Meta calls `GET` and `POST /v1/meta/:workspace/webhook` for the Page and Instagram objects, signed with the app secret. Telegram calls `POST /v1/telegram/:workspace/webhook` with the secret registered for it. An unsigned call is refused.
 
-## 29. Not available yet
+## 29. SMS with customers
+
+A workspace connects its own Twilio number that can receive texts. A customer's text becomes a request, or joins their latest request by text while it can still be answered. Replies go back by text from the worker (up to 1,600 characters a text; longer replies are split). A text can be sent at any time.
+
+**Messages.** A customer's text has `channel: "sms"`. Show it with a label such as "by SMS". Pictures sent as MMS arrive as attachments where Twilio passes them on.
+
+**Customers.** A texter is known by their phone number, the same field WhatsApp uses (`phone` in `GET /v1/agent/customers/:id`). So someone who texts and uses WhatsApp from one number is one customer, and giving a customer their number (section 26) lets them be texted.
+
+**Replying.** `GET /v1/agent/tickets/:id/reply-by` (section 27) lists `sms` in `options` when SMS is connected and the customer has a phone number. `next` and `reply_by` can be `sms`. If Twilio later reports a text as failed or undelivered, the reply is marked as not delivered and the request gets a `notification.failed` event with the reason.
+
+**Settings** (`settings.manage`):
+
+- `GET /v1/admin/social` also returns `sms`: `{ account_sid, phone_number, application_id, application_name, connected_at, connected_by, last_inbound_at, last_ok_at, last_error, last_error_at }` or `null`. Only part of the account SID is shown, and the auth token never is.
+- `PUT /v1/admin/social/sms` takes `account_sid`, `auth_token`, `phone_number` (with its country code) and `application_id`. The number must be in that Twilio account and able to receive texts. We set its incoming-message address to `/v1/sms/:workspace/inbound` ourselves, so nothing needs to be pasted into Twilio. A refusal is `422` with the reason in words.
+- `DELETE /v1/admin/social/sms` disconnects it.
+
+Twilio calls `POST /v1/sms/:workspace/inbound` and `POST /v1/sms/:workspace/status`, signed with the auth token (`X-Twilio-Signature`). An unsigned call is refused. The worker needs `PUBLIC_API_URL` to ask Twilio for delivery reports.
+
+## 30. Not available yet
 
 So nobody builds against something that is not there:
 

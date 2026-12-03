@@ -102,7 +102,7 @@ export async function deliverNotification(
 
     // One that came by Messenger, Instagram or Telegram is answered there.
     if (whatsapp && answerOn !== "email" && answerOn !== "whatsapp" && !notification.erased && notification.body !== null) {
-      const sent = await sendOnSocial(tx, { secretsKey: whatsapp.secretsKey, fetch: whatsapp.fetch, graphBase: whatsapp.apiBase, telegramBase: whatsapp.telegramBase }, {
+      const sent = await sendOnSocial(tx, { secretsKey: whatsapp.secretsKey, fetch: whatsapp.fetch, graphBase: whatsapp.apiBase, telegramBase: whatsapp.telegramBase, twilioBase: whatsapp.twilioBase, publicApiUrl: whatsapp.publicApiUrl }, {
         channel: answerOn,
         notificationId: payload.notificationId,
         workspaceId: payload.workspaceId,
