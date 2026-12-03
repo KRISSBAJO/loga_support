@@ -93,7 +93,7 @@ const ALL_SECTIONS = [
   { id: "video", group: "Integrations", needs: "developer.manage", label: "Video calls", icon: Video },
   { id: "widget", group: "Integrations", needs: "settings.manage", label: "Widget", icon: AppWindow },
   { id: "whatsapp", group: "Integrations", needs: "settings.manage", label: "WhatsApp", icon: MessageCircle },
-  { id: "social", group: "Integrations", needs: "settings.manage", label: "Messenger, Instagram, Telegram", icon: Send },
+  { id: "social", group: "Integrations", needs: "settings.manage", label: "Messenger, Instagram, Telegram, SMS", icon: Send },
   { id: "usage", group: "Plan", needs: "billing.manage", label: "Usage", icon: Gauge },
   { id: "billing", group: "Plan", needs: "billing.manage", label: "Billing", icon: CreditCard },
   { id: "data", group: "Data and security", needs: "data.manage", label: "Your data", icon: Download },

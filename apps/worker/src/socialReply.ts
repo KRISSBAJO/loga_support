@@ -1,5 +1,8 @@
 import {
   callTelegram,
+  callTwilio,
+  TWILIO_API_BASE,
+  twilioErrorInWords,
   callWhatsApp,
   decryptSecret,
   META_HUMAN_AGENT_MS,
@@ -28,6 +31,9 @@ export interface SocialDeps {
   fetch?: typeof fetch;
   graphBase?: string;
   telegramBase?: string;
+  twilioBase?: string;
+  /** Where the API is reached, so Twilio can report a text that could not be delivered. */
+  publicApiUrl?: string;
 }
 
 export interface SocialNotification {
@@ -43,7 +49,7 @@ export interface SocialNotification {
   canEmail: boolean;
 }
 
-const LIMIT: Record<SocialChannel, number> = { messenger: 2000, instagram: 1000, telegram: 4096 };
+const LIMIT: Record<SocialChannel, number> = { messenger: 2000, instagram: 1000, telegram: 4096, sms: 1600 };
 
 /** Splits a reply where the channel's limit would cut it, at a paragraph or line if it can. */
 export function splitFor(channel: SocialChannel, text: string): string[] {
@@ -74,14 +80,17 @@ async function fail(tx: Tx, reply: SocialNotification, reason: string): Promise<
   return { done: "failed" };
 }
 
-const WORDS: Record<SocialChannel, string> = { messenger: "Messenger", instagram: "Instagram", telegram: "Telegram" };
+const WORDS: Record<SocialChannel, string> = { messenger: "Messenger", instagram: "Instagram", telegram: "Telegram", sms: "SMS" };
 
 export async function sendOnSocial(tx: Tx, deps: SocialDeps, reply: SocialNotification): Promise<WhatsAppOutcome> {
   const fetchImpl = deps.fetch ?? fetch;
   const elsewhere = (reason: string) => (reply.canEmail ? Promise.resolve<WhatsAppOutcome>({ done: "email" }) : fail(tx, reply, reason));
 
+  // A texter is reached at their phone number; the others at the channel's own ID for them.
   const identity = (await tx.query<{ external_id: string }>(
-    "SELECT external_id FROM channel_identities WHERE contact_id = $1 AND channel = $2 ORDER BY created_at DESC LIMIT 1",
+    reply.channel === "sms"
+      ? "SELECT phone AS external_id FROM contacts WHERE id = $1 AND phone IS NOT NULL AND $2::text = 'sms'"
+      : "SELECT external_id FROM channel_identities WHERE contact_id = $1 AND channel = $2 ORDER BY created_at DESC LIMIT 1",
     [reply.contactId, reply.channel],
   )).rows[0];
   if (!identity) return elsewhere(`This customer can't be reached on ${WORDS[reply.channel]}.`);
@@ -93,10 +102,35 @@ export async function sendOnSocial(tx: Tx, deps: SocialDeps, reply: SocialNotifi
   let text = reply.body;
   if (reply.files > 0) text += `\n\nFiles: ${await reply.link()}`;
   const sent: string[] = [];
-  const connectionTable = reply.channel === "telegram" ? "telegram_connections" : "meta_page_connections";
+  const connectionTable = reply.channel === "telegram" ? "telegram_connections" : reply.channel === "sms" ? "sms_connections" : "meta_page_connections";
 
   try {
-    if (reply.channel === "telegram") {
+    if (reply.channel === "sms") {
+      const connection = (await tx.query<{ account_sid: string; auth_token_ciphertext: string; phone_number: string }>(
+        "SELECT account_sid, auth_token_ciphertext, phone_number FROM sms_connections",
+      )).rows[0];
+      if (!connection) return elsewhere("SMS is no longer connected, so the reply could not be sent by text.");
+      const token = decryptSecret(connection.auth_token_ciphertext, deps.secretsKey);
+      for (const part of splitFor("sms", text)) {
+        const answer = await callTwilio(fetchImpl, deps.twilioBase ?? TWILIO_API_BASE, connection.account_sid, token, "/Messages.json", {
+          To: `+${identity.external_id}`,
+          From: `+${connection.phone_number}`,
+          Body: part,
+          ...(deps.publicApiUrl ? { StatusCallback: `${deps.publicApiUrl.replace(/\/+$/, "")}/v1/sms/${reply.workspaceId}/status` } : {}),
+        });
+        if (!answer.ok) {
+          if (sent.length) break;
+          const message = twilioErrorInWords(answer);
+          await tx.query("UPDATE sms_connections SET last_error = $1, last_error_at = now()", [message]);
+          if (answer.status >= 500 || answer.status === 429) {
+            await attempt(tx, reply, "failed", message);
+            return { failure: new Error(message) };
+          }
+          return elsewhere(message);
+        }
+        if (typeof answer.body.sid === "string") sent.push(answer.body.sid);
+      }
+    } else if (reply.channel === "telegram") {
       const connection = (await tx.query<{ token_ciphertext: string }>("SELECT token_ciphertext FROM telegram_connections")).rows[0];
       if (!connection) return elsewhere("Telegram is no longer connected, so the reply could not be sent there.");
       const token = decryptSecret(connection.token_ciphertext, deps.secretsKey);

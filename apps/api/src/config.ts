@@ -1,4 +1,4 @@
-import { loadBillingConfig, textFromEnv, vapidFromEnv, WHATSAPP_API_BASE, TELEGRAM_API_BASE, type BillingConfig, type TextConfig, type VapidKeys } from "@logaxp/db";
+import { loadBillingConfig, textFromEnv, vapidFromEnv, WHATSAPP_API_BASE, TELEGRAM_API_BASE, TWILIO_API_BASE, type BillingConfig, type TextConfig, type VapidKeys } from "@logaxp/db";
 import { loadRootEnv, requireEnv } from "@logaxp/db";
 import { readAiSettings, type AiSettings } from "./ai/client.ts";
 
@@ -49,6 +49,8 @@ export interface Config {
   whatsappApiUrl: string;
   /** Telegram's Bot API. Tests point it elsewhere. */
   telegramApiUrl: string;
+  /** Twilio's REST API, for SMS with customers. Tests point it elsewhere. */
+  twilioApiUrl: string;
   /** Requests per minute per client address. Tests raise these. */
   rateLimits: { global: number; signIn: number; createTicket: number; portalSignIn: number; upload: number; signup: number; ai: number; appEvents?: number };
 }
@@ -82,6 +84,7 @@ export function loadConfig(): Config {
     slackApiUrl: process.env.SLACK_API_URL ?? "https://slack.com/api",
     whatsappApiUrl: process.env.WHATSAPP_API_URL ?? WHATSAPP_API_BASE,
     telegramApiUrl: process.env.TELEGRAM_API_URL ?? TELEGRAM_API_BASE,
+    twilioApiUrl: process.env.TWILIO_API_URL ?? TWILIO_API_BASE,
     rateLimits: { global: 600, signIn: 10, createTicket: 120, portalSignIn: 20, upload: 30, signup: 10, ai: 30, appEvents: 300 },
   };
 }

@@ -164,6 +164,8 @@ Settings, **Messenger, Instagram, Telegram**.
 
 Each customer message becomes a request, or joins the customer's latest request on that channel. The customer is known by the channel's own ID (kept in `channel_identities`, carried along by a merge). Replies go back on the same channel from the worker. Telegram takes them at any time. Messenger and Instagram take them for 24 hours after the customer last wrote, then for up to seven days as a person's reply (Meta's human agent tag), and after that the reply is emailed where possible. **Reply by** offers every channel the customer can be reached on. Migration `0065_social_channels.sql`.
 
+**SMS** is in the same settings page. The company connects its own Twilio number that can receive texts (account SID, auth token, number). We check the number with Twilio and point its incoming texts at `/v1/sms/<workspace>/inbound`; Twilio signs each request with the auth token. A texter is known by their phone number, the same field WhatsApp uses, so one number is one customer on both. Replies go back by text at any time. Twilio's delivery reports mark a failed text on the request; the worker needs `PUBLIC_API_URL` to ask for them. Migration `0066_sms_customers.sql`.
+
 ## Knowledge base
 
 Release 4, part three. Everyone on a desk has **Knowledge** in the sidebar: write an article, preview it, publish it. Each desk has its own articles, kept apart by the same row rule as its requests, so customers never see what was written for employees.

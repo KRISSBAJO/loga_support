@@ -1065,7 +1065,7 @@ export interface AppDelivery {
   replay_of: string | null;
   replayed_by: string | null;
 }
-export type SocialChannel = "messenger" | "instagram" | "telegram";
+export type SocialChannel = "messenger" | "instagram" | "telegram" | "sms";
 export type ReplyChannel = "email" | "whatsapp" | SocialChannel;
 
 export interface ReplyChannels {
@@ -1125,6 +1125,7 @@ export interface SocialOverview {
     verify_token: string;
   }) | null;
   telegram: (ChannelHealth & { bot_id: string; bot_username: string }) | null;
+  sms: (ChannelHealth & { account_sid: string; phone_number: string }) | null;
   applications: { id: string; name: string }[];
   last_30_days: Record<SocialChannel, { received: number; sent: number; failed: number }>;
   meta_webhook_url: string;
@@ -1678,6 +1679,9 @@ export const api = {
   disconnectMetaPage: () => request<void>("/v1/admin/social/meta", { method: "DELETE" }),
   saveTelegram: (input: { bot_token?: string; application_id?: string }) => request<SocialOverview>("/v1/admin/social/telegram", { method: "PUT", body: input }),
   disconnectTelegram: () => request<void>("/v1/admin/social/telegram", { method: "DELETE" }),
+  saveSms: (input: { account_sid?: string; auth_token?: string; phone_number?: string; application_id?: string }) =>
+    request<SocialOverview>("/v1/admin/social/sms", { method: "PUT", body: input }),
+  disconnectSms: () => request<void>("/v1/admin/social/sms", { method: "DELETE" }),
   saveWhatsApp: (input: WhatsAppSetup) => request<WhatsAppOverview>("/v1/admin/whatsapp", { method: "PUT", body: input }),
   disconnectWhatsApp: () => request<void>("/v1/admin/whatsapp", { method: "DELETE" }),
   ticketWhatsApp: (id: string) => request<TicketWhatsApp>(`/v1/agent/tickets/${id}/whatsapp`),
