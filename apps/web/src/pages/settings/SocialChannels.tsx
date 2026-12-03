@@ -1,9 +1,9 @@
-import { Link2, MessagesSquare, Send, Smartphone, Webhook } from "lucide-react";
+import { Link2, MessagesSquare, Phone, Send, Smartphone, Webhook } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Loading } from "../../components/Loading.tsx";
 import { PageHeading } from "../../components/Rail.tsx";
 import { CardHeader, CardSection, FIELD_LABEL, Field, FormPage, SETTINGS_CARD, StatusPill, ToggleRow } from "../../components/SettingsKit.tsx";
-import { api, type Me, type SocialOverview } from "../../lib/api.ts";
+import { api, type Me, type SocialOverview, type VoiceSettings } from "../../lib/api.ts";
 import { timeAgo } from "../../lib/time.ts";
 import { toast } from "../../lib/toast.tsx";
 import { fieldClass, pillButton, primaryPill, Switch } from "../../lib/ui.tsx";
@@ -33,8 +33,12 @@ function HealthPill({ health }: { health: Health }) {
 
 export function SocialChannelsSettings({ me, onError }: { me: Me; onError: (caught: unknown) => void }) {
   const [overview, setOverview] = useState<SocialOverview | null>(null);
-  const [page, setPage] = useState<"main" | "meta" | "telegram" | "sms">("main");
-  const load = useCallback(() => api.social().then(setOverview, onError), [onError]);
+  const [page, setPage] = useState<"main" | "meta" | "telegram" | "sms" | "voice">("main");
+  const [voice, setVoice] = useState<VoiceSettings | null>(null);
+  const load = useCallback(() => {
+    void api.voiceSettings().then(setVoice, () => undefined);
+    return api.social().then(setOverview, onError);
+  }, [onError]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -51,6 +55,7 @@ export function SocialChannelsSettings({ me, onError }: { me: Me; onError: (caug
   if (page === "meta" && overview) return <ConnectMeta overview={overview} onBack={back} onError={onError} />;
   if (page === "telegram" && overview) return <ConnectTelegram overview={overview} onBack={back} onError={onError} />;
   if (page === "sms" && overview) return <ConnectSms overview={overview} onBack={back} onError={onError} />;
+  if (page === "voice" && voice?.available) return <VoiceSetup settings={voice} onBack={back} onError={onError} />;
 
   const metaPage = overview?.meta;
   const bot = overview?.telegram;
@@ -233,6 +238,34 @@ export function SocialChannelsSettings({ me, onError }: { me: Me; onError: (caug
                 <p className="rounded-2xl bg-danger-soft px-4 py-3 text-[13px] text-danger">
                   <span className="font-semibold">Latest problem:</span> {texts.last_error}
                 </p>
+              </CardSection>
+            )}
+            {texts && voice?.available && (
+              <CardSection>
+                <ToggleRow
+                  title={
+                    <span className="inline-flex items-center gap-2">
+                      <Phone size={14} aria-hidden="true" />
+                      Phone calls {voice.enabled ? <StatusPill tone="good">On</StatusPill> : <StatusPill tone="muted">Off</StatusPill>}
+                    </span>
+                  }
+                  control={
+                    <button type="button" className={pillButton} onClick={() => setPage("voice")}>
+                      {voice.enabled ? "Change" : "Set up calls"}
+                    </button>
+                  }
+                >
+                  {voice.enabled
+                    ? `${
+                        voice.schedule_ids.length
+                          ? `Calls to ${texts.phone_number} ring whoever is on call on ${voice.schedules
+                              .filter((schedule) => voice.schedule_ids.includes(schedule.id))
+                              .map((schedule) => schedule.name)
+                              .join(" and ")}${voice.voicemail ? ", then go to voicemail" : ""}.`
+                          : `Calls to ${texts.phone_number} go straight to voicemail: no rota is chosen.`
+                      } Every call is written on the customer's request.`
+                    : `Customers can call ${texts.phone_number} too: it rings whoever is on call, takes a voicemail when nobody answers, and the team can call customers back from a request.`}
+                </ToggleRow>
               </CardSection>
             )}
           </section>
@@ -467,6 +500,81 @@ function ConnectSms(props: { overview: SocialOverview; onBack: () => void; onErr
         <input type="tel" autoComplete="off" className={`${fieldClass} h-11`} value={number} onChange={(event) => setNumber(event.target.value)} placeholder="+234 901 234 5678" required />
       </Field>
       <ApplicationField overview={props.overview} value={application} onChange={setApplication} />
+    </FormPage>
+  );
+}
+
+function VoiceSetup(props: { settings: Extract<VoiceSettings, { available: true }>; onBack: () => void; onError: (caught: unknown) => void }) {
+  // Opening this page is to take calls; switching them off is one tap here.
+  const [enabled, setEnabled] = useState<boolean>(true);
+  const [rotas, setRotas] = useState<string[]>(props.settings.schedule_ids);
+  const [greeting, setGreeting] = useState(props.settings.greeting ?? "");
+  const [voicemail, setVoicemail] = useState(props.settings.voicemail);
+  const [busy, setBusy] = useState(false);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api.saveVoiceSettings({ enabled, schedule_ids: rotas, greeting: greeting.trim() || null, voicemail });
+      toast.success(enabled ? "Calls are on" : "Calls are off");
+      props.onBack();
+    } catch (error) {
+      props.onError(error);
+      setBusy(false);
+    }
+  }
+  return (
+    <FormPage
+      back={{ label: "Messenger, Instagram, Telegram and SMS", onClick: props.onBack }}
+      icon={Phone}
+      tone="good"
+      title="Phone calls"
+      description="On the same Twilio number as your texts. Calls ring the people on call, at the numbers they have confirmed in their notification settings."
+      onSubmit={save}
+      wide
+      note="Twilio charges for calls, and for forwarding them to the team's phones."
+      actions={
+        <>
+          <button type="button" className={pillButton} onClick={props.onBack}>
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className={primaryPill}>
+            Save
+          </button>
+        </>
+      }
+    >
+      <ToggleRow title="Take calls on this number" control={<Switch checked={enabled} label="Take calls" onChange={setEnabled} />}>
+        Off, calls to the number aren't answered here.
+      </ToggleRow>
+      <div>
+        <p className={FIELD_LABEL}>Ring whoever is on call on</p>
+        {props.settings.schedules.length === 0 ? (
+          <p className="mt-2 text-[13px] text-muted">No rotas yet. Make one under On call, or turn on voicemail so calls are still taken.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {props.settings.schedules.map((schedule) => (
+              <li key={schedule.id}>
+                <label className="flex items-center gap-2.5 text-[14px]">
+                  <input
+                    type="checkbox"
+                    checked={rotas.includes(schedule.id)}
+                    onChange={(event) => setRotas((current) => (event.target.checked ? [...current, schedule.id] : current.filter((id) => id !== schedule.id)))}
+                  />
+                  {schedule.name}
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="mt-2 text-xs leading-relaxed text-muted">The person on call on each rota is rung at the same time; the first to answer takes the call and hears who is calling.</p>
+      </div>
+      <Field label="Greeting" optional hint="Read to the caller before their call is put through, for example: Thank you for calling Omoshow support.">
+        <textarea rows={2} maxLength={500} className={`${fieldClass} py-2.5`} value={greeting} onChange={(event) => setGreeting(event.target.value)} />
+      </Field>
+      <ToggleRow title="Voicemail" control={<Switch checked={voicemail} label="Voicemail" onChange={setVoicemail} />}>
+        When nobody answers, the caller can leave a message of up to three minutes. It plays from the request.
+      </ToggleRow>
     </FormPage>
   );
 }

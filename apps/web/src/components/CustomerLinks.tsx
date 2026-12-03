@@ -18,6 +18,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
   instagram: "Instagram",
   telegram: "Telegram",
   sms: "SMS",
+  phone: "Phone",
   api: "Your app",
   desk: "Desk",
 };

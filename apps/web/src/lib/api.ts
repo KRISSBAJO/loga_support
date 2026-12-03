@@ -1114,6 +1114,21 @@ interface ChannelHealth {
   last_error_at: string | null;
 }
 
+export type VoiceSettings =
+  | { available: false; schedules: { id: string; name: string }[] }
+  | { available: true; enabled: boolean; greeting: string | null; schedule_ids: string[]; voicemail: boolean; schedules: { id: string; name: string }[] };
+
+export interface TicketCall {
+  id: string;
+  direction: "in" | "out";
+  status: "ringing" | "answered" | "voicemail" | "missed" | "failed";
+  who: string | null;
+  duration_seconds: number | null;
+  recording_seconds: number | null;
+  has_recording: boolean;
+  created_at: string;
+}
+
 export interface SocialOverview {
   meta: (ChannelHealth & {
     page_id: string;
@@ -1682,6 +1697,11 @@ export const api = {
   saveSms: (input: { account_sid?: string; auth_token?: string; phone_number?: string; application_id?: string }) =>
     request<SocialOverview>("/v1/admin/social/sms", { method: "PUT", body: input }),
   disconnectSms: () => request<void>("/v1/admin/social/sms", { method: "DELETE" }),
+  voiceSettings: () => request<VoiceSettings>("/v1/admin/voice"),
+  saveVoiceSettings: (input: { enabled?: boolean; greeting?: string | null; schedule_ids?: string[]; voicemail?: boolean }) =>
+    request<VoiceSettings>("/v1/admin/voice", { method: "PUT", body: input }),
+  ticketCalls: (ticketId: string) => request<{ calls: TicketCall[]; can_call: boolean; why_not: string | null }>(`/v1/agent/tickets/${ticketId}/calls`),
+  callCustomer: (ticketId: string) => request<{ call_id: string; ringing: string }>(`/v1/agent/tickets/${ticketId}/calls`, { method: "POST", body: {} }),
   saveWhatsApp: (input: WhatsAppSetup) => request<WhatsAppOverview>("/v1/admin/whatsapp", { method: "PUT", body: input }),
   disconnectWhatsApp: () => request<void>("/v1/admin/whatsapp", { method: "DELETE" }),
   ticketWhatsApp: (id: string) => request<TicketWhatsApp>(`/v1/agent/tickets/${id}/whatsapp`),

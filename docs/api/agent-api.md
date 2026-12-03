@@ -1470,7 +1470,44 @@ A workspace connects its own Twilio number that can receive texts. A customer's 
 
 Twilio calls `POST /v1/sms/:workspace/inbound` and `POST /v1/sms/:workspace/status`, signed with the auth token (`X-Twilio-Signature`). An unsigned call is refused. The worker needs `PUBLIC_API_URL` to ask Twilio for delivery reports.
 
-## 30. Not available yet
+## 30. Phone calls with customers
+
+Calls use the same Twilio number as texts (section 29). When calls are on, a call to the number plays the workspace's greeting and rings whoever is on call now on the chosen rotas, all at once, at the phone numbers they have confirmed. Whoever answers first hears who is calling. If nobody answers, the caller can leave a voicemail of up to three minutes. Every call is written on the caller's request: their open request if they have one, otherwise a new one.
+
+**Messages.** A call is a message from the customer with `channel: "phone"`, for example "Phone call, answered by Tunde (2:05).", "Missed call. Left a voicemail (0:42)." or "Missed call. Nobody answered and no message was left." Show it with a "phone" label. The AI agent doesn't answer calls. Written replies on a request that started as a call go by text when SMS can reach the customer (section 27, `next: "sms"`), otherwise by email.
+
+**On a request:**
+
+```http
+GET /v1/agent/tickets/:id/calls
+```
+
+```json
+{
+  "calls": [
+    { "id": "uuid", "direction": "in", "status": "voicemail", "who": null, "duration_seconds": 42, "recording_seconds": 42, "has_recording": true, "created_at": "…" },
+    { "id": "uuid", "direction": "out", "status": "answered", "who": "Tunde", "duration_seconds": 60, "recording_seconds": null, "has_recording": false, "created_at": "…" }
+  ],
+  "can_call": true,
+  "why_not": null
+}
+```
+
+- `status` is `ringing` (not over yet), `answered`, `voicemail`, `missed` or `failed` (calling back, and the team member's own phone wasn't answered).
+- `GET /v1/agent/calls/:id/recording` returns a voicemail as `audio/mpeg` to anyone who can see the request. The sound stays in Twilio; we fetch it when it's played.
+- `can_call` says whether you can call this customer back now. `why_not` explains when you can't: calls aren't on, the customer has no number, or your own confirmed phone number is missing.
+
+```http
+POST /v1/agent/tickets/:id/calls
+```
+
+Needs `requests.work`. Twilio rings **your own phone** first, then connects you to the customer, showing the workspace's number. It returns `{ call_id, ringing }`, where `ringing` is the number being rung. When it ends, a team-only note on the request says what happened, for example "Tunde called Ngozi back and spoke for 1:00."
+
+**Settings** (`settings.manage`): `GET /v1/admin/voice` returns `{ available, enabled, greeting, schedule_ids, voicemail, schedules }`. `available` is false until SMS is connected. `PUT /v1/admin/voice` takes any of `enabled`, `greeting`, `schedule_ids` and `voicemail`. Switching calls on points the number's calls at `/v1/voice/:workspace/incoming` in Twilio for you. A setup with no rota and no voicemail is refused with `422 nobody_to_ring`.
+
+Twilio calls `/v1/voice/:workspace/…` (`incoming`, `whisper`, `dialed`, `voicemail`, `status`, `bridge`, `bridged`), signed with the auth token. We answer with TwiML.
+
+## 31. Not available yet
 
 So nobody builds against something that is not there:
 

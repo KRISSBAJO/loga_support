@@ -3,7 +3,7 @@ import { MessageCircle, Route, Video } from "lucide-react";
 import type { ReplyChannel, ReplyChannels } from "../lib/api.ts";
 
 /** Chat apps a customer can write from, as a message's channel says them. */
-const CHAT_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram", sms: "SMS" };
+const CHAT_CHANNEL: Record<string, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram", telegram: "Telegram", sms: "SMS", phone: "phone" };
 import { DraftArticle, RemindMe, WhyDialog } from "./Handoff.tsx";
 import { Loading } from "../components/Loading.tsx";
 import { ArrowRightLeft, Bot, Check, ChevronLeft, CircleUserRound, Clock3, Hash, Info, Lock, Mail, MessagesSquare, PanelRight, SendHorizontal, ShieldCheck, SlidersHorizontal, Sparkles, Tag, UserPlus, X } from "lucide-react";
@@ -23,6 +23,8 @@ import { Smile } from "lucide-react";
 import { AiAgentActivity, useAiAgentActivity } from "./AiAgentActivity.tsx";
 import { useTicketWhatsApp, WhatsAppPanel } from "./WhatsAppPanel.tsx";
 import { CustomerLinks } from "./CustomerLinks.tsx";
+import { CallsPanel, useTicketCalls } from "./CallsPanel.tsx";
+import { Phone } from "lucide-react";
 
 export const WAITING_ON_LABEL = {
   team: "Waiting on us",
@@ -198,6 +200,7 @@ export function Conversation(props: Props) {
   const rating = useTicketRating(ticket.id, ticket, !open);
   const agentTurns = useAiAgentActivity(ticket.id, ticket, ticket.messages.some((message) => message.channel === "ai_agent"));
   const onWhatsApp = useTicketWhatsApp(ticket.id, ticket, ticket.messages.some((message) => message.channel === "whatsapp"));
+  const phoneCalls = useTicketCalls(ticket.id, ticket, !ticket.employee);
   const owner = props.members.find((member) => member.id === ticket.assignee_id)?.display_name ?? "Unassigned";
   const internal = mode === "internal";
 
@@ -918,6 +921,11 @@ export function Conversation(props: Props) {
             </>
           )}
         </Panel>
+        {phoneCalls && (phoneCalls.calls.length > 0 || phoneCalls.can_call) && (
+          <Panel title="Phone calls" icon={<Phone size={13} aria-hidden="true" />}>
+            <CallsPanel ticketId={ticket.id} state={phoneCalls} canWork={can(me, "requests.work") && !props.paused} />
+          </Panel>
+        )}
         {onWhatsApp && (
           <Panel title="WhatsApp" icon={<MessageCircle size={13} aria-hidden="true" />}>
             <WhatsAppPanel state={onWhatsApp} />
