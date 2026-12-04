@@ -243,7 +243,7 @@ export function Inbox({ me, onSignOut, onSessionExpired, onOpenSettings, activit
   // In the drawer on a phone, the rail is always shown in full.
   const collapsed = railCollapsed && !phone.open;
   return (
-    <div className={`flex h-full flex-col gap-3 overflow-hidden bg-surface p-3 text-sm ${selectedId ? "max-md:p-0" : ""}`}>
+    <div className={`relative flex h-full flex-col gap-3 overflow-hidden bg-surface p-3 text-sm ${selectedId ? "max-md:p-0" : ""}`}>
       {showPreferences && <Preferences onClose={() => setShowPreferences(false)} />}
       <BillingNotice me={me} onChoosePlan={() => onOpenSettings("billing")} />
       {!selectedId && <PhoneBar nav={phone} title={heading} subtitle={me.workspace.name} />}
@@ -684,7 +684,7 @@ function TicketRow({ ticket, selected, onSelect }: { ticket: InboxTicket; select
       <button
         onClick={onSelect}
         aria-current={selected ? "true" : undefined}
-        className={`flex w-full items-center gap-3.5 rounded-2xl border px-3.5 py-3.5 text-left transition-colors ${
+        className={`relative flex w-full items-center gap-3.5 rounded-2xl border px-3.5 py-3.5 text-left transition-colors ${
           selected ? "border-primary bg-primary-soft" : "border-transparent hover:bg-canvas"
         }`}
       >
